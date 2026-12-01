@@ -45,8 +45,12 @@ jobs:
           no-cache: true
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      # prepack runs pnpm check, which ends with the production build.
+      # prepack runs pnpm check, which ends with the production build. The
+      # build embeds the PostHog project token for usage events; without the
+      # variable the release sends none.
       - name: Pack
+        env:
+          POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP/release"
           test -f "$RUNNER_TEMP/release/photon-ai-cli-$(node -p "require('./package.json').version").tgz"
@@ -91,8 +95,12 @@ jobs:
           no-cache: true
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      # The archives carry the build's THIRD_PARTY_NOTICES.txt.
+      # The archives carry the build's THIRD_PARTY_NOTICES.txt. The binaries
+      # embed the PostHog project token for usage events, as the npm tarball
+      # does.
       - name: Build
+        env:
+          POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
         run: |
           pnpm build
           pnpm build:binaries
