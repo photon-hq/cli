@@ -39,7 +39,8 @@ export const validateBuildConfig = (config, expectedEnvironment) => {
     'keychainService',
     'apiTokenVariable',
     'releaseRepository',
-    'packageRegistry'
+    'packageRegistry',
+    'telemetryHost'
   ]
   assert.ok(
     Object.keys(config).every((key) => fields.includes(key)),
@@ -62,6 +63,12 @@ export const validateBuildConfig = (config, expectedEnvironment) => {
     production ? 'PHOTON_API_TOKEN' : 'PHOTON_STAGING_API_TOKEN'
   )
   assert.match(config.releaseRepository, repositoryPattern)
+  // Usage events go to PostHog through this host, from production builds
+  // only: a staging build carries no host and sends nothing.
+  if (config.telemetryHost !== undefined) {
+    assert.ok(production, 'Only production sends usage events')
+    origin(config.telemetryHost, 'telemetryHost')
+  }
   if (production) {
     assert.equal(config.releaseRepository, 'photon-hq/cli')
     assert.equal(config.packageRegistry, 'https://registry.npmjs.org')

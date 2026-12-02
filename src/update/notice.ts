@@ -14,8 +14,10 @@ import { withEnvironmentProxy } from '../core/proxy.ts'
 import { canShowNotice, isOn } from '../core/terminal.ts'
 import { photonUserAgent, withUserAgent } from '../core/user-agent.ts'
 import { CLI_NAME, CLI_VERSION } from '../meta.ts'
+import type { InstallMethod } from '../telemetry/events.ts'
 import {
   detectInstallation,
+  type Installation,
   noticeCommand,
   runningFile,
   runsThroughNpx
@@ -33,6 +35,9 @@ const stateSchema = z.object({
   command: z.string().nullable().optional(),
   file: z.string(),
   latestVersion: z.string().optional(),
+  method: z
+    .enum(['binary', 'bun', 'npm', 'npx', 'pnpm', 'project', 'unknown', 'yarn'])
+    .optional(),
   notifiedAt: z.number().optional(),
   start: z.string().optional()
 })
@@ -116,6 +121,37 @@ const startBackgroundCheck = (): void => {
   })
   child.on('error', () => undefined)
   child.unref()
+}
+
+const installMethod = (installation: Installation): InstallMethod => {
+  if (installation.kind === 'global') {
+    return installation.manager
+  }
+  return installation.kind
+}
+
+/**
+ * How this copy was installed, without running a package manager: a binary
+ * or npx tells by its path, and anything else by what the last update check
+ * found, `unknown` until one ran. Usage events report it.
+ */
+export const cachedInstallMethod = async (
+  options: { stateFile?: string } = {}
+): Promise<InstallMethod> => {
+  const binary = binaryPath()
+  if (binary !== undefined) {
+    return 'binary'
+  }
+  const file = runningFile(binary)
+  if (runsThroughNpx(file)) {
+    return 'npx'
+  }
+  const state = ofInstall(
+    await readState(options.stateFile ?? defaultStateFile()),
+    file,
+    startFolder(binary)
+  )
+  return state?.method ?? 'unknown'
 }
 
 const isDue = (since: number | undefined, now: number): boolean =>
@@ -218,6 +254,7 @@ export const runUpdateCheck = async (
     command: noticeCommand(installation) ?? null,
     file,
     latestVersion: result.latestVersion,
+    method: installMethod(installation),
     start
   })
 }

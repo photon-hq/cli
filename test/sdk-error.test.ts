@@ -294,6 +294,109 @@ describe('SDK error normalization', () => {
     expect(lastLine(output)).toBe(`Docs: ${CLI_ERROR_REFERENCE_URL}`)
   })
 
+  test.each([
+    {
+      code: 'PROJECT_INITIALIZING',
+      remediation:
+        'Read the project until its billingInitialization is completed or unknown, then send the request again.',
+      slug: 'project-initializing',
+      title: 'Project Initializing'
+    },
+    {
+      code: 'ORGANIZATION_INITIALIZING',
+      remediation:
+        'Read the organization until its billingInitialization is completed, then send the request again.',
+      slug: 'organization-initializing',
+      title: 'Organization Initializing'
+    }
+  ])(
+    'makes a 409 $code retryable after its Retry-After, and keeps its remediation',
+    ({ code, remediation, slug, title }) => {
+      const error = mapped(
+        apiError(
+          409,
+          {
+            code,
+            detail: 'billing is still being set up',
+            remediation: { action: remediation },
+            title,
+            type: `${PROBLEMS}/${slug}`
+          },
+          { 'retry-after': '5' }
+        )
+      )
+
+      expect(json(error)).toMatchObject({
+        code,
+        next: [{ description: remediation }],
+        retryAfterSeconds: 5,
+        retryable: true
+      })
+      const output = text(error)
+      expect(output).toContain(`Next: ${remediation}`)
+      expect(output).toContain('Retry after: 5 seconds')
+    }
+  )
+
+  test('keeps a 409 that a retry cannot fix, such as SLUG_TAKEN, not retryable', () => {
+    const error = mapped(
+      apiError(409, {
+        code: 'SLUG_TAKEN',
+        detail: 'slug belongs to a deleted project and cannot be reused'
+      })
+    )
+
+    expect(json(error)).toMatchObject({
+      code: 'SLUG_TAKEN',
+      retryable: false
+    })
+  })
+
+  test.each([
+    { code: 'ATTACHMENT_NOT_READY', retryAfter: '5', status: 409 },
+    {
+      code: 'WHATSAPP_VERIFICATION_CODE_NOT_FOUND',
+      retryAfter: '2',
+      status: 404
+    }
+  ])(
+    'follows the Retry-After on a $status $code, which no status rule covers',
+    ({ code, retryAfter, status }) => {
+      const error = mapped(
+        apiError(status, { code }, { 'retry-after': retryAfter })
+      )
+
+      expect(json(error)).toMatchObject({
+        code,
+        retryAfterSeconds: Number(retryAfter),
+        retryable: true
+      })
+    }
+  )
+
+  test('keeps UPSTREAM_UNAVAILABLE not retryable when it comes with a Retry-After', () => {
+    const error = mapped(
+      apiError(503, { code: 'UPSTREAM_UNAVAILABLE' }, { 'retry-after': '10' })
+    )
+
+    expect(json(error)).toMatchObject({
+      code: 'UPSTREAM_UNAVAILABLE',
+      retryAfterSeconds: 10,
+      retryable: false
+    })
+  })
+
+  test('keeps a keyed request still in progress retryable without a Retry-After', () => {
+    const error = mapped(
+      apiError(409, { code: 'IDEMPOTENCY_REQUEST_IN_PROGRESS' })
+    )
+
+    expect(json(error)).toMatchObject({
+      code: 'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+      retryable: true
+    })
+  })
+
   test('warns that a recorded write sent without a key is unsafe to repeat', () => {
     const error = copyCliError(
       mapped(apiError(503, { code: 'SERVICE_UNAVAILABLE' })),

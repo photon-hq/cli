@@ -7,10 +7,18 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import type {
+  CreateOrganizationOauthClientOutput,
+  GetOrganizationOauthClientOutput,
+  ListOAuthGrantsOutput,
+  ListOrganizationOauthClientsOutput,
+  RotateOrganizationOauthClientSecretOutput,
+  UpdateOrganizationOauthClientOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
-import { BUILD_CONFIG } from '../src/build-config.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -23,49 +31,54 @@ interface CapturedRequest {
   headers: IncomingHttpHeaders
   method: string
   pathname: string
+  search: string
 }
 
 const servers: ReturnType<typeof createServer>[] = []
 const timestamp = '2026-08-07T04:24:09.000Z'
-const applicationId = 'connect_app_sdk'
 const clientId = 'client_sdk'
 const plaintextSecret = 'oauth-sdk-secret-value'
 const rotatedSecret = 'oauth-sdk-rotated-secret-value'
 const oauthClientEtag = `"${'a'.repeat(43)}"`
+const clients =
+  '/v1/organizations/pho_org_00000000000000000000000001/oauth/clients'
+const clientPath = `${clients}/${clientId}`
 
 const oauthClient = {
-  clientId,
   createdAt: timestamp,
   description: 'SDK integration client',
+  id: clientId,
   name: 'SDK Client',
-  redirectUris: [{ default: true, uri: 'https://sdk.example/callback' }],
+  previousSecret: { expiresAt: timestamp, hint: '…sdk000' },
+  redirectUris: ['https://sdk.example/callback'],
   scopes: ['account:read'],
+  secretHint: '…sdk123',
   updatedAt: timestamp
-}
+} satisfies Declared<GetOrganizationOauthClientOutput>
 
-const clientSecret = {
-  current: { createdAt: timestamp, hint: '…sdk123', lastUsedAt: null },
-  previous: null
-}
-
-const oauthConnection = {
-  application: {
-    applicationType: 'web',
-    clientId,
-    createdAt: timestamp,
-    description: 'SDK integration client',
-    id: applicationId,
-    isFirstParty: false,
-    name: 'SDK Client',
-    redirectUris: oauthClient.redirectUris,
-    scopes: oauthClient.scopes,
-    updatedAt: timestamp,
-    usesPkce: true
-  },
-  authorizationId: 'authorized_connect_app_sdk',
-  grantedScopes: ['account:read'],
-  oauthResource: BUILD_CONFIG.apiOrigin
-}
+const grantId = 'pho_grt_01h455vb4pex5vsknk084sn02q'
+const grants = {
+  grants: [
+    {
+      client: {
+        id: clientId,
+        idHost: null,
+        name: 'SDK Client',
+        privacyPolicyUrl: null,
+        redirectHost: 'sdk.example',
+        source: 'developer_app',
+        termsOfServiceUrl: null,
+        verified: false,
+        websiteUrl: null
+      },
+      createdAt: timestamp,
+      id: grantId,
+      organizationId: 'pho_org_00000000000000000000000001',
+      projectScope: { mode: 'all' },
+      scopes: ['account:read']
+    }
+  ]
+} satisfies Declared<ListOAuthGrantsOutput>
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   const chunks: Buffer[] = []
@@ -94,102 +107,86 @@ const listen = async (captured: CapturedRequest[]): Promise<string> => {
     try {
       const body = await readBody(request)
       const method = request.method ?? 'GET'
-      const { pathname } = new URL(request.url ?? '/', 'http://localhost')
-      captured.push({ body, headers: request.headers, method, pathname })
+      const { pathname, search } = new URL(
+        request.url ?? '/',
+        'http://localhost'
+      )
+      captured.push({
+        body,
+        headers: request.headers,
+        method,
+        pathname,
+        search
+      })
 
       if (pathname === '/v1/auth/oauth/scopes' && method === 'GET') {
-        writeJson(response, { scopes: ['openid', 'account:read'] })
-        return
-      }
-      if (
-        pathname === '/v1/account/oauth/authorized-applications' &&
-        method === 'GET'
-      ) {
         writeJson(response, {
-          authorizedApplications: [oauthConnection],
-          listMetadata: { after: null, before: null }
+          scopes: [
+            { description: null, name: 'openid' },
+            { description: 'View account profile.', name: 'account:read' }
+          ]
         })
         return
       }
+      if (pathname === '/v1/account/oauth/grants' && method === 'GET') {
+        writeJson(response, grants)
+        return
+      }
       if (
-        pathname ===
-          `/v1/account/oauth/authorized-applications/${applicationId}` &&
+        pathname === `/v1/account/oauth/grants/${grantId}` &&
         method === 'DELETE'
       ) {
         response.writeHead(204).end()
         return
       }
-      if (
-        pathname ===
-          '/v1/organizations/pho_org_00000000000000000000000001/oauth/clients' &&
-        method === 'GET'
-      ) {
-        writeJson(response, { oauthClients: [oauthClient] })
+      if (pathname === clients && method === 'GET') {
+        writeJson(response, {
+          oauthClients: [oauthClient]
+        } satisfies Declared<ListOrganizationOauthClientsOutput>)
         return
       }
-      if (
-        pathname ===
-          '/v1/organizations/pho_org_00000000000000000000000001/oauth/clients' &&
-        method === 'POST'
-      ) {
-        writeJson(response, oauthClient, 201)
+      if (pathname === clients && method === 'POST') {
+        writeJson(
+          response,
+          {
+            ...oauthClient,
+            previousSecret: null,
+            secret: plaintextSecret
+          } satisfies Declared<CreateOrganizationOauthClientOutput>,
+          201,
+          { 'cache-control': 'no-store', pragma: 'no-cache' }
+        )
         return
       }
-      if (
-        pathname ===
-          `/v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}` &&
-        method === 'GET'
-      ) {
+      if (pathname === clientPath && method === 'GET') {
         writeJson(response, oauthClient, 200, { etag: oauthClientEtag })
         return
       }
-      if (
-        pathname ===
-          `/v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}` &&
-        method === 'PATCH'
-      ) {
+      if (pathname === clientPath && method === 'PATCH') {
         writeJson(
           response,
-          { ...oauthClient, name: 'Updated SDK Client' },
+          {
+            ...oauthClient,
+            name: 'Updated SDK Client'
+          } satisfies Declared<UpdateOrganizationOauthClientOutput>,
           200,
           { etag: oauthClientEtag }
         )
         return
       }
-      if (
-        pathname ===
-          `/v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}` &&
-        method === 'DELETE'
-      ) {
-        writeJson(response, {
-          operationId: '1f0c2e3d-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
-          status: 'deleted'
-        })
+      if (pathname === clientPath && method === 'DELETE') {
+        response.writeHead(204).end()
         return
       }
-      const secretPath = `/v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}/secret`
-      if (pathname === secretPath && method === 'GET') {
-        writeJson(response, clientSecret)
-        return
-      }
-      if (pathname === secretPath && method === 'PUT') {
-        writeJson(response, { value: plaintextSecret }, 201, {
-          'cache-control': 'no-store',
-          pragma: 'no-cache'
-        })
-        return
-      }
-      if (pathname === `${secretPath}/rotate` && method === 'POST') {
+      if (pathname === `${clientPath}/rotate-secret` && method === 'POST') {
         writeJson(
           response,
-          { previousSecretValidUntil: timestamp, value: rotatedSecret },
+          {
+            secret: rotatedSecret
+          } satisfies Declared<RotateOrganizationOauthClientSecretOutput>,
           200,
           { 'cache-control': 'no-store', pragma: 'no-cache' }
         )
-        return
-      }
-      if (pathname === secretPath && method === 'DELETE') {
-        response.writeHead(204).end()
         return
       }
       writeJson(response, { code: 'NOT_FOUND' }, 404)
@@ -261,18 +258,9 @@ describe('generated OAuth SDK integration', () => {
     }
 
     await invoke(['account', 'oauth', 'scope', 'list'])
-    await invoke(['account', 'oauth', 'connection', 'list'])
-    await invoke([
-      'account',
-      'oauth',
-      'connection',
-      'revoke',
-      applicationId,
-      '--yes'
-    ])
     await invoke(['org', 'oauth-client', 'list'])
     await invoke(['org', 'oauth-client', 'view', clientId])
-    await invoke([
+    const created = await invoke([
       'org',
       'oauth-client',
       'create',
@@ -282,11 +270,13 @@ describe('generated OAuth SDK integration', () => {
       'SDK integration client',
       '--redirect-uri',
       'https://sdk.example/callback',
-      '--default-redirect-uri',
-      'https://sdk.example/callback',
       '--scope',
-      'account:read'
+      'account:read',
+      '--debug'
     ])
+    expect(JSON.parse(created.stdout)).toHaveProperty('secret', plaintextSecret)
+    expect(created.stderr).not.toContain(plaintextSecret)
+    expect(created.stderr).toContain('[REDACTED]')
     await invoke([
       'org',
       'oauth-client',
@@ -295,21 +285,18 @@ describe('generated OAuth SDK integration', () => {
       '--name',
       'Updated SDK Client'
     ])
-    await invoke(['org', 'oauth-client', 'secret', 'view', clientId])
-    const createdSecret = await invoke([
+    const rotated = await invoke([
       'org',
       'oauth-client',
       'secret',
-      'create',
+      'rotate',
       clientId,
+      '--yes',
       '--debug'
     ])
-    expect(JSON.parse(createdSecret.stdout)).toHaveProperty(
-      'value',
-      plaintextSecret
-    )
-    expect(createdSecret.stderr).not.toContain(plaintextSecret)
-    expect(createdSecret.stderr).toContain('[REDACTED]')
+    expect(JSON.parse(rotated.stdout)).toEqual({ secret: rotatedSecret })
+    expect(rotated.stderr).not.toContain(rotatedSecret)
+    expect(rotated.stderr).toContain('[REDACTED]')
     const persistedEntries = await readdir(authenticated.configDirectory, {
       recursive: true,
       withFileTypes: true
@@ -324,38 +311,21 @@ describe('generated OAuth SDK integration', () => {
         'utf8'
       )
       expect(persistedContents).not.toContain(plaintextSecret)
+      expect(persistedContents).not.toContain(rotatedSecret)
     }
-    const rotated = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'rotate',
-      clientId,
-      '--yes',
-      '--debug'
-    ])
-    expect(JSON.parse(rotated.stdout)).toHaveProperty('value', rotatedSecret)
-    expect(rotated.stderr).not.toContain(rotatedSecret)
-    expect(rotated.stderr).toContain('[REDACTED]')
-    await invoke(['org', 'oauth-client', 'secret', 'revoke', clientId, '--yes'])
     await invoke(['org', 'oauth-client', 'delete', clientId, '--yes'])
 
     expect(
       captured.map(({ method, pathname }) => `${method} ${pathname}`)
     ).toEqual([
       'GET /v1/auth/oauth/scopes',
-      'GET /v1/account/oauth/authorized-applications',
-      `DELETE /v1/account/oauth/authorized-applications/${applicationId}`,
-      'GET /v1/organizations/pho_org_00000000000000000000000001/oauth/clients',
-      `GET /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}`,
-      'POST /v1/organizations/pho_org_00000000000000000000000001/oauth/clients',
-      `GET /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}`,
-      `PATCH /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}`,
-      `GET /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}/secret`,
-      `PUT /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}/secret`,
-      `POST /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}/secret/rotate`,
-      `DELETE /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}/secret`,
-      `DELETE /v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}`
+      `GET ${clients}`,
+      `GET ${clientPath}`,
+      `POST ${clients}`,
+      `GET ${clientPath}`,
+      `PATCH ${clientPath}`,
+      `POST ${clientPath}/rotate-secret`,
+      `DELETE ${clientPath}`
     ])
     const [scopeRequest, ...authenticatedRequests] = captured
     expect(scopeRequest?.headers.authorization).toBeUndefined()
@@ -365,30 +335,91 @@ describe('generated OAuth SDK integration', () => {
       )
     ).toBe(true)
     const createRequest = captured.find(
-      ({ method, pathname }) =>
-        method === 'POST' &&
-        pathname ===
-          '/v1/organizations/pho_org_00000000000000000000000001/oauth/clients'
+      ({ method, pathname }) => method === 'POST' && pathname === clients
     )
     const updateRequest = captured.find(
-      ({ method, pathname }) =>
-        method === 'PATCH' &&
-        pathname ===
-          `/v1/organizations/pho_org_00000000000000000000000001/oauth/clients/${clientId}`
+      ({ method, pathname }) => method === 'PATCH' && pathname === clientPath
     )
-    if (createRequest === undefined || updateRequest === undefined) {
-      throw new Error('Expected OAuth client create and update requests.')
+    const rotateRequest = captured.find(
+      ({ pathname }) => pathname === `${clientPath}/rotate-secret`
+    )
+    if (
+      createRequest === undefined ||
+      updateRequest === undefined ||
+      rotateRequest === undefined
+    ) {
+      throw new Error(
+        'Expected OAuth client create, update and rotate requests.'
+      )
     }
     expect(createRequest.headers['idempotency-key']).toEqual(expect.any(String))
     expect(JSON.parse(createRequest.body)).toEqual({
       description: 'SDK integration client',
       name: 'SDK Client',
-      redirectUris: [{ default: true, uri: 'https://sdk.example/callback' }],
+      redirectUris: ['https://sdk.example/callback'],
       scopes: ['account:read']
     })
     expect(JSON.parse(updateRequest.body)).toEqual({
       name: 'Updated SDK Client'
     })
     expect(updateRequest.headers['if-match']).toBe(oauthClientEtag)
+    expect(rotateRequest.headers['idempotency-key']).toEqual(expect.any(String))
+    expect(JSON.parse(rotateRequest.body)).toEqual({
+      expirePreviousSecretIn: 3600
+    })
+  })
+
+  test("lists and revokes the account's OAuth connections", async () => {
+    const captured: CapturedRequest[] = []
+    const baseUrl = await listen(captured)
+    const authenticated = await createAuthenticatedConfig(
+      'user_ada',
+      new URL(baseUrl).origin
+    )
+    const invoke = async (args: string[]) => {
+      const stdout = collector()
+      const stderr = collector()
+      const exitCodes: number[] = []
+      await runCli([...args, '--json'], {
+        baseUrl,
+        configDirectory: authenticated.configDirectory,
+        deviceScope: unusedDeviceScope(),
+        now: () => TEST_NOW,
+        platform: 'linux',
+        setExitCode: (exitCode) => exitCodes.push(exitCode),
+        stderr,
+        stdout
+      })
+      expect(exitCodes, stderr.value()).toEqual([])
+      return JSON.parse(stdout.value()) as unknown
+    }
+
+    expect(
+      await invoke(['account', 'oauth', 'connection', 'list', '--limit', '5'])
+    ).toEqual(grants)
+    expect(
+      await invoke([
+        'account',
+        'oauth',
+        'connection',
+        'revoke',
+        grantId,
+        '--yes'
+      ])
+    ).toEqual({ grantId, revoked: true })
+
+    expect(
+      captured.map(
+        ({ method, pathname, search }) => `${method} ${pathname}${search}`
+      )
+    ).toEqual([
+      'GET /v1/account/oauth/grants?pageSize=5',
+      `DELETE /v1/account/oauth/grants/${grantId}`
+    ])
+    expect(
+      captured.every(
+        ({ headers }) => headers.authorization === 'Bearer project-access-token'
+      )
+    ).toBe(true)
   })
 })

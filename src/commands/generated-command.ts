@@ -1,0 +1,377 @@
+import type { Photon, RequestOptions } from '@photon-ai/api'
+import { type Args, defineWithTypes, lazyWithTypes } from 'gunshi'
+import { validateIdFormat } from '../core/photon-id.ts'
+import { invalidInput } from '../core/validation.ts'
+import { idempotencyKeyArg, yesArg } from './args.ts'
+import { beta } from './beta.ts'
+import { type ProductionTest, runs, skip, tested } from './production-test.ts'
+import { paginationArgs } from './project/args.ts'
+import type { PhotonCommandParams } from './types.ts'
+
+// What `pnpm generate:commands` writes for each generated command, in
+// src/commands/generated/. One runner (generated-run.ts) runs them all with
+// the helpers hand-written commands use.
+
+/** A path ID with a `pho_…` pattern, taken as a positional argument. */
+export interface GeneratedArgument {
+  readonly description: string
+  readonly field: string
+  readonly label: string
+  readonly name: string
+  readonly pattern: string
+}
+
+/**
+ * A query parameter, a path parameter without a `pho_…` pattern, or a
+ * top-level field of a write's request body. A `json` flag takes a nested
+ * value as JSON: inline, `@path` for a file, or `@-` for standard input.
+ */
+export interface GeneratedOption {
+  readonly choices?: readonly string[]
+  readonly description: string
+  readonly field: string
+  readonly in: 'body' | 'path' | 'query'
+  /** An array field's most items, from the contract. */
+  readonly maxItems?: number
+  readonly multiple?: true
+  readonly name: string
+  readonly pattern?: string
+  readonly required?: true
+  readonly type: 'boolean' | 'enum' | 'integer' | 'json' | 'number' | 'string'
+}
+
+/** How a 202 is followed: the GET its Location names, and when it's done. */
+export interface GeneratedAccepted {
+  /** The field of the accepted work that says whether it still runs. */
+  readonly field: string
+  /** The field of the GET's response that holds the work, when one does. */
+  readonly holder?: string
+  /** The path of the GET operation the Location names. */
+  readonly path: string
+  /** The field's values while the work runs. */
+  readonly pending: readonly string[]
+}
+
+/**
+ * The generated read that shows what a write that can never be replayed
+ * changes, in the write's organization or project: the GET at the write's path, or the one a level up
+ * for an action, a part of a resource or an item without its own GET.
+ */
+export interface GeneratedView {
+  /** The path fields it takes as positional arguments, in order. */
+  readonly arguments: readonly string[]
+  /** Its words after the CLI's name. */
+  readonly command: readonly string[]
+  /** The path fields it takes as flags, by flag name. */
+  readonly flags?: Readonly<Record<string, string>>
+}
+
+/** What a write needs beyond a read's arguments and flags. */
+export interface GeneratedWrite {
+  readonly accepted?: GeneratedAccepted
+  /** Whether it sends a JSON request body, and whether it must. */
+  readonly body?: 'optional' | 'required'
+  /**
+   * Whether it asks first: destructive or open-world by its risk marks, or a
+   * charge the name table marks, and never when it's read-only.
+   */
+  readonly confirm: boolean
+  /** The contract's name for the Idempotency-Key header, when it takes one. */
+  readonly idempotencyKey?: string
+  /**
+   * How `photon operation replay` may repeat it from the operation journal:
+   * with the same key, as a request that is safe to send again, or not at
+   * all.
+   */
+  readonly journal: 'keyed' | 'natural' | 'none'
+  readonly view?: GeneratedView
+}
+
+export interface GeneratedInput {
+  body?: unknown
+  headers?: Record<string, string>
+  path?: Record<string, unknown>
+  query?: Record<string, unknown>
+}
+
+export type GeneratedCall = (
+  api: Photon,
+  input: GeneratedInput,
+  options: RequestOptions | undefined
+) => Promise<unknown>
+
+export interface GeneratedOperation {
+  readonly arguments: readonly GeneratedArgument[]
+  readonly call: GeneratedCall
+  /** The fields a list shows as columns in text output. */
+  readonly columns: readonly string[]
+  /** The command's words after the CLI's name. */
+  readonly command: readonly string[]
+  readonly description: string
+  readonly operationId: string
+  readonly options: readonly GeneratedOption[]
+  readonly paging?: {
+    /** The response field that holds the page's items. */
+    readonly items: string
+    readonly maximumPageSize: number
+  }
+  /** The GET a 202's Location names, which the poller calls. */
+  readonly poll?: GeneratedCall
+  /** The path field the current organization or project fills. */
+  readonly scope?: {
+    readonly field: string
+    readonly kind: 'organization' | 'project'
+  }
+  readonly write?: GeneratedWrite
+}
+
+/** A command group the generator adds, where no hand-written one exists. */
+export interface GeneratedGroup {
+  readonly command: readonly string[]
+  readonly description: string
+}
+
+export type GeneratedParams = PhotonCommandParams<Args>
+
+const WORD_BOUNDARY = /([a-z0-9])([A-Z])/gu
+const ACRONYM_BOUNDARY = /([A-Z]+)([A-Z][a-z])/gu
+const SENTENCE_END = /[.!?]$/u
+// Words a label writes in capitals.
+const ACRONYMS: Readonly<Record<string, string>> = {
+  id: 'ID',
+  ids: 'IDs',
+  url: 'URL',
+  urls: 'URLs'
+}
+const TYPE_ID_PATTERN = /^\^(pho_[a-z]+_)\[0-7\]\[0-9a-hjkmnp-tv-z\]\{25\}\$$/u
+
+/** A contract field as words: `destinationId` is `Destination ID`. */
+export const fieldLabel = (field: string): string => {
+  const [first = '', ...rest] = field
+    .replace(WORD_BOUNDARY, '$1 $2')
+    .replace(ACRONYM_BOUNDARY, '$1 $2')
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .split(' ')
+    .map((word) => ACRONYMS[word] ?? word)
+  return [`${first.charAt(0).toUpperCase()}${first.slice(1)}`, ...rest].join(
+    ' '
+  )
+}
+
+/** How an ID's format reads in an error: the same words as ID_FORMATS. */
+export const idFormatOf = (pattern: string): string => {
+  const prefix = TYPE_ID_PATTERN.exec(pattern)?.[1]
+  return prefix === undefined
+    ? `a value matching ${pattern}`
+    : `a canonical ${prefix} identifier`
+}
+
+/** Checks a value against a contract pattern, as a flag's parser does. */
+export const exactFormat =
+  (pattern: string, label: string) =>
+  (value: string): string =>
+    validateIdFormat(value, label, {
+      format: idFormatOf(pattern),
+      pattern: new RegExp(pattern, 'u')
+    })
+
+const integer =
+  (label: string) =>
+  (value: string): number => {
+    const number = Number(value)
+    if (value.trim() === '' || !Number.isSafeInteger(number)) {
+      throw invalidInput(`${label} must be an integer.`)
+    }
+    return number
+  }
+
+const optionType = (option: GeneratedOption) => {
+  if (option.type === 'integer') {
+    return { parse: integer(`--${option.name}`), type: 'number' as const }
+  }
+  return { type: option.type === 'json' ? ('string' as const) : option.type }
+}
+
+// A required body field isn't required of Gunshi: --input can give it.
+// The contract's description, then what a person can't tell from it: how a
+// JSON flag takes its value, and that a body field --input can give instead
+// is still required.
+const helpOf = (option: GeneratedOption): string =>
+  [
+    SENTENCE_END.test(option.description)
+      ? option.description
+      : `${option.description}.`,
+    ...(option.type === 'json'
+      ? ['Takes JSON: inline, @path for a file, or @- for standard input.']
+      : []),
+    ...(option.in === 'body' && option.required !== undefined
+      ? ['Required unless --input gives the whole body.']
+      : [])
+  ].join(' ')
+
+const optionSchema = (option: GeneratedOption) => ({
+  description: helpOf(option),
+  ...optionType(option),
+  ...(option.choices === undefined ? {} : { choices: [...option.choices] }),
+  ...(option.multiple === undefined ? {} : { multiple: true as const }),
+  ...(option.required === undefined || option.in === 'body'
+    ? {}
+    : { required: true as const }),
+  ...(option.type === 'boolean' ? { negatable: true } : {}),
+  ...(option.pattern === undefined
+    ? {}
+    : { parse: exactFormat(option.pattern, `--${option.name}`) })
+})
+
+const inputArg = {
+  description:
+    'Read the whole request body as JSON from a file, or - for standard input',
+  type: 'string'
+} as const
+
+const waitArg = {
+  description:
+    'Wait for the work to finish (the default); --no-wait prints the operation Photon accepted',
+  negatable: true,
+  type: 'boolean'
+} as const
+
+/**
+ * A write's flags beyond its fields: --input, --yes, --idempotency-key and
+ * --wait. Every write takes --yes, so a script that passes it keeps working
+ * when the operation's risk marks change.
+ */
+export const writeArgs = (write: GeneratedWrite | undefined): Args =>
+  write === undefined
+    ? {}
+    : {
+        ...(write.body === undefined ? {} : { input: inputArg }),
+        yes: yesArg,
+        ...(write.idempotencyKey === undefined
+          ? {}
+          : { idempotencyKey: idempotencyKeyArg }),
+        ...(write.accepted === undefined ? {} : { wait: waitArg })
+      }
+
+/** The arguments a generated command takes, as Gunshi reads them. */
+export const generatedArgs = (operation: GeneratedOperation): Args => ({
+  ...Object.fromEntries(
+    operation.arguments.map((argument) => [
+      argument.name,
+      {
+        description: argument.description,
+        parse: exactFormat(argument.pattern, argument.label),
+        type: 'positional' as const
+      }
+    ])
+  ),
+  ...Object.fromEntries(
+    operation.options.map((option) => [option.name, optionSchema(option)])
+  ),
+  ...(operation.paging === undefined ? {} : paginationArgs),
+  ...writeArgs(operation.write)
+})
+
+// The production test can't answer a question, so a write that asks first
+// is skipped.
+const productionTestOf = (operation: GeneratedOperation): ProductionTest =>
+  operation.write?.confirm === true
+    ? skip(
+        'It asks before it runs: its risk marks say destructive or open-world, or the name table marks it confirm.'
+      )
+    : runs
+
+/** A generated command: beta, run by the production test, loaded lazily. */
+export const generatedCommand = (operation: GeneratedOperation) =>
+  Object.assign(
+    tested(
+      productionTestOf(operation),
+      beta(
+        lazyWithTypes<GeneratedParams>()(
+          async () => (await import('./generated-run.ts')).runner(operation),
+          {
+            args: generatedArgs(operation),
+            description: operation.description,
+            name: operation.command.at(-1) ?? operation.operationId
+          }
+        )
+      )
+    ),
+    { generated: operation }
+  )
+
+export type GeneratedCommand = ReturnType<typeof generatedCommand>
+
+type SubCommands = Readonly<Record<string, unknown>>
+
+const subCommandsOf = (command: unknown): SubCommands | undefined => {
+  if (typeof command !== 'object' || command === null) {
+    return
+  }
+  const { subCommands } = command as { subCommands?: unknown }
+  return typeof subCommands === 'object' && subCommands !== null
+    ? (subCommands as SubCommands)
+    : undefined
+}
+
+// Puts one command at its words, copying each group on the way so the
+// hand-written definitions are never changed. A group that doesn't exist yet
+// is made with the description the generator gave it.
+const place = (
+  commands: SubCommands,
+  words: readonly string[],
+  command: unknown,
+  groups: ReadonlyMap<string, string>,
+  path: readonly string[] = []
+): SubCommands => {
+  const [word, ...rest] = words
+  if (word === undefined) {
+    return commands
+  }
+  const at = [...path, word]
+  const existing = commands[word]
+  if (rest.length === 0) {
+    if (existing !== undefined) {
+      throw new Error(
+        `A generated command takes the words of another: ${at.join(' ')}`
+      )
+    }
+    return { ...commands, [word]: command }
+  }
+  if (existing !== undefined && subCommandsOf(existing) === undefined) {
+    throw new Error(
+      `A generated command goes under a command that isn't a group: ${at.join(' ')}`
+    )
+  }
+  const group =
+    existing ??
+    defineWithTypes<PhotonCommandParams>()({
+      description: groups.get(at.join(' ')) ?? '',
+      name: word,
+      subCommands: {}
+    })
+  return {
+    ...commands,
+    [word]: {
+      ...(group as object),
+      subCommands: place(subCommandsOf(group) ?? {}, rest, command, groups, at)
+    }
+  }
+}
+
+/** The hand-written commands with the generated ones in their groups. */
+export const withGeneratedCommands = <Commands extends SubCommands>(
+  commands: Commands,
+  generated: readonly GeneratedCommand[],
+  groups: readonly GeneratedGroup[]
+): Commands => {
+  const descriptions = new Map(
+    groups.map(({ command, description }) => [command.join(' '), description])
+  )
+  return generated.reduce<SubCommands>(
+    (tree, command) =>
+      place(tree, command.generated.command, command, descriptions),
+    commands
+  ) as Commands
+}

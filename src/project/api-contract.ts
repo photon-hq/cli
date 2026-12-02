@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { invalidInput } from '../core/validation.ts'
 
 export const API_KEY_PERMISSIONS = [
-  'events:read',
-  'events:write',
+  'insights:read',
+  'insights:write',
   'platforms:read',
   'platforms:write',
   'project:read',

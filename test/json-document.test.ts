@@ -76,6 +76,9 @@ const ANSWERS_SIGNED_OUT = new Set([
   'auth status',
   'logout',
   'project clear',
+  'telemetry disable',
+  'telemetry enable',
+  'telemetry status',
   'unlink'
 ])
 

@@ -43,14 +43,11 @@ export const ID_FORMATS = {
   },
   // Meta's WhatsApp Business Account ID.
   metaWaba: { format: 'digits only', pattern: /^\d+$/u },
-  oauthApplication: {
-    format: 'connect_app_ followed by letters or numbers',
-    pattern: /^connect_app_[A-Za-z0-9]+$/u
-  },
   oauthClient: {
     format: 'client_ followed by letters or numbers',
     pattern: /^client_[A-Za-z0-9]+$/u
   },
+  oauthGrant: typeId('pho_grt_'),
   organization: typeId('pho_org_'),
   platformOperation: typeId('pho_opr_'),
   project: typeId('pho_prj_'),

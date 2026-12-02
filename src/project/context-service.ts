@@ -126,6 +126,15 @@ export class ProjectContextService {
     return context
   }
 
+  // The project this run already holds, with no request: the one the
+  // command resolved, or else --project, PHOTON_PROJECT_ID or the folder's
+  // link. Telemetry reads it, so one that can't be read is none.
+  async held(): Promise<string | undefined> {
+    const selection =
+      this.#selection ?? (await this.#resolveOptional().catch(() => undefined))
+    return selection?.projectId
+  }
+
   async #resolveOptional(): Promise<ResolvedProjectContext | undefined> {
     if (this.#explicitProjectId !== undefined) {
       return {

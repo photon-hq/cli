@@ -1,6 +1,12 @@
-import { ResponseValidationError } from '@photon-ai/api'
+import {
+  type GetOperationOutput,
+  type GetResourceOutput,
+  type RawResponse,
+  ResponseValidationError
+} from '@photon-ai/api'
 import { afterEach, describe, expect, type Mock, test, vi } from 'vitest'
 import type { PollClock } from '../src/auth/device-flow.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asProjectRawScope,
   asProjectScope,
@@ -17,42 +23,42 @@ const OTHER_OPERATION_ID = 'pho_opr_01h455vb4pex5vsknk084sn03b'
 const OTHER_RESOURCE_ID = 'pho_res_00000000000000000000000099'
 const PROJECT = ['--project', PROJECT_ID]
 
-interface OperationFields {
-  operationId: string
-  projectId: string
-  resourceId: string
-  resourceType: string
-  state: string
-  type: string
-}
+type DeclaredOperation = Declared<NonNullable<GetOperationOutput>['operation']>
+
+type OperationFields = Pick<
+  DeclaredOperation,
+  'operationId' | 'projectId' | 'resourceId' | 'resourceType' | 'state' | 'type'
+>
 
 const operation = (
   fields: Partial<OperationFields> &
     Pick<OperationFields, 'resourceType' | 'state' | 'type'>
-) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId: OPERATION_ID,
-  projectId: PROJECT_ID,
-  updatedAt: timestamp,
-  ...fields
-})
+) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId: OPERATION_ID,
+    projectId: PROJECT_ID,
+    updatedAt: timestamp,
+    ...fields
+  }) satisfies DeclaredOperation
 
 const resource = (
   resourceId: string,
   type: string,
   abilities: string[],
   detail: Record<string, unknown>
-) => ({
-  abilities,
-  createdAt: timestamp,
-  detail,
-  projectId: PROJECT_ID,
-  resourceId,
-  state: 'active',
-  type,
-  updatedAt: timestamp
-})
+) =>
+  ({
+    abilities,
+    createdAt: timestamp,
+    detail,
+    id: resourceId,
+    projectId: PROJECT_ID,
+    state: 'active',
+    type,
+    updatedAt: timestamp
+  }) satisfies Declared<GetResourceOutput>
 
 const smsNumber = resource(
   'pho_res_00000000000000000000000041',
@@ -83,7 +89,9 @@ const emailDomain = resource(
   { domain: 'example.com' }
 )
 
-const rawResponse = <Result>(data: Result) => ({
+const rawResponse = (
+  data: DeclaredOperation
+): RawResponse<DeclaredOperation> => ({
   data,
   headers: new Headers({ 'retry-after': '5' }),
   status: 202
@@ -149,10 +157,12 @@ describe('the operation read again after a provisioning succeeds without its res
         state: 'succeeded'
       },
       resource: provisioned
-    }
+    } satisfies Declared<GetOperationOutput>
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: { ...started, state: 'succeeded' } })
+      .mockResolvedValueOnce({
+        operation: { ...started, state: 'succeeded' }
+      } satisfies Declared<GetOperationOutput>)
       .mockResolvedValueOnce(reread)
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -206,7 +216,7 @@ describe('the operation read again after a provisioning succeeds without its res
           remoteOperationId: OPERATION_ID
         })
       })
-      expect(result.stdout).not.toContain(purchase.provisioned.resourceId)
+      expect(result.stdout).not.toContain(purchase.provisioned.id)
       expect(
         await viewOperation(invoke, document.error.operationId)
       ).toMatchObject({ status: 'outcome-unknown' })
@@ -237,10 +247,12 @@ describe('the operation read again after a provisioning succeeds without its res
     const reread = {
       operation: { ...finished, operationId: rereadOperationId },
       resource: telegramBot
-    }
+    } satisfies Declared<GetOperationOutput>
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: finished })
+      .mockResolvedValueOnce({
+        operation: finished
+      } satisfies Declared<GetOperationOutput>)
       .mockResolvedValueOnce(reread)
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -286,7 +298,7 @@ describe('the operation read again after a provisioning succeeds without its res
         remoteOperationId: OPERATION_ID
       })
     })
-    expect(result.stdout).not.toContain(telegramBot.resourceId)
+    expect(result.stdout).not.toContain(telegramBot.id)
     expect(getOperation).toHaveBeenCalledTimes(2)
     await authenticated.remove()
   })
@@ -312,11 +324,11 @@ type Release = (typeof releases)[number]
 
 const releaseOperation = (
   { released }: Release,
-  state: string,
+  state: OperationFields['state'],
   fields: Partial<OperationFields> = {}
 ) =>
   operation({
-    resourceId: released.resourceId,
+    resourceId: released.id,
     resourceType: released.type,
     state,
     type: 'resource.release',
@@ -364,7 +376,7 @@ const releaseRun = (
 
 const releaseArgs = (release: Release) => [
   ...release.args,
-  release.released.resourceId,
+  release.released.id,
   ...PROJECT,
   '--yes'
 ]
@@ -402,7 +414,9 @@ describe('a release Photon accepts', () => {
     '$command prints the release of the requested resource',
     async (release) => {
       const getOperation = vi.fn(() =>
-        Promise.resolve({ operation: releaseOperation(release, 'succeeded') })
+        Promise.resolve({
+          operation: releaseOperation(release, 'succeeded')
+        } satisfies Declared<GetOperationOutput>)
       )
       const { authenticated, result } = await sent(
         release,
@@ -447,7 +461,7 @@ describe('a release Photon accepts', () => {
           operation: releaseOperation(release, 'succeeded', {
             resourceId: OTHER_RESOURCE_ID
           })
-        })
+        } satisfies Declared<GetOperationOutput>)
       )
       const { authenticated, invoke, result } = await sent(
         release,
@@ -507,7 +521,9 @@ describe('a replayed release that sends the release again', () => {
     '$command resolves a replay whose release names the recorded resource',
     async (release) => {
       const getOperation = vi.fn(() =>
-        Promise.resolve({ operation: releaseOperation(release, 'succeeded') })
+        Promise.resolve({
+          operation: releaseOperation(release, 'succeeded')
+        } satisfies Declared<GetOperationOutput>)
       )
       const {
         authenticated,
@@ -610,10 +626,10 @@ describe('a replayed release that resumes its recorded operation', () => {
         .fn()
         .mockResolvedValueOnce({
           operation: releaseOperation(release, 'running')
-        })
+        } satisfies Declared<GetOperationOutput>)
         .mockResolvedValueOnce({
           operation: releaseOperation(release, 'succeeded')
-        })
+        } satisfies Declared<GetOperationOutput>)
       const {
         authenticated,
         operationId,
@@ -641,10 +657,10 @@ describe('a replayed release that resumes its recorded operation', () => {
         .fn()
         .mockResolvedValueOnce({
           operation: releaseOperation(release, 'running', fields)
-        })
+        } satisfies Declared<GetOperationOutput>)
         .mockResolvedValueOnce({
           operation: releaseOperation(release, 'succeeded', fields)
-        })
+        } satisfies Declared<GetOperationOutput>)
       const {
         authenticated,
         invoke,
@@ -681,12 +697,12 @@ describe('a replayed release that resumes its recorded operation', () => {
         .fn()
         .mockResolvedValueOnce({
           operation: releaseOperation(release, 'running')
-        })
+        } satisfies Declared<GetOperationOutput>)
         .mockResolvedValueOnce({
           operation: releaseOperation(release, 'succeeded', {
             resourceId: OTHER_RESOURCE_ID
           })
-        })
+        } satisfies Declared<GetOperationOutput>)
       const {
         authenticated,
         invoke,

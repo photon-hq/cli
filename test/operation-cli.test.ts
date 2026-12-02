@@ -3,9 +3,35 @@ import { EventEmitter } from 'node:events'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  type AcceptOrganizationInvitationOutput,
   ApiError,
+  type ChangePlanOutput,
+  type CreateAccountProfilePictureUploadOutput,
+  type CreateAccountServiceKeyOutput,
+  type CreateAgentProfileAvatarUploadOutput,
+  type CreateOrganizationInvitationOutput,
+  type CreateProjectApiKeyOutput,
+  type CreateSharedLineAssignmentOutput,
+  type DeleteProjectOutput,
+  type GetAccountOutput,
+  type GetAgentProfileOutput,
   type GetBillingOperationOutput,
-  ResponseValidationError
+  type GetBillingOverviewOutput,
+  type GetEffectiveTermsOutput,
+  type GetOperationOutput,
+  type GetProjectOutput,
+  type GetResourceOutput,
+  type LeaveOrganizationOutput,
+  type ListBillingPlansOutput,
+  type ListOrganizationMembersOutput,
+  type RawResponse,
+  type ReleaseSharedLineAssignmentOutput,
+  type RemoveOrganizationMemberOutput,
+  ResponseValidationError,
+  type RevokeAccountServiceKeyOutput,
+  type RevokeOrganizationInvitationOutput,
+  type RevokeProjectApiKeyOutput,
+  type UpdateOrganizationMemberRoleOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { API_ORIGIN } from '../src/auth/constants.ts'
@@ -24,9 +50,11 @@ import {
   type OperationIntent,
   requestFingerprint
 } from '../src/operation/types.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   asAccountScope,
+  asOrganizationRawScope,
   asOrganizationScope,
   asProjectRawScope,
   asProjectScope,
@@ -35,6 +63,7 @@ import {
   createAuthenticatedConfig,
   instantPollClock,
   ONLY_ORGANIZATION_LINE,
+  rawCreated,
   TEST_NOW,
   terminalInvoker,
   unusedDeviceScope
@@ -45,17 +74,17 @@ const timestamp = '2026-07-31T18:00:00.000Z'
 const invitation = {
   acceptedAt: null,
   acceptedByAccountId: null,
-  allProjects: true as const,
+  allProjects: true,
   createdAt: timestamp,
   email: 'member@example.test',
   expiresAt: '2026-08-07T18:00:00.000Z',
   invitationId: 'pho_oinv_00000000000000000000000001',
   invitedByAccountId: 'account_owner',
   organizationId: 'pho_org_00000000000000000000000001',
-  role: 'member' as const,
+  role: 'member',
   status: 'pending',
   updatedAt: timestamp
-}
+} satisfies Declared<CreateOrganizationInvitationOutput>
 
 const member = {
   accountId: 'pho_acc_00000000000000000000000001',
@@ -63,12 +92,12 @@ const member = {
   joinedVia: 'invitation',
   organizationId: 'pho_org_00000000000000000000000001',
   removedAt: null,
-  role: 'member' as const,
+  role: 'member',
   roleManagedAt: null,
   status: 'active',
   updatedAt: timestamp,
   version: 'member-version-1'
-}
+} satisfies Declared<LeaveOrganizationOutput>
 
 const accountFixture = {
   accountId: 'pho_acc_00000000000000000000000001',
@@ -77,12 +106,11 @@ const accountFixture = {
   email: 'member@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: timestamp
-}
+} satisfies Declared<GetAccountOutput>
 
 const projectFixture = {
   agentProfile: {
@@ -97,13 +125,13 @@ const projectFixture = {
   projectId: 'pho_prj_00000000000000000000000001',
   slug: 'alpha',
   updatedAt: timestamp
-}
+} satisfies Declared<GetProjectOutput>
 
 const agentProfile = {
   avatarUrl: 'https://images.example.test/avatar.png',
   firstName: 'Photon',
   lastName: null
-}
+} satisfies Declared<GetAgentProfileOutput>
 
 const newerProject = { ...projectFixture, futureField: 'from-a-newer-api' }
 
@@ -113,28 +141,33 @@ const newerAccount = { ...accountFixture, futureField: 'from-a-newer-api' }
 
 const replayServiceKeyId = photonKey('ask', '01h455vb4pex5vsknk084sn02s')
 
-const newerServiceKey = {
+const serviceKeyFixture = {
   accountId: accountFixture.accountId,
   createdAt: timestamp,
   expiresAt: null,
-  futureField: 'from-a-newer-api',
   name: 'Deploy key',
   revokedAt: null,
   serviceKeyId: replayServiceKeyId
+} satisfies Declared<NonNullable<CreateAccountServiceKeyOutput>['serviceKey']>
+
+const newerServiceKey = {
+  ...serviceKeyFixture,
+  futureField: 'from-a-newer-api'
 }
 
-const newerApiKey = {
+const apiKeyFixture = {
   apiKeyId: photonKey('sk', '01h455vb4pex5vsknk084sn02q'),
   createdAt: timestamp,
   createdByAccountId: 'pho_acc_00000000000000000000000001',
   expiresAt: null,
-  futureField: 'from-a-newer-api',
   name: 'Deploy key',
   permissions: ['project:read'],
   permissionsUpdatedAt: null,
   projectId: 'pho_prj_00000000000000000000000001',
   revokedAt: null
-}
+} satisfies Declared<NonNullable<CreateProjectApiKeyOutput>['apiKey']>
+
+const newerApiKey = { ...apiKeyFixture, futureField: 'from-a-newer-api' }
 
 const REPLAY_PROJECT = ['--project', 'pho_prj_00000000000000000000000001']
 const REPLAY_ORGANIZATION = ['--org', 'pho_org_00000000000000000000000001']
@@ -142,32 +175,46 @@ const REPLAY_ORGANIZATION = ['--org', 'pho_org_00000000000000000000000001']
 const newerMember = { ...member, futureField: 'from-a-newer-api' }
 const newerInvitation = { ...invitation, futureField: 'from-a-newer-api' }
 
+const acceptedInvitation = {
+  allProjects: true,
+  organizationId: invitation.organizationId,
+  organizationName: 'Acme',
+  role: 'member',
+  status: 'accepted'
+} satisfies Declared<AcceptOrganizationInvitationOutput>
+
 // The members a membership change reads to find the member's version.
 const activeMembers = () =>
-  Promise.resolve({ members: [{ ...member, account: null }] })
+  Promise.resolve({
+    members: [{ ...member, account: null }]
+  } satisfies Declared<ListOrganizationMembersOutput>)
 
-const smsResource = {
+const smsResourceFixture = {
   abilities: ['sms', 'pstn_voice'],
   createdAt: timestamp,
   detail: { phoneNumber: '+14155550125' },
-  futureField: 'from-a-newer-api',
+  id: 'pho_res_00000000000000000000000001',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
   state: 'active',
   type: 'voip_line',
   updatedAt: timestamp
+} satisfies Declared<GetResourceOutput>
+
+const smsResource = {
+  ...smsResourceFixture,
+  futureField: 'from-a-newer-api'
 }
 
 const imessageResource = {
   abilities: ['imessage', 'pstn_voice'],
   createdAt: timestamp,
   detail: { healthy: true, phoneNumber: '+14155550126' },
+  id: 'pho_res_00000000000000000000000011',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000011',
   state: 'active',
   type: 'cosmos_line',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
 const emailDnsRecords = [
   { name: 'a._domainkey.example.com', type: 'CNAME' as const, value: 'a.dkim' },
@@ -203,69 +250,64 @@ const emailResource = {
   abilities: ['email'],
   createdAt: timestamp,
   detail: { domain: 'example.com', healthy: true },
+  id: 'pho_res_00000000000000000000000021',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000021',
   state: 'active',
   type: 'email_domain',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
+
+type DeclaredOperation = Declared<NonNullable<GetOperationOutput>['operation']>
+
+type RemoteOperationState = DeclaredOperation['state']
 
 const remoteOperation = (
-  state: string,
+  state: RemoteOperationState,
   operationId = 'remote_operation_sms',
   resourceType = 'voip_line'
-) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType,
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType,
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies DeclaredOperation
 
 const releaseOperation = (
-  state: string,
+  state: RemoteOperationState,
   operationId: string,
-  released: { resourceId: string; type: string }
-) => ({
-  ...remoteOperation(state, operationId, released.type),
-  resourceId: released.resourceId,
-  type: 'resource.release'
-})
+  released: { id: string; type: string }
+) =>
+  ({
+    ...remoteOperation(state, operationId, released.type),
+    resourceId: released.id,
+    type: 'resource.release'
+  }) satisfies DeclaredOperation
 
-const rawResponse = <Result>(data: Result, retryAfter = '2') => ({
+const rawResponse = (
+  data: DeclaredOperation,
+  retryAfter = '2'
+): RawResponse<DeclaredOperation> => ({
   data,
   headers: new Headers({ 'retry-after': retryAfter }),
   status: 202
 })
 
-const billingOperation = (
-  operationId: string,
-  status: string,
-  failure: null | {
-    code: string
-    detail: null | string
-    retryable: boolean
-  } = null
-) => {
-  const normalizedStatus = status.toUpperCase()
-  const inProgress =
-    normalizedStatus === 'PENDING' || normalizedStatus === 'RUNNING'
-  return {
-    failure,
+const billingOperation = (operationId: string) =>
+  ({
+    failure: null,
     kind: 'purchase_plan',
     operationId,
-    resolvedAt: inProgress ? null : timestamp,
-    result:
-      normalizedStatus === 'SUCCEEDED'
-        ? { type: 'version' as const, version: 'version_1' }
-        : null,
-    status,
+    paymentAction: null,
+    resolvedAt: timestamp,
+    result: { effectiveAt: null, type: 'version', version: 'version_1' },
+    status: 'succeeded',
     submittedAt: timestamp
-  } as unknown as GetBillingOperationOutput
-}
+  }) satisfies Declared<NonNullable<GetBillingOperationOutput>>
 
 const unavailable = (): ApiError =>
   new ApiError('service unavailable', {
@@ -312,7 +354,7 @@ const retiredSmsResource = {
   abilities: [],
   retiredAt: timestamp,
   state: 'retired'
-}
+} satisfies Declared<GetResourceOutput>
 
 const SMS_DELETE = [
   'project',
@@ -330,14 +372,14 @@ const retiredEmailResource = {
   abilities: [],
   retiredAt: timestamp,
   state: 'retired'
-}
+} satisfies Declared<GetResourceOutput>
 
 const EMAIL_DISCONNECT = [
   'project',
   'platform',
   'email',
   'disconnect',
-  emailResource.resourceId,
+  emailResource.id,
   '--project',
   'pho_prj_00000000000000000000000001',
   '--yes'
@@ -384,7 +426,7 @@ const interruptReplay = async (signal: InterruptSignal) => {
   const getOperation = vi.fn(() =>
     Promise.resolve({
       operation: remoteOperation('running', remoteOperationId, 'cosmos_line')
-    })
+    } satisfies Declared<GetOperationOutput>)
   )
   const projectScope = asProjectScope({ platforms: { getOperation } })
   const projectRawScope = asProjectRawScope({
@@ -517,7 +559,7 @@ describe('recoverable operation CLI', () => {
       Promise.resolve({
         operation: remoteOperation('succeeded'),
         resource: smsResource
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -586,7 +628,7 @@ describe('recoverable operation CLI', () => {
       },
       result: {
         operation: { operationId: 'remote_operation_sms', state: 'succeeded' },
-        resource: { resourceId: 'pho_res_00000000000000000000000001' }
+        resource: { id: 'pho_res_00000000000000000000000001' }
       }
     })
     expect(JSON.stringify(replayResult)).toContain('from-a-newer-api')
@@ -597,7 +639,7 @@ describe('recoverable operation CLI', () => {
     expect(purchaseSmsNumber.mock.calls[1]?.[0]).toEqual({
       body: { areaCode: '415', countryCode: 'US' },
       headers: { idempotencyKey: 'sms-purchase-replay' },
-      path: { id: 'pho_prj_00000000000000000000000001' }
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
     })
     expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
       operations: []
@@ -624,7 +666,7 @@ describe('recoverable operation CLI', () => {
           'cosmos_line'
         ),
         resource: imessageResource
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const clock = instantPollClock()
     vi.spyOn(clock, 'sleep').mockRejectedValueOnce(
@@ -688,7 +730,7 @@ describe('recoverable operation CLI', () => {
         kind: 'imessage-dedicated-line.purchase',
         status: 'resolved'
       },
-      result: { resource: { resourceId: 'pho_res_00000000000000000000000011' } }
+      result: { resource: { id: 'pho_res_00000000000000000000000011' } }
     })
     expect(provisionImessageDedicatedLine).toHaveBeenCalledOnce()
     expect(getOperation).toHaveBeenCalledOnce()
@@ -712,8 +754,10 @@ describe('recoverable operation CLI', () => {
         automaticSetup: emailAutomaticSetup,
         dnsRecords: emailDnsRecords
       }
-    }
-    const getOperation = vi.fn(() => Promise.resolve({ operation }))
+    } satisfies DeclaredOperation
+    const getOperation = vi.fn(() =>
+      Promise.resolve({ operation } satisfies Declared<GetOperationOutput>)
+    )
     const clock = instantPollClock()
     vi.spyOn(clock, 'sleep').mockRejectedValueOnce(
       new DOMException('interrupted', 'AbortError')
@@ -804,17 +848,14 @@ describe('recoverable operation CLI', () => {
         )
       )
     const getResource = vi.fn(() => Promise.resolve(smsResource))
+    const releasedByNewerApi = {
+      ...releaseOperation('succeeded', 'remote_operation_release', smsResource),
+      futureField: 'from-a-newer-api'
+    }
     const getOperation = vi.fn(() =>
       Promise.resolve({
-        operation: {
-          ...releaseOperation(
-            'succeeded',
-            'remote_operation_release',
-            smsResource
-          ),
-          futureField: 'from-a-newer-api'
-        }
-      })
+        operation: releasedByNewerApi
+      } satisfies Declared<GetOperationOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -896,7 +937,7 @@ describe('recoverable operation CLI', () => {
     )
     expect(releaseResource.mock.calls[1]?.[0]).toEqual({
       path: {
-        id: 'pho_prj_00000000000000000000000001',
+        projectId: 'pho_prj_00000000000000000000000001',
         resourceId: 'pho_res_00000000000000000000000001'
       }
     })
@@ -931,7 +972,7 @@ describe('recoverable operation CLI', () => {
           'remote_operation_email_release',
           emailResource
         )
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -949,7 +990,7 @@ describe('recoverable operation CLI', () => {
       'platform',
       'email',
       'disconnect',
-      emailResource.resourceId,
+      emailResource.id,
       '--project',
       'pho_prj_00000000000000000000000001',
       '--yes'
@@ -966,7 +1007,7 @@ describe('recoverable operation CLI', () => {
         command: 'project platform email disconnect',
         input: {
           projectId: 'pho_prj_00000000000000000000000001',
-          resourceId: emailResource.resourceId
+          resourceId: emailResource.id
         },
         kind: 'email-domain.disconnect'
       }
@@ -1013,17 +1054,17 @@ describe('recoverable operation CLI', () => {
     const getOperation = vi.fn((input: { path: { operationId: string } }) =>
       Promise.resolve(
         input.path.operationId === 'remote_operation_sms'
-          ? {
+          ? ({
               operation: remoteOperation('succeeded', input.path.operationId),
               resource: smsResource
-            }
-          : {
+            } satisfies Declared<GetOperationOutput>)
+          : ({
               operation: releaseOperation(
                 'succeeded',
                 input.path.operationId,
                 smsResource
               )
-            }
+            } satisfies Declared<GetOperationOutput>)
       )
     )
     const clock = instantPollClock()
@@ -1066,7 +1107,7 @@ describe('recoverable operation CLI', () => {
     ])
     expect(JSON.parse(purchaseReplay.stdout)).toMatchObject({
       operation: { kind: 'sms-number.purchase', status: 'resolved' },
-      result: { resource: { resourceId: 'pho_res_00000000000000000000000001' } }
+      result: { resource: { id: 'pho_res_00000000000000000000000001' } }
     })
 
     const deleteFailure = JSON.parse(
@@ -1110,10 +1151,11 @@ describe('recoverable operation CLI', () => {
       .mockRejectedValueOnce(
         new ResponseValidationError('leaveOrganization', [], { status: 200 })
       )
-      .mockResolvedValueOnce({ ...member, removedAt: timestamp })
-    const listOrganizationMembers = vi.fn(() =>
-      Promise.resolve({ members: [{ ...member, account: null }] })
-    )
+      .mockResolvedValueOnce({
+        ...member,
+        removedAt: timestamp
+      } satisfies Declared<LeaveOrganizationOutput>)
+    const listOrganizationMembers = vi.fn(activeMembers)
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
@@ -1548,7 +1590,7 @@ describe('recoverable operation CLI', () => {
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
-      { organizationScope: asOrganizationScope({ projects: { create } }) }
+      { organizationRawScope: asOrganizationRawScope({ projects: { create } }) }
     )
 
     const failed = await invoke([
@@ -1585,13 +1627,7 @@ describe('recoverable operation CLI', () => {
     const acceptInvitation = vi
       .fn()
       .mockRejectedValueOnce(unavailable())
-      .mockResolvedValueOnce({
-        allProjects: true,
-        organizationId: 'pho_org_00000000000000000000000001',
-        organizationName: 'Acme',
-        role: 'member',
-        status: 'accepted'
-      })
+      .mockResolvedValueOnce(acceptedInvitation)
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
@@ -1903,13 +1939,13 @@ describe('recoverable operation CLI', () => {
         formFields: {},
         uploadId: 'upload_1',
         uploadUrl: 'https://storage.example.test/upload-1'
-      })
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
       .mockResolvedValueOnce({
         expiresAt: timestamp,
         formFields: {},
         uploadId: 'upload_2',
         uploadUrl: 'https://storage.example.test/upload-2'
-      })
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     const commitAvatar = vi.fn((_input: unknown) =>
       Promise.resolve(agentProfile)
     )
@@ -1982,7 +2018,7 @@ describe('recoverable operation CLI', () => {
         formFields: {},
         uploadId: 'upload_commit',
         uploadUrl: 'https://storage.example.test/upload'
-      })
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     )
     const commitAvatar = vi
       .fn((_input: unknown) => Promise.resolve(agentProfile))
@@ -2301,7 +2337,7 @@ describe('recoverable operation CLI', () => {
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
-      { organizationScope: asOrganizationScope({ projects: { create } }) }
+      { organizationRawScope: asOrganizationRawScope({ projects: { create } }) }
     )
 
     const failed = await invoke([
@@ -2343,7 +2379,7 @@ describe('recoverable operation CLI', () => {
       asProjectScope({}),
       {
         now: () => currentNow,
-        organizationScope: asOrganizationScope({ projects: { create } })
+        organizationRawScope: asOrganizationRawScope({ projects: { create } })
       }
     )
 
@@ -2408,7 +2444,8 @@ describe('recoverable operation CLI', () => {
         configDirectory: authenticated.configDirectory,
         deviceScope: unusedDeviceScope(),
         now: () => TEST_NOW,
-        organizationScope: asOrganizationScope({ projects: { create } }),
+        organizationRawScope: asOrganizationRawScope({ projects: { create } }),
+        organizationScope: asOrganizationScope(),
         platform: 'linux',
         projectScope: asProjectScope({}),
         setExitCode: (exitCode) => exitCodes.push(exitCode),
@@ -2439,7 +2476,7 @@ describe('recoverable operation CLI', () => {
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
-      { organizationScope: asOrganizationScope({ projects: { create } }) }
+      { organizationRawScope: asOrganizationRawScope({ projects: { create } }) }
     )
 
     const failed = await invoke([
@@ -2512,7 +2549,8 @@ describe('recoverable operation CLI', () => {
         configDirectory: authenticated.configDirectory,
         deviceScope: unusedDeviceScope(),
         now: () => TEST_NOW,
-        organizationScope: asOrganizationScope({ projects: { create } }),
+        organizationRawScope: asOrganizationRawScope({ projects: { create } }),
+        organizationScope: asOrganizationScope(),
         platform: 'linux',
         projectScope: asProjectScope({}),
         setExitCode: (exitCode) => exitCodes.push(exitCode),
@@ -2540,7 +2578,7 @@ describe('recoverable operation CLI', () => {
       configDirectory: authenticated.configDirectory,
       deviceScope: unusedDeviceScope(),
       now: () => TEST_NOW,
-      organizationScope: asOrganizationScope({ projects: { create } }),
+      organizationRawScope: asOrganizationRawScope({ projects: { create } }),
       platform: 'linux',
       projectScope: asProjectScope({}),
       setExitCode: (exitCode) => exitCodes.push(exitCode),
@@ -2569,7 +2607,7 @@ describe('recoverable operation CLI', () => {
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
-      { organizationScope: asOrganizationScope({ projects: { create } }) }
+      { organizationRawScope: asOrganizationRawScope({ projects: { create } }) }
     )
 
     const failed = await invoke([
@@ -2601,17 +2639,26 @@ describe('recoverable operation CLI', () => {
     const authenticated = await createAuthenticatedConfig()
     const changePlan = vi
       .fn()
-      .mockResolvedValueOnce(
-        billingOperation('billing_rejected', 'failed', {
+      .mockResolvedValueOnce({
+        ...billingOperation('billing_rejected'),
+        failure: {
           code: 'payment_failed',
           detail: 'Payment method declined.',
-          retryable: false
-        })
-      )
-      .mockResolvedValueOnce(billingOperation('billing_running', 'RUNNING'))
-      .mockResolvedValueOnce(billingOperation('billing_completed', 'succeeded'))
+          retryable: false,
+          unsoldFixedCharges: []
+        },
+        result: null,
+        status: 'failed'
+      } satisfies Declared<ChangePlanOutput>)
+      .mockResolvedValueOnce({
+        ...billingOperation('billing_running'),
+        resolvedAt: null,
+        result: null,
+        status: 'pending'
+      } satisfies Declared<ChangePlanOutput>)
+      .mockResolvedValueOnce(billingOperation('billing_completed'))
     const getOperation = vi.fn(() =>
-      Promise.resolve(billingOperation('billing_running', 'SUCCEEDED'))
+      Promise.resolve(billingOperation('billing_running'))
     )
     const scope = asProjectScope({
       billing: { getOperation },
@@ -2660,9 +2707,10 @@ describe('recoverable operation CLI', () => {
       failure: null,
       kind: 'purchase_plan',
       operationId: 'billing_running',
+      paymentAction: null,
       resolvedAt: timestamp,
-      result: { type: 'version', version: 'version_1' },
-      status: 'SUCCEEDED',
+      result: { effectiveAt: null, type: 'version', version: 'version_1' },
+      status: 'succeeded',
       submittedAt: timestamp
     })
     expect(getOperation).toHaveBeenCalledOnce()
@@ -2676,8 +2724,9 @@ describe('recoverable operation CLI', () => {
       failure: null,
       kind: 'purchase_plan',
       operationId: 'billing_completed',
+      paymentAction: null,
       resolvedAt: timestamp,
-      result: { type: 'version', version: 'version_1' },
+      result: { effectiveAt: null, type: 'version', version: 'version_1' },
       status: 'succeeded',
       submittedAt: timestamp
     })
@@ -2703,14 +2752,28 @@ describe('recoverable operation CLI', () => {
     'replays the plan change of subscription $command with the operation the command prints under operation',
     async ({ args, command, subscription }) => {
       const authenticated = await createAuthenticatedConfig()
-      const plan = (planCode: string, isDefault: boolean) => ({
-        isDefault,
-        name: planCode === 'free' ? 'Free' : 'Business',
-        planCode
-      })
-      const settled = {
+      const plan = (planCode: string, isDefault: boolean) =>
+        ({
+          baseAmountCents: planCode === 'free' ? 0 : 9900,
+          currency: 'USD',
+          description: null,
+          entitlements: [],
+          fixedCharges: [],
+          interval: 'monthly',
+          isDefault,
+          minimumCommitment: null,
+          name: planCode === 'free' ? 'Free' : 'Business',
+          payInAdvance: true,
+          planCode,
+          tier: null,
+          tierDisplayName: null,
+          usageCharges: [],
+          usageThresholds: []
+        }) satisfies Declared<
+          NonNullable<ListBillingPlansOutput>['plans'][string][number]
+        >
+      const planChange = {
         failure: null,
-        futureField: 'from-a-newer-api',
         kind: 'change_plan',
         operationId: `pho_bop_${'a'.repeat(64)}`,
         paymentAction: null,
@@ -2722,7 +2785,8 @@ describe('recoverable operation CLI', () => {
         },
         status: 'succeeded',
         submittedAt: timestamp
-      }
+      } satisfies Declared<ChangePlanOutput>
+      const settled = { ...planChange, futureField: 'from-a-newer-api' }
       const changePlan = vi
         .fn()
         .mockRejectedValueOnce(unavailable())
@@ -2735,18 +2799,27 @@ describe('recoverable operation CLI', () => {
               entitlementsVersion: 1,
               subscriptions: [
                 {
+                  baseAmountCents: 9900,
+                  cancelsAt: null,
                   category: 'platforms',
+                  currency: 'USD',
+                  currentPeriodEnd: '2026-08-31T18:00:00.000Z',
+                  entitlements: [],
+                  fixedCharges: [],
+                  minimumCommitment: null,
                   planCode: 'business',
-                  planName: 'Business'
+                  planName: 'Business',
+                  status: 'active',
+                  tierDisplayName: null
                 }
               ],
               usage: []
-            }),
+            } satisfies Declared<GetBillingOverviewOutput>),
             listBillingPlans: vi.fn().mockResolvedValue({
               plans: {
                 platforms: [plan('free', true), plan('business', false)]
               }
-            })
+            } satisfies Declared<ListBillingPlansOutput>)
           },
           get: () => Promise.resolve(projectFixture)
         }),
@@ -2757,7 +2830,15 @@ describe('recoverable operation CLI', () => {
               getEffectiveTerms: vi.fn().mockResolvedValue({
                 subscriptions: [
                   {
+                    cancelsAt: null,
                     category: 'platforms',
+                    coupons: [],
+                    currentPeriodEnd: '2026-08-31T18:00:00.000Z',
+                    currentPeriodStart: timestamp,
+                    nextBillingAt: '2026-08-31T18:00:00.000Z',
+                    paymentMode: 'automatic',
+                    plan: plan('business', false),
+                    planSource: 'catalog',
                     scheduledPlanChange: {
                       effectiveAt: '2026-08-31T18:00:00.000Z',
                       planCode: 'free'
@@ -2765,7 +2846,7 @@ describe('recoverable operation CLI', () => {
                   }
                 ],
                 timeZone: 'UTC'
-              })
+              } satisfies Declared<GetEffectiveTermsOutput>)
             }
           })
         }
@@ -2854,17 +2935,24 @@ describe('recoverable operation CLI', () => {
 
   test('replays an iMessage assignment create and release with the response the commands print', async () => {
     const authenticated = await createAuthenticatedConfig()
-    const assignment = {
+    const createdAssignment = {
       assignedPhoneNumber: '+14155550124',
-      assignmentId: 'pho_asg_00000000000000000000000001',
       createdAt: timestamp,
-      futureField: 'from-a-newer-api',
       handle: '+14155550123',
+      id: 'pho_asg_00000000000000000000000001',
+      optIn: { state: 'pending' },
       platform: 'imessage',
       projectId: 'pho_prj_00000000000000000000000001',
       updatedAt: timestamp
+    } satisfies Declared<CreateSharedLineAssignmentOutput>
+    const assignment = {
+      ...createdAssignment,
+      futureField: 'from-a-newer-api'
     }
-    const released = { ...assignment, releasedAt: timestamp }
+    const released = {
+      ...assignment,
+      releasedAt: timestamp
+    } satisfies Declared<ReleaseSharedLineAssignmentOutput>
     const create = vi
       .fn()
       .mockRejectedValueOnce(unavailable())
@@ -2893,7 +2981,7 @@ describe('recoverable operation CLI', () => {
     const releaseArgs = [
       ...assignments,
       'release',
-      assignment.assignmentId,
+      assignment.id,
       ...project,
       '--yes'
     ]
@@ -2951,7 +3039,11 @@ describe('recoverable operation CLI', () => {
       kind: 'project.create',
       response: newerProject,
       scopes: (call: ReplayCall) => ({
-        organizationScope: asOrganizationScope({ projects: { create: call } }),
+        organizationRawScope: asOrganizationRawScope({
+          projects: {
+            create: async (...request) => rawCreated(await call(...request))
+          }
+        }),
         projectScope: asProjectScope({})
       })
     },
@@ -2979,7 +3071,10 @@ describe('recoverable operation CLI', () => {
         '--yes'
       ],
       kind: 'project.delete',
-      response: { ...newerProject, deletedAt: timestamp },
+      response: {
+        ...newerProject,
+        deletedAt: timestamp
+      } satisfies Declared<DeleteProjectOutput>,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({
           delete: call,
@@ -3036,7 +3131,10 @@ describe('recoverable operation CLI', () => {
         'replay-api-key-create'
       ],
       kind: 'api-key.create',
-      response: { apiKey: newerApiKey, secret: 'photon_api_key_private_value' },
+      response: {
+        apiKey: newerApiKey,
+        secret: 'photon_api_key_private_value'
+      } satisfies Declared<CreateProjectApiKeyOutput>,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ createProjectApiKey: call })
       })
@@ -3053,7 +3151,9 @@ describe('recoverable operation CLI', () => {
         'replay-api-key-revoke'
       ],
       kind: 'api-key.revoke',
-      response: { apiKey: { ...newerApiKey, revokedAt: timestamp } },
+      response: {
+        apiKey: { ...newerApiKey, revokedAt: timestamp }
+      } satisfies Declared<RevokeProjectApiKeyOutput>,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ revokeProjectApiKey: call })
       })
@@ -3084,7 +3184,7 @@ describe('recoverable operation CLI', () => {
                 formFields: {},
                 uploadId: 'upload_1',
                 uploadUrl: 'https://storage.example.test/upload-1'
-              })
+              } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
             )
           }
         })
@@ -3109,7 +3209,10 @@ describe('recoverable operation CLI', () => {
         'replay-member-edit'
       ],
       kind: 'organization-member.update',
-      response: { ...newerMember, role: 'admin' },
+      response: {
+        ...newerMember,
+        role: 'admin'
+      } satisfies Declared<UpdateOrganizationMemberRoleOutput>,
       scopes: (call: ReplayCall) => ({
         organizationScope: asOrganizationScope({
           listOrganizationMembers: activeMembers,
@@ -3130,7 +3233,11 @@ describe('recoverable operation CLI', () => {
         'replay-member-remove'
       ],
       kind: 'organization-member.remove',
-      response: { ...newerMember, removedAt: timestamp, status: 'removed' },
+      response: {
+        ...newerMember,
+        removedAt: timestamp,
+        status: 'removed'
+      } satisfies Declared<RemoveOrganizationMemberOutput>,
       scopes: (call: ReplayCall) => ({
         organizationScope: asOrganizationScope({
           listOrganizationMembers: activeMembers,
@@ -3151,7 +3258,10 @@ describe('recoverable operation CLI', () => {
         'replay-invitation-revoke'
       ],
       kind: 'organization-invitation.revoke',
-      response: { ...newerInvitation, status: 'revoked' },
+      response: {
+        ...newerInvitation,
+        status: 'revoked'
+      } satisfies Declared<RevokeOrganizationInvitationOutput>,
       scopes: (call: ReplayCall) => ({
         organizationScope: asOrganizationScope({
           revokeOrganizationInvitation: call
@@ -3170,14 +3280,7 @@ describe('recoverable operation CLI', () => {
         'replay-invitation-accept'
       ],
       kind: 'organization-invitation.accept',
-      response: {
-        allProjects: true,
-        futureField: 'from-a-newer-api',
-        organizationId: invitation.organizationId,
-        organizationName: 'Acme',
-        role: 'member',
-        status: 'accepted'
-      },
+      response: { ...acceptedInvitation, futureField: 'from-a-newer-api' },
       scopes: (call: ReplayCall) => ({
         organizationScope: asOrganizationScope({
           acceptOrganizationInvitation: call
@@ -3244,7 +3347,7 @@ describe('recoverable operation CLI', () => {
               formFields: {},
               uploadId: 'upload_1',
               uploadUrl: 'https://storage.example.test/upload-1'
-            })
+            } satisfies Declared<CreateAccountProfilePictureUploadOutput>)
           )
         }),
         fetch: vi.fn(() =>
@@ -3274,7 +3377,7 @@ describe('recoverable operation CLI', () => {
       response: {
         secret: `${replayServiceKeyId}_QWNjb3VudFNlcnZpY2VLZXk`,
         serviceKey: newerServiceKey
-      },
+      } satisfies Declared<CreateAccountServiceKeyOutput>,
       scopes: (call: ReplayCall) => ({
         accountScope: asAccountScope({ createAccountServiceKey: call }),
         projectScope: asProjectScope({})
@@ -3291,7 +3394,9 @@ describe('recoverable operation CLI', () => {
         'replay-service-key-revoke'
       ],
       kind: 'account-service-key.revoke',
-      response: { serviceKey: { ...newerServiceKey, revokedAt: timestamp } },
+      response: {
+        serviceKey: { ...newerServiceKey, revokedAt: timestamp }
+      } satisfies Declared<RevokeAccountServiceKeyOutput>,
       scopes: (call: ReplayCall) => ({
         accountScope: asAccountScope({ revokeAccountServiceKey: call }),
         projectScope: asProjectScope({})
@@ -3455,7 +3560,7 @@ describe('recoverable operation CLI', () => {
       operation: { kind: 'sms-number.delete', status: 'resolved' },
       result: {
         resource: {
-          resourceId: 'pho_res_00000000000000000000000001',
+          id: 'pho_res_00000000000000000000000001',
           state: 'retired'
         }
       }
@@ -3588,7 +3693,7 @@ describe('recoverable operation CLI', () => {
               input.path.operationId,
               smsResource
             )
-          })
+          } satisfies Declared<GetOperationOutput>)
     )
     const getResource = vi.fn(() => Promise.resolve(smsResource))
     const releaseResource = vi
@@ -3750,7 +3855,7 @@ describe('recoverable operation CLI', () => {
           operationId,
           status: 'resolved'
         },
-        result: { disconnected: true, resourceId: emailResource.resourceId }
+        result: { disconnected: true, resourceId: emailResource.id }
       })
       expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
         operations: []
@@ -3846,7 +3951,7 @@ describe('recoverable operation CLI', () => {
           operationId,
           status: 'resolved'
         },
-        result: { disconnected: true, resourceId: emailResource.resourceId }
+        result: { disconnected: true, resourceId: emailResource.id }
       })
       expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
         operations: []
@@ -3869,7 +3974,7 @@ describe('recoverable operation CLI', () => {
               input.path.operationId,
               emailResource
             )
-          })
+          } satisfies Declared<GetOperationOutput>)
     )
     const getResource = vi.fn(() => Promise.resolve(emailResource))
     const releaseResource = vi

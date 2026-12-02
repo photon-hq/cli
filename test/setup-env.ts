@@ -3,7 +3,8 @@
  * needs in `env`. The shell or CI sets some of these otherwise (GitHub Actions
  * sets `CI=true`, and an AI agent running the tests sets its markers), so they
  * are cleared before every test file. Tests also clear the API version
- * override so each case can choose it explicitly.
+ * override and the telemetry switches so each case can choose them
+ * explicitly.
  */
 for (const name of [
   'AGENT',
@@ -15,6 +16,7 @@ for (const name of [
   'CODEX_THREAD_ID',
   'COPILOT_AGENT',
   'CURSOR_AGENT',
+  'DO_NOT_TRACK',
   'GEMINI_CLI',
   'FORCE_COLOR',
   'NODE_DISABLE_COLORS',
@@ -24,6 +26,8 @@ for (const name of [
   'PHOTON_API_VERSION',
   'PHOTON_AGENT',
   'PHOTON_NO_INPUT',
+  'PHOTON_NO_TELEMETRY',
+  'PHOTON_TELEMETRY',
   'ROO_ACTIVE',
   'TERM'
 ]) {

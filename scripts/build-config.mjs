@@ -83,6 +83,24 @@ export const buildConfigPlugin = (config) => ({
   }
 })
 
+const TELEMETRY_TOKEN = /^phc_[A-Za-z0-9]+$/
+
+// The PostHog project token a production build embeds for usage events, read
+// from the build's POSTHOG_PROJECT_TOKEN variable. It is the public token the
+// dashboard ships too, not a credential, but it stays out of the committed
+// config, whose export to the public repository refuses key-shaped strings.
+// A build without it, and every staging build, sends no events.
+export const telemetryDefines = (config, env = process.env) => {
+  const token = env.POSTHOG_PROJECT_TOKEN?.trim()
+  if (config.environment !== 'production' || !token) {
+    return {}
+  }
+  if (!TELEMETRY_TOKEN.test(token)) {
+    throw new Error('POSTHOG_PROJECT_TOKEN must be a PostHog project token')
+  }
+  return { PHOTON_TELEMETRY_TOKEN: JSON.stringify(token) }
+}
+
 // The release archive a binary built on this machine ships in, which
 // `photon update` downloads to replace it.
 export const hostArchive = (config) => {

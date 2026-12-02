@@ -58,6 +58,15 @@ import {
   copyCliError,
   normalizeCliError
 } from '../core/errors.ts'
+import {
+  MAXIMUM_PAGINATION_LIMIT,
+  MAXIMUM_PAGINATION_PAGES,
+  type PaginatedEnvelope,
+  type PaginatedEnvelopeRequest,
+  type PaginationOptions,
+  type PaginationProtocol,
+  paginateEnvelope
+} from '../core/pagination.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
 import { pollUntilSettled } from '../core/poll.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
@@ -86,16 +95,25 @@ export type ProjectOrganizationScope = Pick<
   PhotonNamespaces['organizations'],
   'billing' | 'projects'
 >
+export type ProjectOrganizationRawScope = Pick<
+  PhotonRawNamespaces['organizations'],
+  'projects'
+>
+
+/**
+ * A created project, and how long to wait before reading it again while
+ * Photon sets up its billing.
+ */
+export interface CreatedProject {
+  readonly project: NonNullable<CreateProjectOutput>
+  /** The create's Retry-After in seconds, and at least 1. */
+  readonly retryAfterSeconds: number
+}
 
 export interface ProjectFilters {
   createdAfter?: string
   createdBefore?: string
   search?: string
-}
-
-export interface PaginationOptions {
-  limit: number
-  pageToken?: string
 }
 
 export interface AgentProfileChanges {
@@ -139,6 +157,7 @@ export interface WebhookDestinationChanges {
 interface ProjectServiceOptions {
   clock?: PollClock
   fetch?: typeof globalThis.fetch
+  organizationRawScope?: ProjectOrganizationRawScope
   organizationScope: ProjectOrganizationScope
   random?: () => number
   rawScope?: ProjectRawScope
@@ -148,34 +167,6 @@ interface ProjectServiceOptions {
   timeoutMs?: number
 }
 
-interface Page<Result> {
-  items: Result[]
-  nextPageToken?: string
-}
-
-interface PaginationRequest<Result> extends PaginationOptions {
-  maximumPageSize: number
-  request: (
-    pageSize: number,
-    pageToken: string | undefined
-  ) => Promise<Page<Result>>
-}
-
-type PaginatedEnvelope<ItemKey extends string, Result> = {
-  [Key in ItemKey]: Result[]
-} & { nextPageToken?: string | undefined }
-
-interface PaginatedEnvelopeRequest<ItemKey extends string, Result>
-  extends PaginationOptions {
-  itemKey: ItemKey
-  maximumPageSize: number
-  request: (
-    pageSize: number,
-    pageToken: string | undefined
-  ) => Promise<PaginatedEnvelope<ItemKey, Result>>
-}
-
-const MAXIMUM_PAGINATION_PAGES = 100
 const PROJECT_RESOURCE_PAGE_SIZE_LIMIT = 100
 const INVOICE_PAGE_SIZE_LIMIT = 100
 const RESOURCE_OPERATION_PAGE_SIZE_LIMIT = 200
@@ -191,6 +182,11 @@ const E164_PHONE_NUMBER_PATTERN = /^\+[1-9]\d{1,14}$/u
 const META_PHONE_NUMBER_ID_PATTERN = /^\d+$/u
 const META_WABA_ID_PATTERN = ID_FORMATS.metaWaba.pattern
 const EMAIL_DOMAIN_OPERATION_RETRY_AFTER_SECONDS = 10
+// The interval the project service sends with a 202, for one that sends none.
+const PROJECT_SETUP_RETRY_AFTER_SECONDS = 2
+// A Retry-After of 0 would read the project again at once, for two minutes.
+const PROJECT_SETUP_MIN_RETRY_AFTER_SECONDS = 1
+const PROJECT_SETUP_WAIT_TIMEOUT_MS = 2 * 60 * 1000
 const RETRY_AFTER_SECONDS_PATTERN = /^\d+$/u
 const WHATSAPP_QUALITY_RATINGS = ['GREEN', 'RED', 'UNKNOWN', 'YELLOW'] as const
 const WHATSAPP_QUALITY_RATING_SET: ReadonlySet<string> = new Set(
@@ -199,8 +195,6 @@ const WHATSAPP_QUALITY_RATING_SET: ReadonlySet<string> = new Set(
 
 export type WhatsappBusinessQualityRating =
   (typeof WHATSAPP_QUALITY_RATINGS)[number]
-
-export const MAXIMUM_PAGINATION_LIMIT = 1000
 
 export const isBillingOperationInProgress = (status: string): boolean => {
   const normalized = status.toUpperCase()
@@ -230,8 +224,8 @@ export interface WhatsappBusinessNumber {
   abilities: string[]
   createdAt: string
   detail: WhatsappBusinessNumberDetail
+  id: string
   projectId: string
-  resourceId: string
   retiredAt?: string
   state: string
   type: string
@@ -359,7 +353,7 @@ const namesAnotherResource = (
   resourceId: string
 ): boolean =>
   resource !== undefined &&
-  (resource.projectId !== projectId || resource.resourceId !== resourceId)
+  (resource.projectId !== projectId || resource.id !== resourceId)
 
 const validateTelegramBotReleaseOperation = (
   result: NonNullable<GetOperationOutput>,
@@ -511,8 +505,8 @@ interface WhatsappBusinessResourceCandidate {
     qualityRating?: unknown
     voipResourceId?: unknown
   }
+  id: string
   projectId: string
-  resourceId: string
   retiredAt?: string | undefined
   state: string
   type: string
@@ -530,23 +524,23 @@ const validateWhatsappBusinessNumberResource = (
 ): WhatsappBusinessNumber => {
   if (resource.projectId !== projectId) {
     throw whatsappProtocolError(
-      `Resource ${resource.resourceId} belongs to a different project.`
+      `Resource ${resource.id} belongs to a different project.`
     )
   }
   if (resource.type !== 'whatsapp_sender') {
     if (options.wrongTypeIsProtocol) {
       throw whatsappProtocolError(
-        `Resource ${resource.resourceId} is not a WhatsApp sender.`
+        `Resource ${resource.id} is not a WhatsApp sender.`
       )
     }
     throw whatsappArgumentError(
-      `Resource ${resource.resourceId} is not a WhatsApp Business sender.`,
+      `Resource ${resource.id} is not a WhatsApp Business sender.`,
       'Pass the resource ID of a WhatsApp Business sender.'
     )
   }
   if (options.requireActive && resource.state.toLowerCase() !== 'active') {
     throw whatsappArgumentError(
-      `Resource ${resource.resourceId} is not an active WhatsApp Business sender.`,
+      `Resource ${resource.id} is not an active WhatsApp Business sender.`,
       'Pass the resource ID of an active WhatsApp Business sender.'
     )
   }
@@ -555,7 +549,7 @@ const validateWhatsappBusinessNumberResource = (
     !resource.abilities.includes('whatsapp_business')
   ) {
     throw whatsappArgumentError(
-      `Resource ${resource.resourceId} does not have the WhatsApp Business ability.`,
+      `Resource ${resource.id} does not have the WhatsApp Business ability.`,
       'Pass the resource ID of an active WhatsApp Business sender.'
     )
   }
@@ -591,7 +585,7 @@ const validateWhatsappBusinessNumberResource = (
     !validVoipResourceId
   ) {
     throw whatsappProtocolError(
-      `Resource ${resource.resourceId} has malformed WhatsApp Business detail.`
+      `Resource ${resource.id} has malformed WhatsApp Business detail.`
     )
   }
 
@@ -607,8 +601,8 @@ const validateWhatsappBusinessNumberResource = (
       qualityRating,
       ...(voipResourceId === undefined ? {} : { voipResourceId })
     },
+    id: resource.id,
     projectId: resource.projectId,
-    resourceId: resource.resourceId,
     ...(resource.retiredAt === undefined
       ? {}
       : { retiredAt: resource.retiredAt }),
@@ -686,7 +680,7 @@ export const validateWhatsappVoipNumber = (
 ): WhatsappVoipNumber => {
   if (resource.projectId !== projectId) {
     throw whatsappArgumentError(
-      `Resource ${resource.resourceId} belongs to a different project.`,
+      `Resource ${resource.id} belongs to a different project.`,
       'Pass an SMS number from the selected project.'
     )
   }
@@ -697,7 +691,7 @@ export const validateWhatsappVoipNumber = (
     !resource.abilities.includes('sms')
   ) {
     throw whatsappArgumentError(
-      `Resource ${resource.resourceId} is not an active Photon SMS number.`,
+      `Resource ${resource.id} is not an active Photon SMS number.`,
       'Pass the resource ID of an active SMS-capable Photon VoIP line.'
     )
   }
@@ -707,7 +701,7 @@ export const validateWhatsappVoipNumber = (
     !E164_PHONE_NUMBER_PATTERN.test(phoneNumber)
   ) {
     throw whatsappProtocolError(
-      `Resource ${resource.resourceId} has a malformed Photon phone number.`
+      `Resource ${resource.id} has a malformed Photon phone number.`
     )
   }
   return { displayPhoneNumber: phoneNumber, resource }
@@ -745,6 +739,35 @@ const retryAfterSeconds = (
   return Number.isSafeInteger(parsed) ? parsed : fallbackSeconds
 }
 
+// The billingInitialization values that keep a new project's create waiting.
+// Every other value, or none, means billing needs nothing more.
+export const isProjectSetupPending = (
+  project: NonNullable<GetProjectOutput>
+): boolean =>
+  project.billingInitialization === 'pending' ||
+  project.billingInitialization === 'retry_required'
+
+const projectSetupTimeout = (
+  project: NonNullable<GetProjectOutput>,
+  intervalSeconds: number
+): CliError =>
+  new CliError(
+    'PROJECT_BILLING_SETUP_TIMEOUT',
+    `Photon is still setting up billing for project ${project.name} (${project.projectId}).`,
+    {
+      detail: `The project was created, and its billingInitialization was still ${String(project.billingInitialization)} after ${(PROJECT_SETUP_WAIT_TIMEOUT_MS / 60_000).toString()} minutes. Photon keeps setting it up.`,
+      next: [
+        {
+          description:
+            'Read the project until its billingInitialization is completed',
+          run: `${CLI_NAME} project view --project ${project.projectId} --json`
+        }
+      ],
+      retryAfterSeconds: intervalSeconds,
+      retryable: true
+    }
+  )
+
 const normalizeWhatsappVerificationError = (
   error: unknown,
   signal: AbortSignal | undefined
@@ -781,30 +804,16 @@ const notModifiedUnexpected = <Result>(result: Result | undefined): Result => {
 const paginationError = (message: string): CliError =>
   new CliError('PROJECT_PROTOCOL_ERROR', message)
 
-const assertLimit = (limit: number): void => {
-  if (!Number.isSafeInteger(limit) || limit < 1) {
-    throw new CliError(
-      'ARGUMENT_VALIDATION',
-      'The command contains invalid input.',
-      { detail: 'Limit must be a positive integer.', exitCode: 2 }
-    )
-  }
-  if (limit > MAXIMUM_PAGINATION_LIMIT) {
-    throw new CliError(
-      'ARGUMENT_VALIDATION',
-      'The command contains invalid input.',
-      {
-        detail: `Limit cannot exceed ${MAXIMUM_PAGINATION_LIMIT.toString()}.`,
-        exitCode: 2
-      }
-    )
-  }
+const PROJECT_PAGINATION: PaginationProtocol = {
+  error: paginationError,
+  subject: 'project'
 }
 
 export class ProjectService {
   readonly #clock: PollClock
   readonly #fetch: typeof globalThis.fetch
   readonly #loaded = new Map<string, NonNullable<GetProjectOutput>>()
+  readonly #organizationRawScope: ProjectOrganizationRawScope | undefined
   readonly #organizationScope: ProjectOrganizationScope
   readonly #rawScope: ProjectRawScope | undefined
   readonly #random: () => number
@@ -816,6 +825,7 @@ export class ProjectService {
   constructor(options: ProjectServiceOptions) {
     this.#clock = options.clock ?? systemPollClock
     this.#fetch = options.fetch ?? globalThis.fetch
+    this.#organizationRawScope = options.organizationRawScope
     this.#organizationScope = options.organizationScope
     this.#rawScope = options.rawScope
     this.#random = options.random ?? Math.random
@@ -831,7 +841,7 @@ export class ProjectService {
   ): Promise<CancelOperationOutput> {
     return await this.#execute((options) =>
       this.#scope.platforms.cancelOperation(
-        { path: { id: projectId, operationId } },
+        { path: { operationId, projectId } },
         options
       )
     )
@@ -876,9 +886,9 @@ export class ProjectService {
     name: string,
     slug: string,
     idempotencyKey: string = randomUUID()
-  ): Promise<CreateProjectOutput> {
-    return await this.#execute((options) =>
-      this.#organizationScope.projects.create(
+  ): Promise<CreatedProject> {
+    const response = await this.#execute((options) =>
+      this.#organizationRawScopeOrThrow().projects.create(
         {
           body: { name, slug },
           headers: { idempotencyKey },
@@ -887,6 +897,37 @@ export class ProjectService {
         options
       )
     )
+    return {
+      project: responseBody(response.data),
+      retryAfterSeconds: Math.max(
+        retryAfterSeconds(response.headers, PROJECT_SETUP_RETRY_AFTER_SECONDS),
+        PROJECT_SETUP_MIN_RETRY_AFTER_SECONDS
+      )
+    }
+  }
+
+  /**
+   * Reads a created project after each Retry-After interval while its
+   * billingInitialization is pending or retry_required, as it is when the
+   * create answered 202. Gives up after two minutes; the project stays created.
+   */
+  async waitForBillingSetup(
+    created: CreatedProject
+  ): Promise<NonNullable<GetProjectOutput>> {
+    const { projectId } = created.project
+    const deadline = this.#clock.now() + PROJECT_SETUP_WAIT_TIMEOUT_MS
+    const intervalMs = created.retryAfterSeconds * 1000
+    let project: NonNullable<GetProjectOutput> = created.project
+    while (isProjectSetupPending(project)) {
+      const remainingMs = deadline - this.#clock.now()
+      if (remainingMs <= 0) {
+        throw projectSetupTimeout(project, created.retryAfterSeconds)
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: the project is read again only after each interval.
+      await this.#clock.sleep(Math.min(intervalMs, remainingMs), this.#signal)
+      project = await this.get(projectId)
+    }
+    return project
   }
 
   async createApiKey(
@@ -961,7 +1002,7 @@ export class ProjectService {
               : { lastName: input.lastName })
           },
           headers: { idempotencyKey },
-          path: { id: projectId }
+          path: { projectId }
         },
         options
       )
@@ -980,7 +1021,7 @@ export class ProjectService {
           {
             body: { domain },
             headers: { idempotencyKey },
-            path: { id: projectId }
+            path: { projectId }
           },
           options
         ),
@@ -1158,7 +1199,7 @@ export class ProjectService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.platforms.getOperation(
-          { path: { id: projectId, operationId } },
+          { path: { operationId, projectId } },
           options
         )
       )
@@ -1208,7 +1249,7 @@ export class ProjectService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.platforms.getResource(
-          { path: { id: projectId, resourceId } },
+          { path: { projectId, resourceId } },
           options
         )
       )
@@ -1273,12 +1314,12 @@ export class ProjectService {
         'WHATSAPP_NUMBER_ALREADY_CONNECTED',
         'The selected Photon number is already connected to WhatsApp Business.',
         {
-          detail: `${number.displayPhoneNumber} is linked to sender ${linkedSender.resourceId}.`,
+          detail: `${number.displayPhoneNumber} is linked to sender ${linkedSender.id}.`,
           next: [
             { description: 'Choose another active Photon SMS number.' },
             {
               description: 'Or inspect the existing sender',
-              run: `${CLI_NAME} project platform whatsapp-business number view ${linkedSender.resourceId}`
+              run: `${CLI_NAME} project platform whatsapp-business number view ${linkedSender.id}`
             }
           ]
         }
@@ -1300,7 +1341,7 @@ export class ProjectService {
             await this.#execute((options) =>
               this.#scope.platforms.listResources(
                 {
-                  path: { id: projectId },
+                  path: { projectId },
                   query: {
                     ability: 'sms',
                     pageSize,
@@ -1349,7 +1390,7 @@ export class ProjectService {
         throw error
       }
       if (
-        linkedResourceIds.has(resource.resourceId) ||
+        linkedResourceIds.has(resource.id) ||
         linkedPhoneNumbers.has(number.displayPhoneNumber)
       ) {
         continue
@@ -1406,7 +1447,7 @@ export class ProjectService {
               voipResourceId: input.voipResourceId
             },
             headers: { idempotencyKey },
-            path: { id: projectId }
+            path: { projectId }
           },
           options
         ),
@@ -1484,7 +1525,7 @@ export class ProjectService {
         await this.#request.run((options) =>
           this.#scope.platforms.getWhatsappBusinessVerificationCode(
             {
-              path: { id: projectId, resourceId },
+              path: { projectId, resourceId },
               query: { receivedAfter }
             },
             options
@@ -1572,7 +1613,7 @@ export class ProjectService {
         return { ...expected, matchesExpectedNumber: true }
       }
       const unexpected = senders.find(
-        ({ sender }) => !knownSenderIds.has(sender.resourceId)
+        ({ sender }) => !knownSenderIds.has(sender.id)
       )
       if (unexpected !== undefined) {
         return { ...unexpected, matchesExpectedNumber: false }
@@ -1656,7 +1697,7 @@ export class ProjectService {
   ): Promise<NonNullable<GetProjectImessagePlatformOutput>> {
     return responseBody(
       await this.#execute((options) =>
-        this.#scope.platforms.getImessage({ path: { id: projectId } }, options)
+        this.#scope.platforms.getImessage({ path: { projectId } }, options)
       )
     )
   }
@@ -1667,7 +1708,7 @@ export class ProjectService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.platforms.listProjectPlatforms(
-          { path: { id: projectId } },
+          { path: { projectId } },
           options
         )
       )
@@ -1681,7 +1722,7 @@ export class ProjectService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.platforms.imessage.assignments.get(
-          { path: { assignmentId, id: projectId } },
+          { path: { assignmentId, projectId } },
           options
         )
       )
@@ -1782,50 +1823,40 @@ export class ProjectService {
     )
   }
 
-  // Invoices belong to the project's organization. The API's envelope, with
-  // the invoices of every page fetched and the cursor for the page after
-  // them. Its other fields come from the last page.
+  // Invoices belong to the project's organization.
   async listInvoices(
     projectId: string,
     pagination: PaginationOptions
-  ): Promise<NonNullable<ListInvoicesOutput>> {
+  ): Promise<
+    PaginatedEnvelope<
+      'invoices',
+      NonNullable<ListInvoicesOutput>['invoices'][number]
+    >
+  > {
     const organizationId = await this.organizationIdOf(projectId)
-    let lastPage: NonNullable<ListInvoicesOutput> = {
-      invoices: [],
-      nextCursor: null
-    }
-    const result = await this.#paginate({
+    return await this.#paginateEnvelope<
+      'invoices',
+      NonNullable<ListInvoicesOutput>['invoices'][number]
+    >({
       ...pagination,
+      itemKey: 'invoices',
       maximumPageSize: INVOICE_PAGE_SIZE_LIMIT,
-      request: async (pageSize, pageToken) => {
-        const page = responseBody(
+      request: async (pageSize, pageToken) =>
+        responseBody(
           await this.#execute((options) =>
             this.#organizationScope.billing.listInvoices(
               {
                 path: { organizationId },
                 query: {
-                  limit: pageSize,
-                  ...(pageToken === undefined ? {} : { cursor: pageToken })
+                  pageSize,
+                  ...(pageToken === undefined ? {} : { pageToken })
                 }
               },
               options
             )
           )
         )
-        lastPage = page
-        return {
-          items: page.invoices,
-          ...(page.nextCursor === null
-            ? {}
-            : { nextPageToken: page.nextCursor })
-        }
-      }
     })
-    return {
-      ...lastPage,
-      invoices: result.items,
-      nextCursor: result.nextPageToken ?? null
-    }
   }
 
   async listSharedLineAssignments(
@@ -1845,7 +1876,7 @@ export class ProjectService {
           await this.#execute((options) =>
             this.#scope.platforms.imessage.assignments.list(
               {
-                path: { id: projectId },
+                path: { projectId },
                 query: {
                   pageSize,
                   ...(includeReleased ? { includeReleased: 'true' } : {}),
@@ -1873,7 +1904,7 @@ export class ProjectService {
       const account = responseBody(
         await this.#execute((options) =>
           this.#scope.platforms.getWhatsappBusinessAccount(
-            { path: { id: projectId } },
+            { path: { projectId } },
             options
           )
         )
@@ -1903,7 +1934,7 @@ export class ProjectService {
           await this.#execute((options) =>
             this.#scope.platforms.listResources(
               {
-                path: { id: projectId },
+                path: { projectId },
                 query: {
                   ability: 'whatsapp_business',
                   pageSize,
@@ -1919,7 +1950,7 @@ export class ProjectService {
     const senders = page.resources.map((resource) => {
       if (resource.state.toLowerCase() !== 'active') {
         throw whatsappProtocolError(
-          `Photon listed resource ${resource.resourceId}, which is not active, when asked for active senders only.`
+          `Photon listed resource ${resource.id}, which is not active, when asked for active senders only.`
         )
       }
       return {
@@ -1951,7 +1982,7 @@ export class ProjectService {
           await this.#execute((options) =>
             this.#scope.platforms.listResources(
               {
-                path: { id: projectId },
+                path: { projectId },
                 query: {
                   ...(ability === 'telegram'
                     ? {
@@ -2042,7 +2073,7 @@ export class ProjectService {
           {
             body: {},
             headers: { idempotencyKey },
-            path: { id: projectId }
+            path: { projectId }
           },
           options
         ),
@@ -2073,7 +2104,7 @@ export class ProjectService {
                 : { areaCode: input.areaCode })
             },
             headers: { idempotencyKey },
-            path: { id: projectId }
+            path: { projectId }
           },
           options
         ),
@@ -2126,7 +2157,7 @@ export class ProjectService {
   async releaseSharedLineAssignment(projectId: string, assignmentId: string) {
     return await this.#execute((options) =>
       this.#scope.platforms.imessage.assignments.release(
-        { path: { assignmentId, id: projectId } },
+        { path: { assignmentId, projectId } },
         options
       )
     )
@@ -2152,7 +2183,7 @@ export class ProjectService {
     const initial = await this.#acceptResourceOperation(
       (options) =>
         this.#resourceRawScope().platforms.releaseResource(
-          { path: { id: projectId, resourceId } },
+          { path: { projectId, resourceId } },
           options
         ),
       accepted,
@@ -2200,7 +2231,7 @@ export class ProjectService {
       await this.#execute((options) =>
         this.#scope.platforms.listResources(
           {
-            path: { id: projectId },
+            path: { projectId },
             query: {
               pageSize: 2,
               state: 'active',
@@ -2275,7 +2306,7 @@ export class ProjectService {
     const initial = await this.#acceptResourceOperation(
       (options) =>
         this.#resourceRawScope().platforms.releaseResource(
-          { path: { id: projectId, resourceId } },
+          { path: { projectId, resourceId } },
           options
         ),
       accepted,
@@ -2354,7 +2385,7 @@ export class ProjectService {
     const initial = await this.#acceptResourceOperation(
       (options) =>
         this.#resourceRawScope().platforms.releaseResource(
-          { path: { id: projectId, resourceId } },
+          { path: { projectId, resourceId } },
           options
         ),
       accepted,
@@ -2424,10 +2455,7 @@ export class ProjectService {
         wrongTypeIsProtocol: false
       }
     )
-    if (
-      resource.projectId !== projectId ||
-      resource.resourceId !== resourceId
-    ) {
+    if (resource.projectId !== projectId || resource.id !== resourceId) {
       throw whatsappArgumentError(
         `Resource ${resourceId} does not match the validated WhatsApp Business sender.`,
         'Run the delete command again and confirm the displayed phone number.'
@@ -2659,7 +2687,7 @@ export class ProjectService {
     const initial = await this.#acceptResourceOperation(
       (options) =>
         this.#resourceRawScope().platforms.releaseResource(
-          { path: { id: projectId, resourceId } },
+          { path: { projectId, resourceId } },
           options
         ),
       accepted,
@@ -2716,6 +2744,17 @@ export class ProjectService {
       }
       throw error
     }
+  }
+
+  #organizationRawScopeOrThrow(): ProjectOrganizationRawScope {
+    if (this.#organizationRawScope === undefined) {
+      throw new CliError(
+        'PROJECT_PROTOCOL_ERROR',
+        'Photon could not access the raw organization API client.',
+        {}
+      )
+    }
+    return this.#organizationRawScope
   }
 
   #resourceRawScope(): ProjectRawScope {
@@ -2787,7 +2826,7 @@ export class ProjectService {
         await this.#execute((options) =>
           this.#scope.platforms.listOperations(
             {
-              path: { id: projectId },
+              path: { projectId },
               query: {
                 pageSize: RESOURCE_OPERATION_PAGE_SIZE_LIMIT,
                 ...(pageToken === undefined ? {} : { pageToken }),
@@ -2992,7 +3031,7 @@ export class ProjectService {
     const initial = await this.#acceptResourceOperation(
       (options) =>
         this.#resourceRawScope().platforms.connectTelegramBot(
-          { body: {}, headers: { idempotencyKey }, path: { id: projectId } },
+          { body: {}, headers: { idempotencyKey }, path: { projectId } },
           options
         ),
       accepted
@@ -3205,91 +3244,10 @@ export class ProjectService {
     }
   }
 
-  // The API's envelope, with the items of every page fetched and the token
-  // for the page after them. Its other fields come from the last page.
   async #paginateEnvelope<ItemKey extends string, Result>(
     options: PaginatedEnvelopeRequest<ItemKey, Result>
   ): Promise<PaginatedEnvelope<ItemKey, Result>> {
-    let lastPage: object = {}
-    const result = await this.#paginate({
-      limit: options.limit,
-      maximumPageSize: options.maximumPageSize,
-      ...(options.pageToken === undefined
-        ? {}
-        : { pageToken: options.pageToken }),
-      request: async (pageSize, pageToken) => {
-        const response = await options.request(pageSize, pageToken)
-        lastPage = response
-        return {
-          items: response[options.itemKey],
-          ...(response.nextPageToken === undefined
-            ? {}
-            : { nextPageToken: response.nextPageToken })
-        }
-      }
-    })
-    const { nextPageToken: _lastPageToken, ...fields } = lastPage as {
-      nextPageToken?: string
-    }
-    return (
-      result.nextPageToken === undefined
-        ? { ...fields, [options.itemKey]: result.items }
-        : {
-            ...lastPage,
-            [options.itemKey]: result.items,
-            nextPageToken: result.nextPageToken
-          }
-    ) as PaginatedEnvelope<ItemKey, Result>
-  }
-
-  async #paginate<Result>(
-    options: PaginationRequest<Result>
-  ): Promise<Page<Result>> {
-    assertLimit(options.limit)
-    const items: Result[] = []
-    const seenTokens = new Set<string>()
-    const { pageToken: initialPageToken } = options
-    let pageToken = initialPageToken
-    let pagesFetched = 0
-
-    while (items.length < options.limit) {
-      if (pageToken !== undefined) {
-        if (seenTokens.has(pageToken)) {
-          throw paginationError(
-            'Photon returned a repeated project pagination token.'
-          )
-        }
-        seenTokens.add(pageToken)
-      }
-      if (pagesFetched >= MAXIMUM_PAGINATION_PAGES) {
-        throw paginationError(
-          'Photon returned too many project pagination pages.'
-        )
-      }
-      const pageSize = Math.min(
-        options.maximumPageSize,
-        options.limit - items.length
-      )
-      // biome-ignore lint/performance/noAwaitInLoops: pagination requests are sequential by protocol.
-      const page = await options.request(pageSize, pageToken)
-      pagesFetched += 1
-      if (page.items.length > pageSize) {
-        throw paginationError(
-          'Photon returned more project records than requested.'
-        )
-      }
-      items.push(...page.items)
-
-      if (page.items.length === 0 || page.nextPageToken === undefined) {
-        return { items }
-      }
-      pageToken = page.nextPageToken
-    }
-
-    return {
-      items,
-      ...(pageToken === undefined ? {} : { nextPageToken: pageToken })
-    }
+    return await paginateEnvelope(options, PROJECT_PAGINATION)
   }
 
   #projectFilterQuery(filters: ProjectFilters): {

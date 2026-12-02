@@ -302,7 +302,7 @@ describe('the update notice after an interrupt', () => {
     return {
       stream: {
         isTTY: true,
-        write: (chunk: string) => written.push(chunk)
+        write: (chunk: string | Uint8Array) => written.push(chunk.toString())
       },
       written
     }

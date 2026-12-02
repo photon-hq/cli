@@ -9,7 +9,6 @@ import type {
   OperationService,
   OperationView
 } from '../../operation/service.ts'
-import { OPERATION_DEFINITIONS } from '../../operation/types.ts'
 import {
   API_KEY_SECRET_WARNING,
   apiKeyCreationDetails,
@@ -348,6 +347,14 @@ const presentVoiceOutboundReplay = async (
   return true
 }
 
+const stringField = (value: unknown, field: string): string | undefined => {
+  if (typeof value !== 'object' || value === null) {
+    return
+  }
+  const fieldValue: unknown = Reflect.get(value, field)
+  return typeof fieldValue === 'string' ? fieldValue : undefined
+}
+
 const presentWhatsappBusinessNumberDeleteReplay = (
   photon: PhotonCommandServices,
   result: OperationReplayResult
@@ -355,19 +362,15 @@ const presentWhatsappBusinessNumberDeleteReplay = (
   if (result.operation.kind !== 'whatsapp-business-number.delete') {
     return false
   }
-  let released: unknown = result.result
-  if ('operation' in result.result) {
-    released = result.result.operation
-  } else if ('resource' in result.result) {
-    released = result.result.resource
+  const { result: replayed } = result
+  let resourceId: string | undefined
+  if ('operation' in replayed) {
+    resourceId = stringField(replayed.operation, 'resourceId')
+  } else if ('resource' in replayed) {
+    resourceId = stringField(replayed.resource, 'id')
+  } else {
+    resourceId = stringField(replayed, 'resourceId')
   }
-  const resourceId =
-    typeof released === 'object' &&
-    released !== null &&
-    'resourceId' in released &&
-    typeof released.resourceId === 'string'
-      ? released.resourceId
-      : undefined
   photon.output.success(result, [
     replayedMessage(photon, result),
     ...(resourceId === undefined
@@ -430,7 +433,7 @@ export const runList: CommandRunner<OperationListParams> = async (context) => {
       ['OPERATION ID', 'COMMAND', 'STATUS', 'REPLAYABLE', 'UPDATED'],
       result.operations.map((operation) => [
         { style: 'cyan', text: operation.operationId },
-        OPERATION_DEFINITIONS[operation.kind].command,
+        operation.command,
         operation.status,
         operation.replayable ? 'yes' : 'no',
         { style: 'dim', text: operation.updatedAt }

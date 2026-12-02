@@ -1,91 +1,102 @@
-import { ApiError, TransportError } from '@photon-ai/api'
+import {
+  ApiError,
+  type BatchUpdateVoiceLineProfileAssignmentsOutput,
+  type ConfigureVoiceProfileOutboundOutput,
+  type DeleteVoiceProfileInboundOutput,
+  type DeleteVoiceProfileOutboundOutput,
+  type GetVoiceLineProfileAssignmentOutput,
+  type GetVoiceProfileOutput,
+  type ListVoiceProfilesOutput,
+  type ReplaceVoiceProfileInboundOutput,
+  type RotateVoiceProfileOutboundCredentialOutput,
+  TransportError,
+  type UpdateVoiceProfileInboundOutput,
+  type UpdateVoiceProfileOutboundAuthenticationOutput
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
-import {
-  type VoiceLineProfileAssignment,
-  type VoiceScope,
-  VoiceService
-} from '../src/project/voice-service.ts'
+import { type VoiceScope, VoiceService } from '../src/project/voice-service.ts'
+import type { Declared } from './golden/support.ts'
 
 const projectId = 'pho_prj_01h455vb4pex5vsknk084sn02q'
 const profileId = 'pho_vpf_01h455vb4pex5vsknk084sn02q'
 const resourceId = 'pho_res_01h455vb4pex5vsknk084sn02q'
 const timestamp = '2026-08-21T18:00:00.000Z'
-type SdkVoiceProfile = NonNullable<
-  Awaited<ReturnType<VoiceScope['getVoiceProfile']>>
+type DeclaredVoiceProfile = Declared<NonNullable<GetVoiceProfileOutput>>
+type DeclaredVoiceProfileOutbound = NonNullable<
+  DeclaredVoiceProfile['configuration']['outbound']
 >
-type SdkVoiceProfileOutbound = NonNullable<
-  SdkVoiceProfile['configuration']['outbound']
+type DeclaredLineProfileAssignment = Declared<
+  NonNullable<GetVoiceLineProfileAssignmentOutput>
 >
 
-const outbound = (
-  overrides: Partial<SdkVoiceProfileOutbound> = {}
-): SdkVoiceProfileOutbound => ({
-  authentication: {
-    algorithm: 'sha-256',
-    previousPasswordValidUntil: null,
-    username: 'profile-outbound-user',
-    validFrom: timestamp
-  },
-  connection: {
-    endpoints: [
-      {
-        host: 'sip.example.test',
-        port: 5071,
-        transport: 'tls'
-      }
-    ],
-    realm: 'sip.example.test'
-  },
-  ...overrides
-})
-
-const profile = (
-  overrides: Partial<SdkVoiceProfile> = {}
-): SdkVoiceProfile => ({
-  configuration: {
-    inbound: {
-      credentials: null,
-      destinationUri: 'sips:agent@example.test:5061'
+const outbound = (overrides: Partial<DeclaredVoiceProfileOutbound> = {}) =>
+  ({
+    authentication: {
+      algorithm: 'sha-256',
+      previousPasswordValidUntil: null,
+      username: 'profile-outbound-user',
+      validFrom: timestamp
     },
-    outbound: null
-  },
-  createdAt: timestamp,
-  isDefault: false,
-  lineCount: 0,
-  mediaEncryption: 'auto',
-  name: 'Production agent',
-  profileId,
-  projectId,
-  protocol: 'sip',
-  updatedAt: timestamp,
-  version: 1,
-  ...overrides
-})
+    connection: {
+      endpoints: [
+        {
+          host: 'sip.example.test',
+          port: 5071,
+          transport: 'tls'
+        }
+      ],
+      realm: 'sip.example.test'
+    },
+    ...overrides
+  }) satisfies DeclaredVoiceProfileOutbound
 
-const assignment = (
-  overrides: Partial<VoiceLineProfileAssignment> = {}
-): VoiceLineProfileAssignment => ({
-  profileId,
-  profileVersion: 1,
-  projectId,
-  resourceId,
-  resourceVersion: 2,
-  updatedAt: timestamp,
-  ...overrides
-})
+const profile = (overrides: Partial<DeclaredVoiceProfile> = {}) =>
+  ({
+    configuration: {
+      inbound: {
+        credentials: null,
+        destinationUri: 'sips:agent@example.test:5061'
+      },
+      outbound: null
+    },
+    createdAt: timestamp,
+    id: profileId,
+    isDefault: false,
+    lineCount: 0,
+    mediaEncryption: 'auto',
+    name: 'Production agent',
+    projectId,
+    protocol: 'sip',
+    updatedAt: timestamp,
+    version: 1,
+    ...overrides
+  }) satisfies DeclaredVoiceProfile
+
+const assignment = (overrides: Partial<DeclaredLineProfileAssignment> = {}) =>
+  ({
+    profileId,
+    profileVersion: 1,
+    projectId,
+    resourceId,
+    resourceVersion: 2,
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies DeclaredLineProfileAssignment
 
 const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
   assignVoiceLineProfile: vi.fn(() => Promise.resolve(assignment())),
   batchUpdateVoiceLineProfileAssignments: vi.fn(() =>
-    Promise.resolve({ assignments: [assignment()] })
+    Promise.resolve({
+      assignments: [assignment()]
+    } satisfies Declared<BatchUpdateVoiceLineProfileAssignmentsOutput>)
   ),
   configureVoiceProfileOutbound: vi.fn(() =>
     Promise.resolve({
       outbound: outbound(),
       password: 'outbound-password',
       profileVersion: 2
-    })
+    } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
   ),
   createDefaultVoiceProfile: vi.fn(() =>
     Promise.resolve(profile({ isDefault: true }))
@@ -93,17 +104,27 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
   createVoiceProfile: vi.fn(() => Promise.resolve(profile())),
   deleteVoiceProfile: vi.fn(() => Promise.resolve(undefined)),
   deleteVoiceProfileInbound: vi.fn(() =>
-    Promise.resolve({ inbound: null, profileVersion: 2 })
+    Promise.resolve({
+      inbound: null,
+      profileVersion: 2
+    } satisfies Declared<DeleteVoiceProfileInboundOutput>)
   ),
   deleteVoiceProfileOutbound: vi.fn(() =>
-    Promise.resolve({ outbound: null, profileVersion: 2 })
+    Promise.resolve({
+      outbound: null,
+      profileVersion: 2
+    } satisfies Declared<DeleteVoiceProfileOutboundOutput>)
   ),
   getDefaultVoiceProfile: vi.fn(() =>
     Promise.resolve(profile({ isDefault: true }))
   ),
   getVoiceLineProfileAssignment: vi.fn(() => Promise.resolve(assignment())),
   getVoiceProfile: vi.fn(() => Promise.resolve(profile())),
-  listVoiceProfiles: vi.fn(() => Promise.resolve({ profiles: [profile()] })),
+  listVoiceProfiles: vi.fn(() =>
+    Promise.resolve({
+      profiles: [profile()]
+    } satisfies Declared<ListVoiceProfilesOutput>)
+  ),
   replaceVoiceProfileInbound: vi.fn(() =>
     Promise.resolve({
       inbound: {
@@ -111,14 +132,14 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
         destinationUri: 'sips:agent@example.test:5061'
       },
       profileVersion: 2
-    })
+    } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
   ),
   rotateVoiceProfileOutboundCredential: vi.fn(() =>
     Promise.resolve({
       password: 'rotated-password',
       previousPasswordValidUntil: null,
       profileVersion: 3
-    })
+    } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
   ),
   unassignVoiceLineProfile: vi.fn(() => Promise.resolve(undefined)),
   updateDefaultVoiceProfile: () =>
@@ -131,10 +152,13 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
         destinationUri: 'sips:agent@example.test:5061'
       },
       profileVersion: 2
-    })
+    } satisfies Declared<UpdateVoiceProfileInboundOutput>)
   ),
   updateVoiceProfileOutboundAuthentication: vi.fn(() =>
-    Promise.resolve({ outbound: outbound(), profileVersion: 2 })
+    Promise.resolve({
+      outbound: outbound(),
+      profileVersion: 2
+    } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>)
   ),
   ...overrides
 })
@@ -190,7 +214,10 @@ describe('Voice service', () => {
           previousPasswordValidUntil: timestamp
         }
       })
-      const response = { outbound: expectedOutbound, profileVersion: 17 }
+      const response = {
+        outbound: expectedOutbound,
+        profileVersion: 17
+      } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>
       const updateVoiceProfileOutboundAuthentication = vi
         .fn<VoiceScope['updateVoiceProfileOutboundAuthentication']>()
         .mockResolvedValue(response)
@@ -214,7 +241,7 @@ describe('Voice service', () => {
       ).toHaveBeenCalledExactlyOnceWith(
         {
           body: { authentication: { algorithm }, expectedVersion: 16 },
-          path: { id: projectId, profileId }
+          path: { profileId, projectId }
         },
         { signal }
       )
@@ -306,7 +333,7 @@ describe('Voice service', () => {
           }
         }),
         profileVersion: 17
-      })
+      } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>)
     })
     const service = new VoiceService({ request: createRequest(), scope })
 
@@ -398,7 +425,7 @@ describe('Voice service', () => {
           name: 'Production agent',
           protocol: 'sip'
         },
-        path: { id: projectId }
+        path: { projectId }
       },
       undefined
     )
@@ -407,7 +434,7 @@ describe('Voice service', () => {
         body: {
           protocol: 'sip'
         },
-        path: { id: projectId }
+        path: { projectId }
       },
       undefined
     )
@@ -417,7 +444,7 @@ describe('Voice service', () => {
           expectedVersion: 1,
           name: 'Renamed'
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -428,20 +455,20 @@ describe('Voice service', () => {
           destinationUri: 'sips:replacement@example.test:5061',
           expectedVersion: 2
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
     expect(scope.updateVoiceProfileInbound).toHaveBeenCalledWith(
       {
         body: { credentials: null, expectedVersion: 3 },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
     expect(scope.deleteVoiceProfileInbound).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 4 }
       },
       undefined
@@ -453,7 +480,7 @@ describe('Voice service', () => {
           expectedVersion: 5
         },
         headers: { idempotencyKey: 'enable-key' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -461,13 +488,13 @@ describe('Voice service', () => {
       {
         body: { expectedVersion: 6, mode: 'emergency' },
         headers: { idempotencyKey: 'rotate-key' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
     expect(scope.deleteVoiceProfileOutbound).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 7 }
       },
       undefined
@@ -479,7 +506,7 @@ describe('Voice service', () => {
           destinationUri: 'sips:id-route@example.test:5061',
           expectedVersion: 9
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -489,13 +516,13 @@ describe('Voice service', () => {
           destinationUri: 'sips:default-route@example.test:5061',
           expectedVersion: 10
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
     expect(scope.deleteVoiceProfileInbound).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 11 }
       },
       undefined
@@ -507,7 +534,7 @@ describe('Voice service', () => {
           expectedVersion: 12
         },
         headers: { idempotencyKey: 'id-enable' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -515,20 +542,20 @@ describe('Voice service', () => {
       {
         body: { expectedVersion: 13, mode: 'normal' },
         headers: { idempotencyKey: 'id-rotate' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
     expect(scope.deleteVoiceProfileOutbound).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 14 }
       },
       undefined
     )
     expect(scope.deleteVoiceProfile).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 2, force: 'true' }
       },
       undefined
@@ -536,13 +563,13 @@ describe('Voice service', () => {
     expect(scope.assignVoiceLineProfile).toHaveBeenCalledWith(
       {
         body: { expectedVersion: 3, profileId },
-        path: { id: projectId, resourceId }
+        path: { projectId, resourceId }
       },
       undefined
     )
     expect(scope.unassignVoiceLineProfile).toHaveBeenCalledWith(
       {
-        path: { id: projectId, resourceId },
+        path: { projectId, resourceId },
         query: { expectedVersion: 4 }
       },
       undefined
@@ -554,9 +581,11 @@ describe('Voice service', () => {
       .fn<VoiceScope['listVoiceProfiles']>()
       .mockResolvedValueOnce({
         nextPageToken: 'page-2',
-        profiles: [profile({ profileId: `${profileId.slice(0, -1)}r` })]
-      })
-      .mockResolvedValueOnce({ profiles: [profile()] })
+        profiles: [profile({ id: `${profileId.slice(0, -1)}r` })]
+      } satisfies Declared<ListVoiceProfilesOutput>)
+      .mockResolvedValueOnce({
+        profiles: [profile()]
+      } satisfies Declared<ListVoiceProfilesOutput>)
     const service = new VoiceService({
       request: createRequest(),
       scope: voiceScope({ listVoiceProfiles })
@@ -568,7 +597,7 @@ describe('Voice service', () => {
     expect(listVoiceProfiles).toHaveBeenNthCalledWith(
       1,
       {
-        path: { id: projectId },
+        path: { projectId },
         query: { default: 'false', pageSize: 2 }
       },
       undefined
@@ -576,8 +605,36 @@ describe('Voice service', () => {
     expect(listVoiceProfiles).toHaveBeenNthCalledWith(
       2,
       {
-        path: { id: projectId },
+        path: { projectId },
         query: { default: 'false', pageSize: 1, pageToken: 'page-2' }
+      },
+      undefined
+    )
+  })
+
+  test('follows an empty profile page that has a next page token', async () => {
+    const listVoiceProfiles = vi
+      .fn<VoiceScope['listVoiceProfiles']>()
+      .mockResolvedValueOnce({
+        nextPageToken: 'page-2',
+        profiles: []
+      } satisfies Declared<ListVoiceProfilesOutput>)
+      .mockResolvedValueOnce({
+        profiles: [profile()]
+      } satisfies Declared<ListVoiceProfilesOutput>)
+    const service = new VoiceService({
+      request: createRequest(),
+      scope: voiceScope({ listVoiceProfiles })
+    })
+
+    const result = await service.listProfiles(projectId, { limit: 2 })
+    expect(result.profiles).toHaveLength(1)
+    expect(result).not.toHaveProperty('nextPageToken')
+    expect(listVoiceProfiles).toHaveBeenNthCalledWith(
+      2,
+      {
+        path: { projectId },
+        query: { pageSize: 2, pageToken: 'page-2' }
       },
       undefined
     )
@@ -591,7 +648,7 @@ describe('Voice service', () => {
         outbound: outbound(),
         password: null,
         profileVersion: 2
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     const rotateVoiceProfileOutboundCredential = vi
       .fn<VoiceScope['rotateVoiceProfileOutboundCredential']>()
       .mockRejectedValueOnce(new TransportError('response interrupted'))
@@ -599,7 +656,7 @@ describe('Voice service', () => {
         password: null,
         previousPasswordValidUntil: timestamp,
         profileVersion: 3
-      })
+      } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
     const service = new VoiceService({
       request: createRequest(),
       scope: voiceScope({
@@ -651,7 +708,7 @@ describe('Voice service', () => {
         }),
         password: 'outbound-password',
         profileVersion: 2
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     )
     const service = new VoiceService({
       request: createRequest(),

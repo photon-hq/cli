@@ -18,9 +18,9 @@ describe('current API contract migration', () => {
     ]) {
       expect(() => validateApiKeyPermissions(input)).toThrow()
     }
-    expect(validateApiKeyPermissions(['project:write', 'events:read'])).toEqual(
-      ['events:read', 'project:write']
-    )
+    expect(
+      validateApiKeyPermissions(['project:write', 'insights:read'])
+    ).toEqual(['insights:read', 'project:write'])
   })
 
   test('validates project slugs and the supported SMS country and area codes', () => {

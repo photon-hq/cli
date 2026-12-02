@@ -1,7 +1,16 @@
 import { join } from 'node:path'
+import type {
+  CreateOrganizationInvitationOutput,
+  CreateWebhookDestinationOutput,
+  DeleteProjectOutput,
+  GetProjectOutput,
+  ListOrganizationsOutput,
+  RevokeProjectApiKeyOutput
+} from '@photon-ai/api'
 import { describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   collector,
@@ -24,13 +33,12 @@ const project = {
   },
   createdAt: timestamp,
   deletedAt: null,
-  flags: [],
   name: 'Support line',
   organizationId: 'pho_org_00000000000000000000000001',
   projectId: 'pho_prj_00000000000000000000000001',
   slug: 'support-line',
   updatedAt: timestamp
-}
+} satisfies Declared<GetProjectOutput>
 
 const destination = {
   apiVersion: '2026-07-01',
@@ -44,27 +52,31 @@ const destination = {
   status: 'enabled',
   updatedAt: timestamp,
   url: 'https://hooks.example.test/deliver'
-}
+} satisfies Declared<NonNullable<CreateWebhookDestinationOutput>['destination']>
 
-const invitation = (organizationId: string) => ({
-  acceptedAt: null,
-  acceptedByAccountId: null,
-  allProjects: true,
-  createdAt: timestamp,
-  email: 'member@example.test',
-  expiresAt: '2026-08-07T18:00:00.000Z',
-  invitationId: 'pho_oinv_00000000000000000000000001',
-  invitedByAccountId: 'account_owner',
-  organizationId,
-  role: 'member',
-  status: 'pending',
-  updatedAt: timestamp
-})
+const invitation = (organizationId: string) =>
+  ({
+    acceptedAt: null,
+    acceptedByAccountId: null,
+    allProjects: true,
+    createdAt: timestamp,
+    email: 'member@example.test',
+    expiresAt: '2026-08-07T18:00:00.000Z',
+    invitationId: 'pho_oinv_00000000000000000000000001',
+    invitedByAccountId: 'account_owner',
+    organizationId,
+    role: 'member',
+    status: 'pending',
+    updatedAt: timestamp
+  }) satisfies Declared<CreateOrganizationInvitationOutput>
 
 // A fake Photon API: each route answers one fixed response.
 const ROUTES: Record<string, { body: unknown; status?: number }> = {
   'DELETE /v1/projects/pho_prj_00000000000000000000000001': {
-    body: { ...project, deletedAt: timestamp }
+    body: {
+      ...project,
+      deletedAt: timestamp
+    } satisfies Declared<DeleteProjectOutput>
   },
   [`DELETE /v1/projects/pho_prj_00000000000000000000000001/api-keys/${apiKeyId}`]:
     {
@@ -80,14 +92,14 @@ const ROUTES: Record<string, { body: unknown; status?: number }> = {
           projectId: 'pho_prj_00000000000000000000000001',
           revokedAt: timestamp
         }
-      }
+      } satisfies Declared<RevokeProjectApiKeyOutput>
     },
   'GET /v1/organizations': {
     body: {
       acquisitionQuestionnaireExempt: false,
       organizations: [organizationFixture()],
       ownedOrganizationIds: ['pho_org_00000000000000000000000001']
-    }
+    } satisfies Declared<ListOrganizationsOutput>
   },
   'GET /v1/organizations/pho_org_00000000000000000000000002': {
     body: organizationFixture('pho_org_00000000000000000000000002', 'Beta')
@@ -103,7 +115,10 @@ const ROUTES: Record<string, { body: unknown; status?: number }> = {
   },
   'POST /v1/projects/pho_prj_00000000000000000000000001/webhooks/destinations':
     {
-      body: { destination, signingSecret },
+      body: {
+        destination,
+        signingSecret
+      } satisfies Declared<CreateWebhookDestinationOutput>,
       status: 201
     }
 }

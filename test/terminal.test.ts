@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   browserBlocker,
+  canShowPersonOutput,
   canShowSpinner,
   canUseColor,
   isOn,
@@ -16,6 +17,7 @@ const terminal = {
 }
 const pipe = { isTTY: false }
 const terminals = { stderr: terminal, stdin: terminal, stdout: terminal }
+const stdoutPiped = { ...terminals, stdout: pipe }
 const asked = { env: {}, json: false, noInput: false }
 
 describe('isOn', () => {
@@ -55,20 +57,20 @@ describe('promptBlocker', () => {
     ],
     ['CI is set', terminals, { ...asked, env: { CI: 'true' } }],
     ['standard input is not a terminal', { ...terminals, stdin: pipe }, asked],
-    [
-      'standard output is not a terminal',
-      { ...terminals, stdout: pipe },
-      asked
-    ],
     ['standard error is not a terminal', { ...terminals, stderr: pipe }, asked]
   ])('says "%s"', (reason, streams, options) => {
     expect(promptBlocker(streams, options)).toBe(reason)
   })
 
+  test('lets the CLI ask with standard output piped, since the question and answer use standard error and input', () => {
+    expect(promptBlocker(stdoutPiped, asked)).toBeUndefined()
+    expect(terminalBlocker(stdoutPiped, asked)).toBeUndefined()
+  })
+
   test('names the first reason when there are several', () => {
     expect(
       promptBlocker(
-        { stderr: pipe, stdin: pipe, stdout: pipe },
+        { stderr: pipe, stdin: pipe },
         { env: { CI: '1', PHOTON_NO_INPUT: '1' }, json: true, noInput: true }
       )
     ).toBe('--json is set')
@@ -154,11 +156,6 @@ describe('promptBlocker when an AI agent runs the command', () => {
     ],
     ['CI is set', terminals, { ...asked, env: { CI: 'true' } }],
     ['standard input is not a terminal', { ...terminals, stdin: pipe }, asked],
-    [
-      'standard output is not a terminal',
-      { ...terminals, stdout: pipe },
-      asked
-    ],
     ['standard error is not a terminal', { ...terminals, stderr: pipe }, asked]
   ])('PHOTON_AGENT=no still blocks: "%s"', (reason, streams, options) => {
     expect(
@@ -169,7 +166,19 @@ describe('promptBlocker when an AI agent runs the command', () => {
     ).toBe(reason)
   })
 
-  test('leaves terminalBlocker, which output for a person follows, to the other reasons', () => {
+  test('names the agent with standard output piped, and PHOTON_AGENT=no lets the CLI ask', () => {
+    expect(
+      promptBlocker(stdoutPiped, { ...asked, env: { CODEX_CI: '1' } })
+    ).toBe(agentReason('codex'))
+    expect(
+      promptBlocker(stdoutPiped, {
+        ...asked,
+        env: { CODEX_CI: '1', PHOTON_AGENT: 'no' }
+      })
+    ).toBeUndefined()
+  })
+
+  test('leaves terminalBlocker to the other reasons', () => {
     expect(
       terminalBlocker(terminals, {
         ...asked,
@@ -177,11 +186,8 @@ describe('promptBlocker when an AI agent runs the command', () => {
       })
     ).toBeUndefined()
     expect(
-      terminalBlocker(
-        { ...terminals, stdout: pipe },
-        { ...asked, env: { CODEX_CI: '1' } }
-      )
-    ).toBe('standard output is not a terminal')
+      terminalBlocker(stdoutPiped, { ...asked, env: { CODEX_CI: '1' } })
+    ).toBeUndefined()
     expect(
       terminalBlocker(terminals, { ...asked, env: { CI: '1', CODEX_CI: '1' } })
     ).toBe('CI is set')
@@ -251,6 +257,26 @@ describe('canShowSpinner', () => {
     ]
   ])('does not animate with %s', (_case, spinnerStreams, options) => {
     expect(canShowSpinner(spinnerStreams, options)).toBe(false)
+  })
+})
+
+describe('canShowPersonOutput', () => {
+  test('shows at three terminals, an AI agent included, since a person can watch its terminal', () => {
+    expect(canShowPersonOutput(terminals, asked)).toBe(true)
+    expect(
+      canShowPersonOutput(terminals, { ...asked, env: { CODEX_CI: '1' } })
+    ).toBe(true)
+  })
+
+  test.each([
+    ['a redirected stdout', stdoutPiped, asked],
+    ['a redirected stdin', { ...terminals, stdin: pipe }, asked],
+    ['a redirected stderr', { ...terminals, stderr: pipe }, asked],
+    ['--json', terminals, { ...asked, json: true }],
+    ['--no-input', terminals, { ...asked, noInput: true }],
+    ['CI', terminals, { ...asked, env: { CI: '1' } }]
+  ])('does not show with %s', (_case, streams, options) => {
+    expect(canShowPersonOutput(streams, options)).toBe(false)
   })
 })
 

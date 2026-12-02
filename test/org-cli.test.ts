@@ -1,12 +1,29 @@
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  type AcceptOrganizationInvitationOutput,
   ApiError,
-  type GetBillingOperationOutput,
+  type ChangePlanOutput,
+  type CountProjectsOutput,
+  type CreateOrganizationInvitationOutput,
+  type CreateOrganizationPaymentMethodCheckoutOutput,
+  type GetAccountOutput,
   type GetBillingOverviewOutput,
   type GetEffectiveTermsOutput,
+  type GetOrganizationPaymentMethodOutput,
+  type GetProjectOutput,
+  type LeaveOrganizationOutput,
   type ListBillingPlansOutput,
-  TransportError
+  type ListInvoicesOutput,
+  type ListOrganizationInvitationsOutput,
+  type ListOrganizationMembersOutput,
+  type ListOrganizationsOutput,
+  type ListProjectsOutput,
+  type PreviewOrganizationInvitationOutput,
+  type RemoveOrganizationMemberOutput,
+  type RevokeOrganizationInvitationOutput,
+  TransportError,
+  type UpdateOrganizationMemberRoleOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
@@ -19,9 +36,11 @@ import {
   type OrganizationScope,
   OrganizationService
 } from '../src/organization/service.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   asAccountScope,
+  asOrganizationRawScope,
   asOrganizationScope,
   asProjectScope,
   cliInvoker,
@@ -29,6 +48,7 @@ import {
   createAuthenticatedConfig,
   ONLY_ORGANIZATION_LINE,
   organizationFixture,
+  rawCreated,
   TEST_NOW,
   terminalInvoker,
   unusedDeviceScope
@@ -45,37 +65,37 @@ const accountFixture = {
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: timestamp
-}
+} satisfies Declared<GetAccountOutput>
 
-const memberFixture = (
-  accountId: string,
-  overrides: Record<string, unknown> = {}
-) => ({
-  account: {
-    displayName: null,
-    email: `${accountId}@example.test`,
-    firstName: null,
-    lastName: null,
-    pictureUrl: 'https://images.example.test/member.png'
-  },
-  accountId,
-  createdAt: timestamp,
-  futureField: 'from-a-newer-api',
-  joinedVia: 'invitation',
-  organizationId: 'pho_org_00000000000000000000000001',
-  removedAt: null,
-  role: 'member',
-  roleManagedAt: null,
-  status: 'active',
-  updatedAt: timestamp,
-  version: `${accountId}-version`,
-  ...overrides
-})
+type Member = Declared<
+  NonNullable<ListOrganizationMembersOutput>['members'][number]
+>
+
+const memberFixture = (accountId: string, overrides: Partial<Member> = {}) =>
+  withNewField({
+    account: {
+      displayName: null,
+      email: `${accountId}@example.test`,
+      firstName: null,
+      lastName: null,
+      pictureUrl: 'https://images.example.test/member.png'
+    },
+    accountId,
+    createdAt: timestamp,
+    joinedVia: 'invitation',
+    organizationId: 'pho_org_00000000000000000000000001',
+    removedAt: null,
+    role: 'member',
+    roleManagedAt: null,
+    status: 'active',
+    updatedAt: timestamp,
+    version: `${accountId}-version`,
+    ...overrides
+  } satisfies Member)
 
 const invitationFixture = {
   acceptedAt: null,
@@ -90,22 +110,27 @@ const invitationFixture = {
   role: 'viewer',
   status: 'pending',
   updatedAt: timestamp
-}
+} satisfies Declared<CreateOrganizationInvitationOutput>
 
-const projectFixture = (projectId: string) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/agent.png',
-    firstName: 'Photon',
-    lastName: null
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  name: projectId,
-  organizationId: 'pho_org_00000000000000000000000001',
-  projectId,
-  slug: projectId.replaceAll('_', '-'),
-  updatedAt: timestamp
-})
+const projectFixture = (projectId: string) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/agent.png',
+      firstName: 'Photon',
+      lastName: null
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name: projectId,
+    organizationId: 'pho_org_00000000000000000000000001',
+    projectId,
+    slug: projectId.replaceAll('_', '-'),
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
+
+type Plan = Declared<
+  NonNullable<ListBillingPlansOutput>['plans'][string][number]
+>
 
 const ORGANIZATION_NAMES: Record<string, string> = {
   pho_org_00000000000000000000000001: 'Acme',
@@ -135,7 +160,7 @@ const organizationMocks = (
         )
       ),
       ownedOrganizationIds: ['pho_org_00000000000000000000000001']
-    })
+    } satisfies Declared<ListOrganizationsOutput>)
   )
   const listOrganizationMembers = vi.fn(() =>
     Promise.resolve({
@@ -147,33 +172,35 @@ const organizationMocks = (
           status: 'removed'
         })
       ]
-    })
+    } satisfies Declared<ListOrganizationMembersOutput>)
   )
   const updateOrganizationMemberRole = vi.fn(() =>
     Promise.resolve({
       ...memberFixture('pho_acc_00000000000000000000000001'),
       role: 'admin'
-    })
+    } satisfies Declared<UpdateOrganizationMemberRoleOutput>)
   )
   const removeOrganizationMember = vi.fn(() =>
     Promise.resolve({
       ...memberFixture('pho_acc_00000000000000000000000001'),
       removedAt: timestamp,
       status: 'removed'
-    })
+    } satisfies Declared<RemoveOrganizationMemberOutput>)
   )
   const leaveOrganization = vi.fn(() =>
     Promise.resolve({
       ...memberFixture('pho_acc_00000000000000000000000002'),
       removedAt: timestamp,
       status: 'removed'
-    })
+    } satisfies Declared<LeaveOrganizationOutput>)
   )
   const createOrganizationInvitation = vi.fn(() =>
     Promise.resolve(invitationFixture)
   )
   const listOrganizationInvitations = vi.fn(() =>
-    Promise.resolve({ invitations: [invitationFixture] })
+    Promise.resolve({
+      invitations: [invitationFixture]
+    } satisfies Declared<ListOrganizationInvitationsOutput>)
   )
   const previewOrganizationInvitation = vi.fn(() =>
     Promise.resolve({
@@ -194,7 +221,7 @@ const organizationMocks = (
       role: 'viewer',
       ssoRequired: false,
       status: 'pending'
-    })
+    } satisfies Declared<PreviewOrganizationInvitationOutput>)
   )
   const acceptOrganizationInvitation = vi.fn(() =>
     Promise.resolve({
@@ -203,15 +230,17 @@ const organizationMocks = (
       organizationName: 'Acme',
       role: 'viewer',
       status: 'accepted'
-    })
+    } satisfies Declared<AcceptOrganizationInvitationOutput>)
   )
   const revokeOrganizationInvitation = vi.fn(() =>
-    Promise.resolve({ ...invitationFixture, status: 'revoked' })
+    Promise.resolve({
+      ...invitationFixture,
+      status: 'revoked'
+    } satisfies Declared<RevokeOrganizationInvitationOutput>)
   )
   const projects = {
-    count: vi.fn(() => Promise.resolve({ count: 2 })),
-    create: vi.fn(() =>
-      Promise.resolve(projectFixture('pho_prj_00000000000000000000000107'))
+    count: vi.fn(() =>
+      Promise.resolve({ count: 2 } satisfies Declared<CountProjectsOutput>)
     ),
     list: vi.fn(() =>
       Promise.resolve({
@@ -219,9 +248,14 @@ const organizationMocks = (
           projectFixture('pho_prj_00000000000000000000000001'),
           projectFixture('pho_prj_00000000000000000000000002')
         ]
-      })
+      } satisfies Declared<ListProjectsOutput>)
     )
   }
+  const createProject = vi.fn(() =>
+    Promise.resolve(
+      rawCreated(projectFixture('pho_prj_00000000000000000000000107'))
+    )
+  )
   const scope = asOrganizationScope({
     acceptOrganizationInvitation,
     createOrganizationInvitation,
@@ -245,7 +279,8 @@ const organizationMocks = (
     listOrganizationMembers,
     listOrganizations,
     previewOrganizationInvitation,
-    projects,
+    projects: { ...projects, create: createProject },
+    rawScope: asOrganizationRawScope({ projects: { create: createProject } }),
     removeOrganizationMember,
     revokeOrganizationInvitation,
     scope,
@@ -267,14 +302,14 @@ const paymentMocks = () => {
         last4: '4242'
       },
       purchaseRefusal: null
-    })
+    } satisfies Declared<GetOrganizationPaymentMethodOutput>)
   )
   const createOrganizationPaymentMethodCheckout = vi.fn<
     OrganizationScope['billing']['createOrganizationPaymentMethodCheckout']
   >(() =>
     Promise.resolve({
       checkoutUrl: 'https://checkout.example.test/session_123'
-    })
+    } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
   )
   return {
     createOrganizationPaymentMethodCheckout,
@@ -300,6 +335,7 @@ const createInvoke = async (organizationIds?: readonly string[]) => {
     accountScope: asAccountScope({
       get: () => Promise.resolve(accountFixture)
     }),
+    organizationRawScope: mocks.rawScope,
     organizationScope: mocks.scope
   })
   return { authenticated, invoke, mocks }
@@ -583,32 +619,79 @@ describe('project billing organization', () => {
       Promise.resolve(projectFixture('pho_prj_00000000000000000000000001'))
     )
     const periodEnd = '2026-08-31T18:00:00.000Z'
+    const freePlan = {
+      baseAmountCents: 0,
+      currency: 'USD',
+      description: null,
+      entitlements: [],
+      fixedCharges: [],
+      interval: 'monthly',
+      isDefault: true,
+      minimumCommitment: null,
+      name: 'Free',
+      payInAdvance: true,
+      planCode: 'free',
+      tier: 0,
+      tierDisplayName: 'Free',
+      usageCharges: [],
+      usageThresholds: []
+    } satisfies Plan
+    const proPlan = {
+      ...freePlan,
+      baseAmountCents: 2900,
+      isDefault: false,
+      name: 'Pro',
+      planCode: 'pro',
+      tier: 1,
+      tierDisplayName: 'Pro'
+    } satisfies Plan
     const getOverview = vi.fn(() =>
       Promise.resolve({
         entitlementsVersion: 1,
         subscriptions: [
-          { category: 'messaging', planCode: 'pro', planName: 'Pro' }
+          {
+            baseAmountCents: proPlan.baseAmountCents,
+            cancelsAt: null,
+            category: 'messaging',
+            currency: 'USD',
+            currentPeriodEnd: periodEnd,
+            entitlements: [],
+            fixedCharges: [],
+            minimumCommitment: null,
+            planCode: 'pro',
+            planName: 'Pro',
+            status: 'active',
+            tierDisplayName: 'Pro'
+          }
         ],
         usage: []
-      } as unknown as NonNullable<GetBillingOverviewOutput>)
+      } satisfies Declared<GetBillingOverviewOutput>)
     )
     const listBillingPlans = vi.fn(() =>
       Promise.resolve({
         plans: {
-          messaging: [{ isDefault: true, name: 'Free', planCode: 'free' }]
-        }
-      } as unknown as NonNullable<ListBillingPlansOutput>)
+          messaging: [freePlan]
+        } satisfies Record<string, Plan[]>
+      } satisfies Declared<ListBillingPlansOutput>)
     )
     const getEffectiveTerms = vi.fn(() =>
       Promise.resolve({
         subscriptions: [
           {
+            cancelsAt: null,
             category: 'messaging',
+            coupons: [],
+            currentPeriodEnd: periodEnd,
+            currentPeriodStart: timestamp,
+            nextBillingAt: periodEnd,
+            paymentMode: 'automatic',
+            plan: proPlan,
+            planSource: 'catalog',
             scheduledPlanChange: { effectiveAt: periodEnd, planCode: 'free' }
           }
         ],
         timeZone: 'UTC'
-      } as unknown as NonNullable<GetEffectiveTermsOutput>)
+      } satisfies Declared<GetEffectiveTermsOutput>)
     )
     const changePlan = vi.fn(() =>
       Promise.resolve({
@@ -621,10 +704,13 @@ describe('project billing organization', () => {
         result: { effectiveAt: periodEnd, type: 'version', version: 'v2' },
         status: 'succeeded',
         submittedAt: timestamp
-      } as NonNullable<GetBillingOperationOutput>)
+      } satisfies Declared<ChangePlanOutput>)
     )
     const listInvoices = vi.fn(() =>
-      Promise.resolve({ invoices: [], nextCursor: null })
+      Promise.resolve({
+        invoices: [],
+        nextCursor: null
+      } satisfies Declared<ListInvoicesOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -707,7 +793,7 @@ describe('project billing organization', () => {
     expect(listInvoices).toHaveBeenCalledWith(
       {
         path: { organizationId: 'pho_org_00000000000000000000000001' },
-        query: { limit: 30 }
+        query: { pageSize: 30 }
       },
       undefined
     )
@@ -1088,7 +1174,7 @@ describe('organization payment method', () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = paymentMocks()
     const staleMethod = {
-      agreement: { kind: 'self_serve' as const },
+      agreement: { kind: 'self_serve' },
       cardOnFile: false,
       paymentMethod: {
         brand: 'visa',
@@ -1097,20 +1183,20 @@ describe('organization payment method', () => {
         last4: '4242'
       },
       purchaseRefusal: null
-    }
+    } satisfies Declared<GetOrganizationPaymentMethodOutput>
     mocks.getOrganizationPaymentMethod
       .mockResolvedValueOnce({
         agreement: { kind: 'self_serve' },
         cardOnFile: true,
         paymentMethod: null,
         purchaseRefusal: null
-      })
+      } satisfies Declared<GetOrganizationPaymentMethodOutput>)
       .mockResolvedValueOnce({
         agreement: { kind: 'self_serve' },
         cardOnFile: false,
         paymentMethod: null,
         purchaseRefusal: null
-      })
+      } satisfies Declared<GetOrganizationPaymentMethodOutput>)
       .mockResolvedValueOnce(staleMethod)
       .mockResolvedValueOnce(staleMethod)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
@@ -1164,7 +1250,7 @@ describe('organization payment method', () => {
         last4: '4242'
       },
       purchaseRefusal: null
-    })
+    } satisfies Declared<GetOrganizationPaymentMethodOutput>)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       organizationScope: mocks.scope
     })
@@ -1214,7 +1300,7 @@ describe('organization payment method', () => {
     const mocks = paymentMocks()
     mocks.createOrganizationPaymentMethodCheckout.mockResolvedValueOnce({
       checkoutUrl: 'http://checkout.example.test/private-session'
-    })
+    } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
     const browserLauncher = vi.fn(() => Promise.resolve())
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       browserLauncher,
@@ -1272,21 +1358,39 @@ describe('moved command pointers', () => {
     ],
     [
       ['account', 'oauth', 'secret', 'create', 'client_1'],
-      `${CLI_NAME} account oauth secret`,
-      `${CLI_NAME} org oauth-client secret`,
-      `${CLI_NAME} org oauth-client secret create client_1`
+      `${CLI_NAME} account oauth secret create`,
+      `${CLI_NAME} org oauth-client secret rotate`,
+      `${CLI_NAME} org oauth-client secret rotate client_1`
     ],
     [
       ['account', 'oauth', 'secret', 'list', 'client_1'],
       `${CLI_NAME} account oauth secret list`,
-      `${CLI_NAME} org oauth-client secret view`,
-      `${CLI_NAME} org oauth-client secret view client_1`
+      `${CLI_NAME} org oauth-client view`,
+      `${CLI_NAME} org oauth-client view client_1`
+    ],
+    [
+      ['account', 'oauth', 'secret', 'rotate', 'client_1'],
+      `${CLI_NAME} account oauth secret`,
+      `${CLI_NAME} org oauth-client secret`,
+      `${CLI_NAME} org oauth-client secret rotate client_1`
+    ],
+    [
+      ['org', 'oauth-client', 'secret', 'create', 'client_1'],
+      `${CLI_NAME} org oauth-client secret create`,
+      `${CLI_NAME} org oauth-client secret rotate`,
+      `${CLI_NAME} org oauth-client secret rotate client_1`
     ],
     [
       ['org', 'oauth-client', 'secret', 'list', 'client_1'],
       `${CLI_NAME} org oauth-client secret list`,
+      `${CLI_NAME} org oauth-client view`,
+      `${CLI_NAME} org oauth-client view client_1`
+    ],
+    [
+      ['org', 'oauth-client', 'secret', 'view', 'client_1'],
       `${CLI_NAME} org oauth-client secret view`,
-      `${CLI_NAME} org oauth-client secret view client_1`
+      `${CLI_NAME} org oauth-client view`,
+      `${CLI_NAME} org oauth-client view client_1`
     ],
     [
       ['account', 'billing', 'payment', 'status'],
@@ -1630,7 +1734,7 @@ describe('moved command pointers', () => {
 
   test('keeps commands that did not move', async () => {
     const help = [
-      await printed(['account', 'oauth', 'connection', '--help']),
+      await printed(['account', 'oauth', 'scope', '--help']),
       await printed(['project', 'list', '--help'])
     ]
 

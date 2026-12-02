@@ -24,19 +24,37 @@ import {
  * An SDK output type as the SDK declares it: the index signature a loose
  * object adds is left out, at every depth. A fixture typed with
  * `satisfies Declared<Output>` stops compiling when an SDK update removes a
- * field it uses or changes that field's type.
+ * field it uses or changes that field's type. A record, whose only member is
+ * its index signature, keeps it, so its values are checked too. Primitives
+ * stay as they are, including the `string & {}` an open enum adds, so a value
+ * of a Declared type still assigns to the SDK's type.
  */
-export type Declared<Output> = Output extends readonly (infer Item)[]
-  ? Declared<Item>[]
-  : Output extends object
-    ? {
-        [Key in keyof Output as string extends Key
-          ? never
-          : number extends Key
-            ? never
-            : Key]: Declared<Output[Key]>
-      }
-    : Output
+export type Declared<Output> = Output extends
+  | bigint
+  | boolean
+  | null
+  | number
+  | string
+  | symbol
+  | undefined
+  ? Output
+  : Output extends readonly (infer Item)[]
+    ? Declared<Item>[]
+    : Output extends object
+      ? DeclaredMembers<Output> extends infer Members
+        ? [keyof Members] extends [never]
+          ? { [Key in keyof Output]: Declared<Output[Key]> }
+          : Members
+        : never
+      : Output
+
+type DeclaredMembers<Output> = {
+  [Key in keyof Output as string extends Key
+    ? never
+    : number extends Key
+      ? never
+      : Key]: Declared<Output[Key]>
+}
 
 /**
  * A field the API sends that the SDK doesn't declare yet, as a newer API

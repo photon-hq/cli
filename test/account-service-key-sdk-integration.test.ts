@@ -9,7 +9,13 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import type { DeviceTokenOutput, GetAccountOutput } from '@photon-ai/api'
+import type {
+  CreateAccountServiceKeyOutput,
+  DeviceTokenOutput,
+  GetAccountOutput,
+  ListAccountServiceKeysOutput,
+  RevokeAccountServiceKeyOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { parseAccountServiceKey } from '../src/auth/account-service-key.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
@@ -17,6 +23,7 @@ import type { DeviceAuthScope } from '../src/auth/types.ts'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import { collector, TEST_NOW } from './project-test-support.ts'
 
@@ -41,37 +48,44 @@ const secret = `${serviceKeyId}_QWNjb3VudFNlcnZpY2VLZXk`
 const managedServiceKeyId = photonKey('ask', '01h455vb4pex5vsknk084sn02t')
 const managedSecret = `${managedServiceKeyId}_TWFuYWdlZFNlcnZpY2VLZXk`
 
-const accountFixture: GetAccountOutput = {
+const accountFixture = {
   accountId,
   createdAt,
   deletedAt: null,
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: createdAt
-}
+} satisfies Declared<GetAccountOutput>
 
-const serviceKey = (revokedAt: null | string = null) => ({
-  accountId,
-  addedByNewerApi: 'from-a-newer-api',
-  createdAt,
-  expiresAt: null,
-  name: 'wire automation',
-  revokedAt,
-  serviceKeyId
-})
+type ServiceKeyFixture = Declared<
+  NonNullable<ListAccountServiceKeysOutput>['serviceKeys'][number]
+>
 
-const managedServiceKey = (revokedAt: null | string = null) => ({
-  ...serviceKey(revokedAt),
-  name: 'ASK-managed automation',
-  serviceKeyId: managedServiceKeyId
-})
+const declaredServiceKey = (revokedAt: null | string = null) =>
+  ({
+    accountId,
+    createdAt,
+    expiresAt: null,
+    name: 'wire automation',
+    revokedAt,
+    serviceKeyId
+  }) satisfies ServiceKeyFixture
 
-const refreshedGrant: DeviceTokenOutput = {
+const serviceKey = (revokedAt: null | string = null) =>
+  withNewField(declaredServiceKey(revokedAt))
+
+const managedServiceKey = (revokedAt: null | string = null) =>
+  withNewField({
+    ...declaredServiceKey(revokedAt),
+    name: 'ASK-managed automation',
+    serviceKeyId: managedServiceKeyId
+  } satisfies ServiceKeyFixture)
+
+const refreshedGrant = {
   access_token: 'rotated-account-access-token',
   expires_in: 3600,
   refresh_token: 'rotated-account-refresh-token',
@@ -81,7 +95,7 @@ const refreshedGrant: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   const chunks: Buffer[] = []
@@ -220,7 +234,9 @@ describe('Account Service Key HTTP compatibility integration', () => {
           pathname: url.pathname
         })
         if (url.pathname === '/v1/account/service-keys' && method === 'GET') {
-          writeJson(response, { serviceKeys: [serviceKey()] })
+          writeJson(response, {
+            serviceKeys: [serviceKey()]
+          } satisfies Declared<ListAccountServiceKeysOutput>)
           return
         }
         if (url.pathname === '/v1/account/service-keys' && method === 'POST') {
@@ -229,14 +245,23 @@ describe('Account Service Key HTTP compatibility integration', () => {
             writeJson(response, { code: 'UNAUTHORIZED' }, 401)
             return
           }
-          writeJson(response, { secret, serviceKey: serviceKey() }, 201)
+          writeJson(
+            response,
+            {
+              secret,
+              serviceKey: serviceKey()
+            } satisfies Declared<CreateAccountServiceKeyOutput>,
+            201
+          )
           return
         }
         if (
           url.pathname === `/v1/account/service-keys/${serviceKeyId}` &&
           method === 'DELETE'
         ) {
-          writeJson(response, { serviceKey: serviceKey(createdAt) })
+          writeJson(response, {
+            serviceKey: serviceKey(createdAt)
+          } satisfies Declared<RevokeAccountServiceKeyOutput>)
           return
         }
         writeJson(response, { code: 'ROUTE_NOT_FOUND' }, 404)
@@ -363,13 +388,18 @@ describe('Account Service Key HTTP compatibility integration', () => {
         return
       }
       if (url.pathname === '/v1/account/service-keys' && method === 'GET') {
-        writeJson(response, { serviceKeys: [managedServiceKey()] })
+        writeJson(response, {
+          serviceKeys: [managedServiceKey()]
+        } satisfies Declared<ListAccountServiceKeysOutput>)
         return
       }
       if (url.pathname === '/v1/account/service-keys' && method === 'POST') {
         writeJson(
           response,
-          { secret: managedSecret, serviceKey: managedServiceKey() },
+          {
+            secret: managedSecret,
+            serviceKey: managedServiceKey()
+          } satisfies Declared<CreateAccountServiceKeyOutput>,
           201
         )
         return
@@ -378,7 +408,9 @@ describe('Account Service Key HTTP compatibility integration', () => {
         url.pathname === `/v1/account/service-keys/${managedServiceKeyId}` &&
         method === 'DELETE'
       ) {
-        writeJson(response, { serviceKey: managedServiceKey(createdAt) })
+        writeJson(response, {
+          serviceKey: managedServiceKey(createdAt)
+        } satisfies Declared<RevokeAccountServiceKeyOutput>)
         return
       }
       writeJson(response, { code: 'ROUTE_NOT_FOUND' }, 404)
@@ -527,7 +559,10 @@ describe('Account Service Key HTTP compatibility integration', () => {
     const started = await startServer((request, response) => {
       const url = new URL(request.url ?? '/', 'http://localhost')
       if (url.pathname === '/v1/account' && request.method === 'GET') {
-        writeJson(response, { ...accountFixture, email: invalidEmail })
+        writeJson(response, {
+          ...accountFixture,
+          email: invalidEmail
+        } satisfies Declared<GetAccountOutput>)
         return
       }
       writeJson(response, { code: 'ROUTE_NOT_FOUND' }, 404)

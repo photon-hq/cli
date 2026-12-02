@@ -5,11 +5,17 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { DeviceTokenOutput } from '@photon-ai/api'
+import type {
+  CreateProjectApiKeyOutput,
+  DeviceTokenOutput,
+  ListProjectApiKeysOutput,
+  RevokeProjectApiKeyOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   collector,
@@ -30,7 +36,7 @@ const expiresAt = '2026-09-01T01:00:00.000Z'
 const apiKeyId = photonKey('sk', '00000000000000000000000001')
 const secret = 'photon_sdk_api_key_secret'
 
-const refreshedGrant: DeviceTokenOutput = {
+const refreshedGrant = {
   access_token: 'rotated-project-access-token',
   expires_in: 3600,
   refresh_token: 'rotated-project-refresh-token',
@@ -40,24 +46,29 @@ const refreshedGrant: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const refreshingDeviceScope: DeviceAuthScope = {
   authorize: () => Promise.reject(new Error('authorize should not be called')),
   token: () => Promise.resolve(refreshedGrant)
 }
 
+const declaredApiKey = (revokedAt: null | string) =>
+  ({
+    apiKeyId,
+    createdAt: timestamp,
+    createdByAccountId: 'account_owner',
+    expiresAt,
+    name: 'SDK key',
+    permissions: ['project:read'],
+    permissionsUpdatedAt: null,
+    projectId: 'pho_prj_00000000000000000000000001',
+    revokedAt
+  }) satisfies Declared<RevokeProjectApiKeyOutput['apiKey']>
+
 const apiKey = (overrides: Partial<{ revokedAt: null | string }> = {}) => ({
-  apiKeyId,
-  createdAt: timestamp,
-  createdByAccountId: 'account_owner',
-  expiresAt,
-  futureField: 'from-a-newer-api',
-  name: 'SDK key',
-  permissions: ['project:read'],
-  permissionsUpdatedAt: null,
-  projectId: 'pho_prj_00000000000000000000000001',
-  revokedAt: overrides.revokedAt ?? null
+  ...declaredApiKey(overrides.revokedAt ?? null),
+  futureField: 'from-a-newer-api'
 })
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
@@ -118,7 +129,9 @@ describe('generated project API key SDK integration', () => {
             '/v1/projects/pho_prj_00000000000000000000000001/api-keys' &&
           method === 'GET'
         ) {
-          writeJson(response, { apiKeys: [apiKey()] })
+          writeJson(response, {
+            apiKeys: [apiKey()]
+          } satisfies Declared<ListProjectApiKeysOutput>)
           return
         }
         if (
@@ -131,7 +144,14 @@ describe('generated project API key SDK integration', () => {
             writeJson(response, { code: 'UNAUTHORIZED' }, 401)
             return
           }
-          writeJson(response, { apiKey: apiKey(), secret }, 201)
+          writeJson(
+            response,
+            {
+              apiKey: apiKey(),
+              secret
+            } satisfies Declared<CreateProjectApiKeyOutput>,
+            201
+          )
           return
         }
         if (
@@ -139,7 +159,9 @@ describe('generated project API key SDK integration', () => {
             `/v1/projects/pho_prj_00000000000000000000000001/api-keys/${apiKeyId}` &&
           method === 'DELETE'
         ) {
-          writeJson(response, { apiKey: apiKey({ revokedAt: timestamp }) })
+          writeJson(response, {
+            apiKey: apiKey({ revokedAt: timestamp })
+          } satisfies Declared<RevokeProjectApiKeyOutput>)
           return
         }
 

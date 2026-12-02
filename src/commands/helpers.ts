@@ -73,10 +73,12 @@ const confirmationRequired = (
 
 /**
  * Whether to go ahead with a risky action: `--yes` says so; at a terminal
- * the person answers y/N, or types what `typed` names. Where Photon can't
- * ask, it fails with `CONFIRMATION_REQUIRED`, whose next step is the same
- * command with `--yes`; when an AI agent is why, the detail tells it to ask
- * the user first.
+ * the person answers y/N, or types what `typed` names. Before it asks, it
+ * checks that the run has a credential, so a person who isn't signed in
+ * learns that before answering. Where Photon can't ask, it fails with
+ * `CONFIRMATION_REQUIRED`, whose next step is the same command with
+ * `--yes`; when an AI agent is why, the detail tells it to ask the user
+ * first.
  */
 export const confirmRiskyAction = async (
   command: ConfirmingCommand,
@@ -85,7 +87,10 @@ export const confirmRiskyAction = async (
   if (command.values.yes === true) {
     return true
   }
-  const { input } = command.extensions.photon
+  const { auth, input } = command.extensions.photon
+  if (input.interactive) {
+    await auth.requireCredential()
+  }
   const blocked = (reason: string, askTheUser?: string): CliError =>
     confirmationRequired(command, risky, reason, askTheUser)
   if (risky.typed !== undefined) {

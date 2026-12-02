@@ -2,6 +2,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
+import type {
+  GetOrganizationOutput,
+  ListOrganizationsOutput,
+  RawResponse
+} from '@photon-ai/api'
 import { afterEach, vi } from 'vitest'
 import type { AccountScope } from '../src/account/service.ts'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
@@ -11,7 +16,12 @@ import type { DeviceAuthScope } from '../src/auth/types.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import type { OrganizationScope } from '../src/organization/service.ts'
-import type { ProjectRawScope, ProjectScope } from '../src/project/service.ts'
+import type {
+  ProjectOrganizationRawScope,
+  ProjectRawScope,
+  ProjectScope
+} from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 
 export const TEST_NOW = Date.parse('2026-07-31T18:00:00.000Z')
 
@@ -60,7 +70,8 @@ export const collector = (
     moveCursor: () => undefined,
     value: () => contents,
     write: (chunk, callback) => {
-      contents += chunk
+      contents +=
+        typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8')
       callback?.()
     }
   }
@@ -234,6 +245,26 @@ export const asProjectRawScope = (
   scope: DeepPartial<ProjectRawScope>
 ): ProjectRawScope => scope as ProjectRawScope
 
+export const asOrganizationRawScope = (
+  scope: DeepPartial<ProjectOrganizationRawScope>
+): ProjectOrganizationRawScope => scope as ProjectOrganizationRawScope
+
+/**
+ * The raw answer to a project create: 201 for a project ready to use, or 202,
+ * with the Retry-After given, for one whose billing is still being set up.
+ */
+export const rawCreated = <Data>(
+  data: Data,
+  status: 201 | 202 = 201,
+  retryAfter?: string
+): RawResponse<Data> => ({
+  data,
+  headers: new Headers(
+    retryAfter === undefined ? {} : { 'retry-after': retryAfter }
+  ),
+  status
+})
+
 export const TEST_ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 
 // What an organization command prints on stderr before it asks or writes,
@@ -250,21 +281,22 @@ export const folderProjectLine = (project: string, folder: string): string =>
 export const organizationFixture = (
   organizationId = TEST_ORGANIZATION_ID,
   name = 'Acme'
-) => ({
-  avatarUrl: null,
-  createdAt: '2026-07-01T00:00:00.000Z',
-  name,
-  organizationId,
-  updatedAt: '2026-07-02T00:00:00.000Z',
-  version: '1'
-})
+) =>
+  ({
+    avatarUrl: null,
+    createdAt: '2026-07-01T00:00:00.000Z',
+    name,
+    organizationId,
+    updatedAt: '2026-07-02T00:00:00.000Z',
+    version: '1'
+  }) satisfies Declared<GetOrganizationOutput>
 
 export const singleOrganizationList = () =>
   Promise.resolve({
     acquisitionQuestionnaireExempt: false,
     organizations: [organizationFixture()],
     ownedOrganizationIds: [TEST_ORGANIZATION_ID]
-  })
+  } satisfies Declared<ListOrganizationsOutput>)
 
 // An organization scope whose account belongs only to TEST_ORGANIZATION_ID,
 // so organization-scoped commands resolve without a stored selection.

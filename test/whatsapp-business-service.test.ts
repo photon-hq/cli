@@ -1,7 +1,18 @@
-import { ApiError } from '@photon-ai/api'
+import {
+  ApiError,
+  type CreateWhatsappVoipSenderOutput,
+  type GetOperationOutput,
+  type GetResourceOutput,
+  type GetWhatsappBusinessAccountOutput,
+  type GetWhatsappBusinessVerificationCodeOutput,
+  type ListOperationsOutput,
+  type ListResourcesOutput,
+  type ReleaseResourceOutput
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { ProjectService } from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectRawScope,
@@ -11,81 +22,78 @@ import {
 
 const timestamp = '2026-08-19T21:04:31.000Z'
 
-const whatsappNumber = (
-  overrides: Record<string, unknown> = {}
-): {
-  abilities: string[]
-  createdAt: string
-  detail: Record<string, unknown>
-  projectId: string
-  resourceId: string
-  retiredAt?: string
-  state: string
-  type: string
-  updatedAt: string
-} => ({
-  abilities: ['whatsapp_business'],
-  createdAt: timestamp,
-  detail: {
-    account: { wabaId: '112233445566778' },
-    displayName: 'Acme Support',
-    displayNameStatus: 'APPROVED',
-    phoneNumber: '+14155550199',
-    phoneNumberId: '123456789012345',
-    qualityRating: 'GREEN',
-    qualityRatingObservedAt: '2026-08-19T21:04:58.000Z',
-    voipResourceId: 'pho_res_00000000000000000000000123'
-  },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
-  state: 'active',
-  type: 'whatsapp_sender',
-  updatedAt: timestamp,
-  ...overrides
-})
+type Operation = Declared<NonNullable<GetOperationOutput>['operation']>
+type Resource = Declared<NonNullable<GetResourceOutput>>
+
+const senderDetail = {
+  account: { wabaId: '112233445566778' },
+  displayName: 'Acme Support',
+  displayNameStatus: 'APPROVED',
+  phoneNumber: '+14155550199',
+  phoneNumberId: '123456789012345',
+  qualityRating: 'GREEN',
+  qualityRatingObservedAt: '2026-08-19T21:04:58.000Z',
+  voipResourceId: 'pho_res_00000000000000000000000123'
+}
+
+const whatsappNumber = (overrides: Partial<Resource> = {}) =>
+  ({
+    abilities: ['whatsapp_business'],
+    createdAt: timestamp,
+    detail: senderDetail,
+    id: 'pho_res_00000000000000000000000001',
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type: 'whatsapp_sender',
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies Resource
 
 const voipNumber = (
   resourceId = 'pho_res_00000000000000000000000123',
   phoneNumber = '+14155550199',
-  overrides: Record<string, unknown> = {}
-) => ({
-  abilities: ['sms'],
-  createdAt: timestamp,
-  detail: { phoneNumber },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId,
-  state: 'active',
-  type: 'voip_line',
-  updatedAt: timestamp,
-  ...overrides
-})
+  overrides: Partial<Resource> = {}
+) =>
+  ({
+    abilities: ['sms'],
+    createdAt: timestamp,
+    detail: { phoneNumber },
+    id: resourceId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type: 'voip_line',
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies Resource
 
 const resourceOperation = (
-  state: string,
+  state: Operation['state'],
   operationId = 'remote_whatsapp_release'
-) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
-  resourceType: 'whatsapp_sender',
-  state,
-  type: 'resource.release',
-  updatedAt: timestamp
-})
+) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceId: 'pho_res_00000000000000000000000001',
+    resourceType: 'whatsapp_sender',
+    state,
+    type: 'resource.release',
+    updatedAt: timestamp
+  }) satisfies Operation
 
-const provisionOperation = (state: string) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId: 'remote_whatsapp_provision',
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
-  resourceType: 'whatsapp_sender',
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+const provisionOperation = (state: Operation['state']) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId: 'remote_whatsapp_provision',
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceId: 'pho_res_00000000000000000000000001',
+    resourceType: 'whatsapp_sender',
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies Operation
 
 const rawResponse = <Result>(
   data: Result,
@@ -113,12 +121,12 @@ describe('WhatsApp Business project service', () => {
       businessId: 'business_1',
       businessName: 'Example',
       connectedAt: timestamp,
-      outboundCapacity: 'UNKNOWN' as const,
+      outboundCapacity: 'UNKNOWN',
       restriction: null,
-      reviewStatus: 'UNKNOWN' as const,
+      reviewStatus: 'UNKNOWN',
       senderCount: 1,
       wabaId: 'waba_1'
-    }
+    } satisfies Declared<GetWhatsappBusinessAccountOutput>
     const getWhatsappBusinessAccount = vi.fn(() => Promise.resolve(account))
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
@@ -132,7 +140,7 @@ describe('WhatsApp Business project service', () => {
       )
     ).resolves.toEqual({ accounts: [account] })
     expect(getWhatsappBusinessAccount).toHaveBeenCalledWith(
-      { path: { id: 'pho_prj_00000000000000000000000001' } },
+      { path: { projectId: 'pho_prj_00000000000000000000000001' } },
       undefined
     )
   })
@@ -158,7 +166,9 @@ describe('WhatsApp Business project service', () => {
 
   test('lists active numbers through the generic ability filter only', async () => {
     const listResources = vi.fn(() =>
-      Promise.resolve({ resources: [whatsappNumber()] })
+      Promise.resolve({
+        resources: [whatsappNumber()]
+      } satisfies Declared<ListResourcesOutput>)
     )
     const listOperations = vi.fn()
     const service = new ProjectService({
@@ -189,7 +199,7 @@ describe('WhatsApp Business project service', () => {
               qualityRating: 'GREEN',
               voipResourceId: 'pho_res_00000000000000000000000123'
             },
-            resourceId: 'pho_res_00000000000000000000000001',
+            id: 'pho_res_00000000000000000000000001',
             type: 'whatsapp_sender'
           }
         }
@@ -197,7 +207,7 @@ describe('WhatsApp Business project service', () => {
     })
     expect(listResources).toHaveBeenCalledWith(
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: { ability: 'whatsapp_business', pageSize: 30, state: 'active' }
       },
       undefined
@@ -211,16 +221,20 @@ describe('WhatsApp Business project service', () => {
       state: 'retired'
     })
     const active = whatsappNumber({
-      resourceId: 'pho_res_00000000000000000000000002'
+      id: 'pho_res_00000000000000000000000002'
     })
     const malformedActive = whatsappNumber({
       detail: { phoneNumber: '4155550199' },
-      resourceId: 'pho_res_00000000000000000000000003'
+      id: 'pho_res_00000000000000000000000003'
     })
     const listResources = vi
       .fn()
-      .mockResolvedValueOnce({ resources: [retired, active] })
-      .mockResolvedValueOnce({ resources: [malformedActive] })
+      .mockResolvedValueOnce({
+        resources: [retired, active]
+      } satisfies Declared<ListResourcesOutput>)
+      .mockResolvedValueOnce({
+        resources: [malformedActive]
+      } satisfies Declared<ListResourcesOutput>)
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
       request: createRequest(),
@@ -332,19 +346,19 @@ describe('WhatsApp Business project service', () => {
   test('filters Photon SMS numbers already linked by resource ID or legacy E.164 fallback', async () => {
     const linkedById = whatsappNumber({
       detail: {
-        ...whatsappNumber().detail,
+        ...senderDetail,
         phoneNumber: '+14155550999',
         voipResourceId: 'pho_res_00000000000000000000000101'
       },
-      resourceId: 'sender_1'
+      id: 'sender_1'
     })
     const linkedByPhone = whatsappNumber({
       detail: {
-        ...whatsappNumber().detail,
+        ...senderDetail,
         phoneNumber: '+1 (415) 555-0102',
         voipResourceId: undefined
       },
-      resourceId: 'sender_2'
+      id: 'sender_2'
     })
     const listResources = vi.fn(
       (input: { query?: { ability?: string | undefined } | undefined }) =>
@@ -378,14 +392,17 @@ describe('WhatsApp Business project service', () => {
                   )
                 ]
               : [linkedById, linkedByPhone]
-        })
+        } satisfies Declared<ListResourcesOutput>)
     )
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
       request: createRequest(),
       scope: asProjectScope({
         platforms: {
-          listOperations: () => Promise.resolve({ operations: [] }),
+          listOperations: () =>
+            Promise.resolve({
+              operations: []
+            } satisfies Declared<ListOperationsOutput>),
           listResources
         }
       })
@@ -398,24 +415,32 @@ describe('WhatsApp Business project service', () => {
     ).resolves.toMatchObject([
       {
         displayPhoneNumber: '+14155550103',
-        resource: { resourceId: 'pho_res_00000000000000000000000103' }
+        resource: { id: 'pho_res_00000000000000000000000103' }
       }
     ])
   })
 
   test('provisions a Photon sender and returns the strict public WhatsApp resource', async () => {
     const { qualityRatingObservedAt: _observedAt, ...checkedDetail } =
-      whatsappNumber().detail
+      senderDetail
     const clock = instantPollClock()
     const accepted = vi.fn(() => Promise.resolve())
     const createWhatsappVoipSender = vi.fn(() =>
-      Promise.resolve(rawResponse(provisionOperation('pending'), 202, '6'))
+      Promise.resolve(
+        rawResponse(
+          provisionOperation(
+            'pending'
+          ) satisfies Declared<CreateWhatsappVoipSenderOutput>,
+          202,
+          '6'
+        )
+      )
     )
     const getOperation = vi.fn(() =>
       Promise.resolve({
         operation: provisionOperation('succeeded'),
         resource: whatsappNumber()
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const service = new ProjectService({
       clock,
@@ -439,7 +464,7 @@ describe('WhatsApp Business project service', () => {
               reviewStatus: 'UNKNOWN',
               senderCount: 0,
               wabaId: '112233445566778'
-            })
+            } satisfies Declared<GetWhatsappBusinessAccountOutput>)
         }
       })
     })
@@ -471,7 +496,7 @@ describe('WhatsApp Business project service', () => {
           voipResourceId: 'pho_res_00000000000000000000000123'
         },
         headers: { idempotencyKey: 'stable-key' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -492,7 +517,7 @@ describe('WhatsApp Business project service', () => {
       .mockResolvedValueOnce({
         code: '864209',
         receivedAt: '2026-08-19T21:04:35.000Z'
-      })
+      } satisfies Declared<GetWhatsappBusinessVerificationCodeOutput>)
     const service = new ProjectService({
       clock,
       organizationScope: asOrganizationScope(),
@@ -518,7 +543,7 @@ describe('WhatsApp Business project service', () => {
       1,
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'pho_res_00000000000000000000000123'
         },
         query: { receivedAfter: timestamp }
@@ -542,7 +567,7 @@ describe('WhatsApp Business project service', () => {
       .mockResolvedValueOnce({
         code: '864209',
         receivedAt: '2026-08-19T21:04:35.000Z'
-      })
+      } satisfies Declared<GetWhatsappBusinessVerificationCodeOutput>)
     const service = new ProjectService({
       clock,
       organizationScope: asOrganizationScope(),
@@ -647,7 +672,14 @@ describe('WhatsApp Business project service', () => {
     const getOperation = vi.fn()
     const getResource = vi.fn(() => Promise.resolve(whatsappNumber()))
     const releaseResource = vi.fn(() =>
-      Promise.resolve(rawResponse(resourceOperation('succeeded'), 200))
+      Promise.resolve(
+        rawResponse(
+          resourceOperation(
+            'succeeded'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          200
+        )
+      )
     )
     const accepted = vi.fn(() => Promise.resolve())
     const service = new ProjectService({
@@ -675,10 +707,20 @@ describe('WhatsApp Business project service', () => {
     const clock = instantPollClock()
     const getResource = vi.fn(() => Promise.resolve(whatsappNumber()))
     const releaseResource = vi.fn(() =>
-      Promise.resolve(rawResponse(resourceOperation('pending'), 202, '7'))
+      Promise.resolve(
+        rawResponse(
+          resourceOperation(
+            'pending'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          202,
+          '7'
+        )
+      )
     )
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: resourceOperation('succeeded') })
+      Promise.resolve({
+        operation: resourceOperation('succeeded')
+      } satisfies Declared<GetOperationOutput>)
     )
     const service = new ProjectService({
       clock,
@@ -708,7 +750,9 @@ describe('WhatsApp Business project service', () => {
       scope: asProjectScope({
         platforms: {
           getOperation: () =>
-            Promise.resolve({ operation: resourceOperation(state) })
+            Promise.resolve({
+              operation: resourceOperation(state)
+            } satisfies Declared<GetOperationOutput>)
         }
       })
     })

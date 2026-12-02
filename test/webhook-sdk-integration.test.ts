@@ -5,11 +5,20 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { DeviceTokenOutput } from '@photon-ai/api'
+import type {
+  CreateWebhookDestinationOutput,
+  DeviceTokenOutput,
+  GetWebhookDestinationOutput,
+  ListWebhookApiVersionsOutput,
+  ListWebhookDestinationsOutput,
+  ListWebhookEventTypesOutput,
+  RotateWebhookSigningSecretOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -31,7 +40,7 @@ const secondDestinationId = 'pho_whd_01h455vb4pex5vsknk084sn02r'
 const signingSecret = `whsec_${Buffer.alloc(32, 3).toString('base64')}`
 const rotatedSigningSecret = `whsec_${Buffer.alloc(32, 4).toString('base64')}`
 
-const refreshedGrant: DeviceTokenOutput = {
+const refreshedGrant = {
   access_token: 'rotated-project-access-token',
   expires_in: 3600,
   refresh_token: 'rotated-project-refresh-token',
@@ -41,7 +50,7 @@ const refreshedGrant: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const refreshingDeviceScope: DeviceAuthScope = {
   authorize: () => Promise.reject(new Error('authorize should not be called')),
@@ -50,21 +59,23 @@ const refreshingDeviceScope: DeviceAuthScope = {
 
 const destination = (
   id = destinationId,
-  overrides: Record<string, unknown> = {}
+  overrides: Partial<Declared<NonNullable<GetWebhookDestinationOutput>>> = {}
 ) => ({
-  apiVersion: '2026-07-01',
-  createdAt: timestamp,
-  deletedAt: null,
-  description: 'SDK destination',
-  destinationId: id,
-  enabledEvents: ['message.created'],
-  futureField: 'from-a-newer-api',
-  name: 'SDK hook',
-  projectId: 'pho_prj_01h455vb4pex5vsknk084sn02q',
-  status: 'enabled',
-  updatedAt: timestamp,
-  url: 'https://hooks.example.test/sdk',
-  ...overrides
+  ...({
+    apiVersion: '2026-07-01',
+    createdAt: timestamp,
+    deletedAt: null,
+    description: 'SDK destination',
+    destinationId: id,
+    enabledEvents: ['message.created'],
+    name: 'SDK hook',
+    projectId: 'pho_prj_01h455vb4pex5vsknk084sn02q',
+    status: 'enabled',
+    updatedAt: timestamp,
+    url: 'https://hooks.example.test/sdk',
+    ...overrides
+  } satisfies Declared<NonNullable<GetWebhookDestinationOutput>>),
+  futureField: 'from-a-newer-api'
 })
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
@@ -128,13 +139,13 @@ describe('generated project webhook SDK integration', () => {
           if (url.searchParams.get('pageToken') === 'next-page') {
             writeJson(response, {
               destinations: [destination(secondDestinationId)]
-            })
+            } satisfies Declared<ListWebhookDestinationsOutput>)
             return
           }
           writeJson(response, {
             destinations: [destination()],
             nextPageToken: 'next-page'
-          })
+          } satisfies Declared<ListWebhookDestinationsOutput>)
           return
         }
         if (url.pathname === collectionPath && method === 'POST') {
@@ -151,7 +162,7 @@ describe('generated project webhook SDK integration', () => {
                 enabledEvents: ['*']
               }),
               signingSecret
-            },
+            } satisfies Declared<CreateWebhookDestinationOutput>,
             201
           )
           return
@@ -184,7 +195,7 @@ describe('generated project webhook SDK integration', () => {
           writeJson(response, {
             previousSecretExpiresAt: '2026-08-01T19:00:00.000Z',
             signingSecret: rotatedSigningSecret
-          })
+          } satisfies Declared<RotateWebhookSigningSecretOutput>)
           return
         }
         if (
@@ -204,7 +215,7 @@ describe('generated project webhook SDK integration', () => {
             ],
             contractNamespace: '@photon-hq/contracts',
             packageVersion: '1.0.0'
-          })
+          } satisfies Declared<ListWebhookApiVersionsOutput>)
           return
         }
         if (
@@ -230,7 +241,7 @@ describe('generated project webhook SDK integration', () => {
             selectable: true,
             status: 'latest',
             successor: null
-          })
+          } satisfies Declared<ListWebhookEventTypesOutput>)
           return
         }
 

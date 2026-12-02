@@ -112,8 +112,10 @@ const members = {
         firstName: 'Ada',
         lastName: 'Lovelace',
         pictureUrl: 'https://images.example.test/accounts/ada.png'
-      })
-    }),
+      } satisfies NonNullable<
+        Declared<ListOrganizationMembersOutput>['members'][number]['account']
+      >)
+    } satisfies Declared<ListOrganizationMembersOutput>['members'][number]),
     { ...member, account: null }
   ]
 } satisfies Declared<ListOrganizationMembersOutput>
@@ -135,21 +137,21 @@ const editedMember = withNewField({
   ...member,
   role: 'admin',
   version: 'member-version-4'
-}) satisfies Declared<UpdateOrganizationMemberRoleOutput>
+} satisfies Declared<UpdateOrganizationMemberRoleOutput>)
 
 const removedMember = withNewField({
   ...member,
   removedAt: updatedAt,
   status: 'removed',
   version: 'member-version-4'
-}) satisfies Declared<RemoveOrganizationMemberOutput>
+} satisfies Declared<RemoveOrganizationMemberOutput>)
 
 const leftMember = withNewField({
   ...caller,
   removedAt: updatedAt,
   status: 'removed',
   version: 'member-version-5'
-}) satisfies Declared<LeaveOrganizationOutput>
+} satisfies Declared<LeaveOrganizationOutput>)
 
 const invitation = {
   acceptedAt: null,
@@ -182,7 +184,7 @@ const revokedInvitation = withNewField({
   ...invitation,
   status: 'revoked',
   updatedAt: '2026-08-02T18:00:00.000Z'
-}) satisfies Declared<RevokeOrganizationInvitationOutput>
+} satisfies Declared<RevokeOrganizationInvitationOutput>)
 
 const preview = {
   allProjects: true,
@@ -193,7 +195,9 @@ const preview = {
     avatarUrl: 'https://images.example.test/accounts/ada.png',
     maskedEmail: 'a***@example.test',
     name: 'Ada Lovelace'
-  }),
+  } satisfies NonNullable<
+    Declared<PreviewOrganizationInvitationOutput>['inviter']
+  >),
   maskedEmail: 'g***@example.test',
   memberCount: 2,
   organizationAvatarUrl: organization.avatarUrl,
@@ -220,13 +224,15 @@ const paymentStatus = {
     expiresMonth: 12,
     expiresYear: 2028,
     last4: '4242'
-  }),
+  } satisfies NonNullable<
+    Declared<GetOrganizationPaymentMethodOutput>['paymentMethod']
+  >),
   purchaseRefusal: null
 } satisfies Declared<GetOrganizationPaymentMethodOutput>
 
 const checkout = withNewField({
   checkoutUrl: 'https://checkout.example.test/session_golden'
-}) satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>
+} satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
 
 // What org list prints: the API's response, with the organization the CLI
 // would use beside its fields when it can tell which.

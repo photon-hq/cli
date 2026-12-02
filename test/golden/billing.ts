@@ -105,7 +105,7 @@ const businessPlan = {
 
 const plans = {
   plans: { [CATEGORY]: [freePlan, businessPlan] }
-} satisfies ListBillingPlansOutput
+} satisfies Declared<ListBillingPlansOutput>
 
 const subscription = {
   baseAmountCents: 25_000,
@@ -135,7 +135,7 @@ const overview = {
       displayName: 'iMessage messages',
       metricCode: 'imessage_message',
       units: 125
-    })
+    } satisfies Declared<GetBillingOverviewOutput>['usage'][number])
   ]
 } satisfies Declared<GetBillingOverviewOutput>
 
@@ -180,7 +180,7 @@ const scheduledTerms = {
     withNewField({
       ...subscriptionTerms,
       scheduledPlanChange: { effectiveAt: periodEnd, planCode: 'free' }
-    })
+    } satisfies Declared<GetEffectiveTermsOutput>['subscriptions'][number])
   ]
 } satisfies Declared<GetEffectiveTermsOutput>
 
@@ -203,7 +203,7 @@ const invoices = {
       status: 'finalized',
       subjects: [{ projectId: PROJECT_ID, type: 'project' }],
       totalCents: 26_250
-    }),
+    } satisfies Declared<ListInvoicesOutput>['invoices'][number]),
     {
       amountDueCents: 4900,
       currency: 'USD',
@@ -223,7 +223,8 @@ const invoices = {
       totalCents: 4900
     }
   ],
-  nextCursor: 'invoices_cursor_2'
+  nextCursor: 'invoices_token_2',
+  nextPageToken: 'invoices_token_2'
 } satisfies Declared<ListInvoicesOutput>
 
 const pendingOperation = {
@@ -246,7 +247,7 @@ const settledOperation = withNewField({
   result: { effectiveAt: periodEnd, type: 'version', version: 'version_8' },
   status: 'succeeded',
   submittedAt
-}) satisfies Declared<GetBillingOperationOutput>
+} satisfies Declared<GetBillingOperationOutput>)
 
 const failedOperation = withNewField({
   failure: {
@@ -262,7 +263,7 @@ const failedOperation = withNewField({
   result: null,
   status: 'failed',
   submittedAt
-}) satisfies Declared<GetBillingOperationOutput>
+} satisfies Declared<GetBillingOperationOutput>)
 
 // A plan change answers with the pending operation, and the CLI polls the
 // operation until it settles.
@@ -332,7 +333,7 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
       {
         body: invoices,
         method: 'GET',
-        path: `${ORGANIZATION_BILLING}/invoices?limit=2`
+        path: `${ORGANIZATION_BILLING}/invoices?pageSize=2`
       }
     ],
     schema: ListInvoicesOutputSchema,
@@ -420,7 +421,7 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
           plans: {
             [CATEGORY]: [{ ...freePlan, name: `a${PLANTED}Free` }, businessPlan]
           }
-        },
+        } satisfies Declared<ListBillingPlansOutput>,
         plantedOn: 'stdout'
       },
       { body: overview, method: 'GET', path: BILLING },
@@ -472,7 +473,7 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
         planted: {
           ...overview,
           subscriptions: [{ ...subscription, planName: `a${PLANTED}Business` }]
-        },
+        } satisfies Declared<GetBillingOverviewOutput>,
         plantedOn: 'stdout'
       },
       projectRoute,
@@ -491,7 +492,7 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
               }
             }
           ]
-        },
+        } satisfies Declared<GetEffectiveTermsOutput>,
         plantedOn: 'stdout'
       },
       ...changeRoutes('business'),

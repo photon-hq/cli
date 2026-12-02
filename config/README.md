@@ -29,6 +29,7 @@ repository, 0.0.0 or newer. `pnpm test:release` tests the rules.
 | API key variable | `PHOTON_STAGING_API_TOKEN` | `PHOTON_API_TOKEN` |
 | Release repository | `releaseRepository` in `cli.staging.json` | `photon-hq/cli` |
 | Package registry (`packageRegistry`) | GitHub Packages | `https://registry.npmjs.org` |
+| Usage events (`telemetryHost`) | None: sends nothing | PostHog through `https://n.photon.codes`, with the token the build reads from `POSTHOG_PROJECT_TOKEN` |
 
 Sign-in, the selected project and organization, the operation journal and its
 locks all live under the target's state directory, so a staging and a
@@ -43,6 +44,15 @@ WhatsApp Business onboarding links to, is the production dashboard
 (`app.beta.photon.codes`). Validation refuses a production config that points
 at a staging host. The configuration never holds credentials; unknown fields
 are rejected.
+
+Usage events (`photon telemetry`, ENG-6633) go to PostHog from production
+builds only. `telemetryHost` is the PostHog proxy the dashboard uses too, and
+validation refuses it in a staging config. The project token is the public one
+the dashboard ships, but the build reads it from the `POSTHOG_PROJECT_TOKEN`
+variable instead of the config (`telemetryDefines` in
+`scripts/build-config.mjs`), because the public export refuses key-shaped
+strings. A build without the variable, every source run and every staging
+build send nothing, and `photon telemetry status` says so.
 
 ## Internal-only code
 
@@ -59,8 +69,10 @@ The SDK follows the target the same way. Source imports `@photon-ai/api`, which
 `package.json` installs as the internal SDK (an npm alias). Production builds
 swap in the public SDK, installed as `@photon-ai/api-public`: esbuild through
 its `alias` option, Bun through a plugin, and `pnpm cli` and `pnpm dev` through
-a resolve hook (`scripts/public-sdk.mjs`). The SDK version in the User-Agent
-(`photon-api-ts/<version>`) follows it through the `#sdk-version` import:
+a resolve hook (`scripts/public-sdk.mjs`). The SDK writes its own
+`photon-api-ts/<version>` in the User-Agent of the requests it sends. The
+CLI's copy, for the requests that bypass the SDK, follows it through the
+`#sdk-version` import:
 `src/internal/sdk-version.ts` reads the internal SDK's version under the
 condition, and `src/sdk-version.ts` the public SDK's otherwise.
 
@@ -75,3 +87,32 @@ condition too, so the published reference is the production CLI's.
 `test/internal-boundary.test.ts` fails when public code or a public test imports
 `src/internal/` directly, or when a production bundle contains any of it or the
 internal SDK.
+
+## The SDK methods the CLI calls
+
+`sdk-methods.json` lists each method of the public SDK's client that the
+source under `src/` calls, by its path in the client (`projects.get`,
+`projects.platforms.listResources`), sorted. `pnpm generate:commands` writes
+it (`scripts/commands/called.ts`): TypeScript's checker, loaded with
+`tsconfig.public.json`, resolves each property access, string-keyed element
+access and destructured property in `src/`, in a declaration or an assignment,
+and the list keeps the ones that name an SDK method, in its plain or `raw`
+form. A reference in a type alone
+doesn't count. `pnpm check:commands` fails when the committed file differs,
+and names each method it lacks or lists in excess, so a change that adds or
+removes an SDK call commits the new list with it. Generated commands call the
+SDK too, so it writes the list after them. The command generator's parity
+report counts the operations the CLI calls from the same list.
+
+It is the production target's list. `src/internal/` is outside
+`tsconfig.public.json`, so the staging-only commands' operations aren't in it,
+and the public repository, which gets this file through the export and has no
+`src/internal/`, writes the same list. An API operation the CLI requests
+without the SDK isn't in it either: today that is `GET /v1/auth/oauth/scopes`
+(`auth.listOauthScopes`), which `src/oauth/scope-catalog.ts` reads itself
+because Photon answers it in two forms.
+
+The script uses TypeScript 7's API (`typescript/unstable/sync`), which
+TypeScript marks unstable, so a TypeScript update can change it. An update that
+breaks the script, or changes the list it writes, fails `pnpm check:commands`
+in its own pull request.

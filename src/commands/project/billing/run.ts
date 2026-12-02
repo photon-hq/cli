@@ -134,7 +134,7 @@ export const runInvoiceList: CommandRunner<InvoiceListParams> = async (
       command: context,
       inDocument: true,
       scope: { project: projectId },
-      token: result.nextCursor ?? undefined
+      token: result.nextPageToken
     }
   })
 }

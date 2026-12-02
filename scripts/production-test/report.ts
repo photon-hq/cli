@@ -1,7 +1,13 @@
 import type { ProductionTest } from '../../src/commands/production-test.ts'
 import type { PublicCommand } from './commands.ts'
 import type { VerifiedFile } from './files.ts'
-import type { CommandError, HttpTiming, Invocation, Pass } from './runner.ts'
+import {
+  API_TOKEN_VARIABLE,
+  type CommandError,
+  type HttpTiming,
+  type Invocation,
+  type Pass
+} from './runner.ts'
 
 export type CommandStatus = 'expected error' | 'failed' | 'passed' | 'skipped'
 
@@ -146,6 +152,7 @@ export const counts = (report: PassReport): Record<CommandStatus, number> => {
 }
 
 export const PASS_TITLES: Record<Pass, string> = {
+  environment: `Environment key: signed in through ${API_TOKEN_VARIABLE}, with no photon login and nothing stored`,
   first: 'First pass: every public command',
   second:
     'Second pass: the commands that change something, again, signed in with a stored key in a new config directory'

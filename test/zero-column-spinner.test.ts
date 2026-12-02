@@ -31,7 +31,7 @@ const draw = async (columns: number): Promise<string[]> => {
     cursorTo: (x: number) => record(`cursorTo(${x})`),
     isTTY: true,
     moveCursor: (dx: number, dy: number) => record(`moveCursor(${dx}, ${dy})`),
-    write: record
+    write: (chunk: string | Uint8Array) => record(chunk.toString())
   }
   const output = new CliOutput({
     color: false,

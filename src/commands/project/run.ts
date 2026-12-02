@@ -1,9 +1,11 @@
 import type { GetProjectOutput } from '@photon-ai/api'
 import type { CommandRunner } from 'gunshi'
 import { detail, inert, presentList, table } from '../../core/presenter.ts'
+import { CLI_NAME } from '../../meta.ts'
 import { resolveOrganizationId } from '../../organization/command-helpers.ts'
 import { validateProjectSlug } from '../../project/api-contract.ts'
 import type { SavedProjectContext } from '../../project/context-service.ts'
+import { isProjectSetupPending } from '../../project/service.ts'
 import {
   validatePagination,
   validateProjectFilters,
@@ -41,6 +43,7 @@ const projectDetails = (
     { label: 'ID', value: project.projectId },
     { label: 'Slug', value: project.slug },
     { label: 'Organization', value: project.organizationId },
+    { label: 'Billing', value: project.billingInitialization },
     { label: 'Created', value: project.createdAt },
     { label: 'Updated', value: project.updatedAt },
     { label: 'Deleted', value: project.deletedAt }
@@ -129,7 +132,11 @@ export const runCreate: CommandRunner<ProjectCreateParams> = async (
   const name = validateProjectName(context.values.name)
   const slug = validateProjectSlug(context.values.slug)
   const organizationId = await resolveOrganizationId(photon)
-  const { result } = await photon.operations.execute(
+  // The folder is saved before the wait, so a project whose billing setup
+  // outlasts the wait, or whose wait Ctrl-C stops, is still linked.
+  const {
+    result: { project, saved }
+  } = await photon.operations.execute(
     {
       activate: link,
       kind: 'project.create',
@@ -138,32 +145,69 @@ export const runCreate: CommandRunner<ProjectCreateParams> = async (
       slug
     },
     context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
-      await photon.projects.create(organizationId, name, slug, idempotencyKey)
-  )
-  let saved: SavedProjectContext | undefined
-  if (link) {
-    try {
-      saved = await photon.projectContext.activate(result)
-    } catch {
-      photon.output.warning(
-        'The project was created, but Photon could not save it for this folder.'
+    async ({ idempotencyKey }) => {
+      const created = await photon.projects.create(
+        organizationId,
+        name,
+        slug,
+        idempotencyKey
       )
+      const linked = link
+        ? await saveForFolder(photon, created.project)
+        : undefined
+      if (
+        context.values.wait === false ||
+        !isProjectSetupPending(created.project)
+      ) {
+        return { project: created.project, saved: linked }
+      }
+      photon.output.progress(
+        inert(
+          `Created project ${created.project.name} (${created.project.projectId}). Waiting for Photon to set up its billing. Press Ctrl-C to stop waiting; the setup continues.`
+        )
+      )
+      const ready = await photon.output.withLoading(
+        `Setting up billing for project ${created.project.name}`,
+        async () => await photon.projects.waitForBillingSetup(created),
+        { nonInteractive: 'silent' }
+      )
+      return { project: ready, saved: linked }
     }
-  }
+  )
   photon.output.success(
     link
       ? {
-          project: result,
+          project,
           ...(saved === undefined ? {} : savedProjectJson(saved))
         }
-      : result,
+      : project,
     [
-      photon.output.style('green', inert(`Created project ${result.name}.`)),
-      ...projectDetails(photon.output, result),
-      ...(saved === undefined ? [] : savedProjectLines(photon, saved))
+      photon.output.style('green', inert(`Created project ${project.name}.`)),
+      ...projectDetails(photon.output, project),
+      ...(saved === undefined ? [] : savedProjectLines(photon, saved)),
+      ...(isProjectSetupPending(project)
+        ? [
+            '',
+            inert(
+              `Photon is still setting up billing for this project. To check it, run "${CLI_NAME} project view --project ${project.projectId}".`
+            )
+          ]
+        : [])
     ]
   )
+}
+
+const saveForFolder = async (
+  photon: ProjectCreateParams['extensions']['photon'],
+  project: { organizationId: string; projectId: string }
+): Promise<SavedProjectContext | undefined> => {
+  try {
+    return await photon.projectContext.activate(project)
+  } catch {
+    photon.output.warning(
+      'The project was created, but Photon could not save it for this folder.'
+    )
+  }
 }
 
 export const runView: CommandRunner<ProjectViewParams> = async (context) => {

@@ -1,10 +1,15 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type {
+  GetProjectOutput,
+  ListInvoicesOutput,
+  ListWebhookDestinationsOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
-import { printed } from './help-support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -16,57 +21,42 @@ const projectId = 'pho_prj_00000000000000000000000001'
 const organizationId = 'pho_org_00000000000000000000000001'
 const servers: ReturnType<typeof createServer>[] = []
 
-const destination = (index: number) => ({
-  apiVersion: '2026-07-01',
-  createdAt: timestamp,
-  deletedAt: null,
-  description: null,
-  destinationId: `pho_whd_01h455vb4pex5vsknk084s${index.toString().padStart(4, '0')}`,
-  enabledEvents: ['message.created'],
-  name: `Hook ${index.toString()}`,
-  projectId,
-  status: 'enabled',
-  updatedAt: timestamp,
-  url: `https://hooks.example.test/${index.toString()}`
-})
-
-const invoice = (index: number) => ({
-  amountDueCents: 0,
-  currency: 'USD',
-  invoiceId: `invoice_${index.toString()}`,
-  issuedAt: timestamp,
-  kind: 'subscription',
-  number: `INV-${index.toString()}`,
-  pageUrl: null,
-  paymentActionRequired: false,
-  paymentDueAt: null,
-  paymentOverdue: false,
-  paymentProcessing: false,
-  paymentStatus: 'paid',
-  pdfUrl: null,
-  status: 'finalized',
-  subjects: [],
-  totalCents: 1000
-})
-
-const connection = (index: number) => ({
-  application: {
-    applicationType: 'web',
-    clientId: `client_${index.toString()}`,
+const destination = (index: number) =>
+  ({
+    apiVersion: '2026-07-01',
     createdAt: timestamp,
+    deletedAt: null,
     description: null,
-    id: `connect_app_${index.toString()}`,
-    isFirstParty: false,
-    name: `App ${index.toString()}`,
-    redirectUris: [{ default: true, uri: 'https://app.example.test/callback' }],
-    scopes: ['account:read'],
+    destinationId: `pho_whd_01h455vb4pex5vsknk084s${index.toString().padStart(4, '0')}`,
+    enabledEvents: ['message.created'],
+    name: `Hook ${index.toString()}`,
+    projectId,
+    status: 'enabled',
     updatedAt: timestamp,
-    usesPkce: true
-  },
-  authorizationId: `authorized_connect_app_${index.toString()}`,
-  grantedScopes: ['account:read'],
-  oauthResource: null
-})
+    url: `https://hooks.example.test/${index.toString()}`
+  }) satisfies Declared<
+    NonNullable<ListWebhookDestinationsOutput>['destinations'][number]
+  >
+
+const invoice = (index: number) =>
+  ({
+    amountDueCents: 0,
+    currency: 'USD',
+    invoiceId: `invoice_${index.toString()}`,
+    issuedAt: timestamp,
+    kind: 'subscription',
+    number: `INV-${index.toString()}`,
+    pageUrl: null,
+    paymentActionRequired: false,
+    paymentDueAt: null,
+    paymentOverdue: false,
+    paymentProcessing: false,
+    paymentStatus: 'paid',
+    pdfUrl: null,
+    status: 'finalized',
+    subjects: [],
+    totalCents: 1000
+  }) satisfies Declared<NonNullable<ListInvoicesOutput>['invoices'][number]>
 
 const writeJson = (response: ServerResponse, body: unknown, status = 200) => {
   response.writeHead(status, { 'content-type': 'application/json' })
@@ -74,27 +64,21 @@ const writeJson = (response: ServerResponse, body: unknown, status = 200) => {
 }
 
 // One page of `total` items, as the API pages them: `<prefix><offset>` is the
-// token for the page that starts at offset, or with `before`, for the page that
-// ends there. With no page size the API's own default, 20, applies.
+// token for the page that starts at offset. With no page size the API's own
+// default, 20, applies.
 const page = (
   total: number,
   prefix: string,
-  tokens: { after: string | null; before?: string | null },
+  tokens: { after: string | null },
   pageSize: string | null
 ) => {
   const size = pageSize === null ? 20 : Number(pageSize)
-  const offset = (token: string) => Number(token.slice(prefix.length))
-  const before = tokens.before ?? null
-  let start = tokens.after === null ? 0 : offset(tokens.after)
-  let end = Math.min(start + size, total)
-  if (before !== null) {
-    end = offset(before)
-    start = Math.max(0, end - size)
-  }
+  const start =
+    tokens.after === null ? 0 : Number(tokens.after.slice(prefix.length))
+  const end = Math.min(start + size, total)
   return {
     indexes: Array.from({ length: end - start }, (_, index) => start + index),
-    next: end < total ? `${prefix}${end.toString()}` : null,
-    previous: start > 0 ? `${prefix}${start.toString()}` : null
+    next: end < total ? `${prefix}${end.toString()}` : null
   }
 }
 
@@ -105,8 +89,9 @@ interface FakeApi {
   ) => Promise<{ exitCodes: number[]; stderr: string; stdout: string }>
 }
 
-// A fake API that pages webhook destinations, invoices and OAuth connections
-// the way Photon does, each list holding `total` items.
+// A fake API that pages webhook destinations and invoices the way Photon does,
+// each list holding `total` items. Invoices also carry the deprecated
+// `nextCursor`, with a value of its own, so a test fails if the CLI follows it.
 const fakeApi = async (total: number): Promise<FakeApi> => {
   const requests: URL[] = []
   let origin = ''
@@ -124,7 +109,7 @@ const fakeApi = async (total: number): Promise<FakeApi> => {
       writeJson(response, {
         destinations: indexes.map(destination),
         ...(next === null ? {} : { nextPageToken: next })
-      })
+      } satisfies Declared<ListWebhookDestinationsOutput>)
       return
     }
     if (url.pathname === `/v1/projects/${projectId}`) {
@@ -136,13 +121,12 @@ const fakeApi = async (total: number): Promise<FakeApi> => {
         },
         createdAt: timestamp,
         deletedAt: null,
-        flags: [],
         name: 'Alpha',
         organizationId,
         projectId,
         slug: 'alpha',
         updatedAt: timestamp
-      })
+      } satisfies Declared<GetProjectOutput>)
       return
     }
     if (
@@ -150,24 +134,15 @@ const fakeApi = async (total: number): Promise<FakeApi> => {
     ) {
       const { indexes, next } = page(
         total,
-        'invoice-cursor-',
-        { after: query.get('cursor') },
-        query.get('limit')
-      )
-      writeJson(response, { invoices: indexes.map(invoice), nextCursor: next })
-      return
-    }
-    if (url.pathname === '/v1/account/oauth/authorized-applications') {
-      const { indexes, next, previous } = page(
-        total,
-        'connect_cursor_',
-        { after: query.get('after'), before: query.get('before') },
-        query.get('limit')
+        'invoice-token-',
+        { after: query.get('pageToken') },
+        query.get('pageSize')
       )
       writeJson(response, {
-        authorizedApplications: indexes.map(connection),
-        listMetadata: { after: next, before: previous }
-      })
+        invoices: indexes.map(invoice),
+        nextCursor: next?.replace('invoice-token-', 'invoice-cursor-') ?? null,
+        ...(next === null ? {} : { nextPageToken: next })
+      } satisfies Declared<ListInvoicesOutput>)
       return
     }
     writeJson(response, { code: 'NOT_FOUND' }, 404)
@@ -220,8 +195,6 @@ const INVOICE_LIST = [
   '--project',
   projectId
 ]
-const CONNECTION_LIST = ['account', 'oauth', 'connection', 'list']
-
 describe('lists that page', () => {
   test('webhook list returns --limit items and the token for the rest', async () => {
     const api = await fakeApi(5)
@@ -289,24 +262,26 @@ describe('lists that page', () => {
     expect(text.stderr).toContain('No webhook destinations found.\n')
   })
 
-  test("invoice list takes --limit and --page-token, and keeps the API's nextCursor", async () => {
+  test("invoice list pages with pageSize and pageToken, and keeps the API's nextCursor beside nextPageToken", async () => {
     const api = await fakeApi(5)
 
     const first = await api.run([...INVOICE_LIST, '--limit', '2', '--json'])
     expect(first.exitCodes, first.stdout).toEqual([])
     expect(JSON.parse(first.stdout)).toMatchObject({
       invoices: [{ invoiceId: 'invoice_0' }, { invoiceId: 'invoice_1' }],
-      nextCursor: 'invoice-cursor-2'
+      nextCursor: 'invoice-cursor-2',
+      nextPageToken: 'invoice-token-2'
     })
     expect(Object.keys(JSON.parse(first.stdout))).toEqual([
       'invoices',
-      'nextCursor'
+      'nextCursor',
+      'nextPageToken'
     ])
 
     const rest = await api.run([
       ...INVOICE_LIST,
       '--page-token',
-      'invoice-cursor-2',
+      'invoice-token-2',
       '--json'
     ])
     expect(JSON.parse(rest.stdout)).toMatchObject({
@@ -317,23 +292,27 @@ describe('lists that page', () => {
       ],
       nextCursor: null
     })
+    expect(Object.keys(JSON.parse(rest.stdout))).toEqual([
+      'invoices',
+      'nextCursor'
+    ])
 
     const text = await api.run([...INVOICE_LIST, '--limit', '2'])
     expect(text.exitCodes).toEqual([])
     expect(text.stderr).toContain(
-      `More results: ${CLI_NAME} project billing invoice list --limit 2 --project ${projectId} --page-token invoice-cursor-2\n`
+      `More results: ${CLI_NAME} project billing invoice list --limit 2 --project ${projectId} --page-token invoice-token-2\n`
     )
 
     expect(
       api.requests
         .filter((url) => url.pathname.endsWith('/billing/invoices'))
         .map((url) => [
-          url.searchParams.get('limit'),
-          url.searchParams.get('cursor')
+          url.searchParams.get('pageSize'),
+          url.searchParams.get('pageToken')
         ])
     ).toEqual([
       ['2', null],
-      ['30', 'invoice-cursor-2'],
+      ['30', 'invoice-token-2'],
       ['2', null]
     ])
   })
@@ -342,9 +321,9 @@ describe('lists that page', () => {
     const full = await fakeApi(45)
     const listed = JSON.parse(
       (await full.run([...INVOICE_LIST, '--json'])).stdout
-    ) as { invoices: unknown[]; nextCursor: string }
+    ) as { invoices: unknown[]; nextPageToken: string }
     expect(listed.invoices).toHaveLength(30)
-    expect(listed.nextCursor).toBe('invoice-cursor-30')
+    expect(listed.nextPageToken).toBe('invoice-token-30')
 
     const empty = await fakeApi(0)
     expect(await empty.run([...INVOICE_LIST, '--json'])).toEqual({
@@ -354,163 +333,26 @@ describe('lists that page', () => {
     })
   })
 
-  test("OAuth connection list takes --limit and --page-token, and keeps the API's listMetadata", async () => {
-    const api = await fakeApi(5)
-
-    const first = await api.run([...CONNECTION_LIST, '--limit', '2', '--json'])
-    expect(first.exitCodes).toEqual([])
-    expect(JSON.parse(first.stdout)).toMatchObject({
-      authorizedApplications: [
-        { application: { id: 'connect_app_0' } },
-        { application: { id: 'connect_app_1' } }
-      ],
-      listMetadata: { after: 'connect_cursor_2', before: null }
-    })
-    expect(Object.keys(JSON.parse(first.stdout))).toEqual([
-      'authorizedApplications',
-      'listMetadata'
-    ])
-
-    const rest = await api.run([
-      ...CONNECTION_LIST,
-      '--page-token',
-      'connect_cursor_2',
-      '--json'
-    ])
-    expect(JSON.parse(rest.stdout)).toMatchObject({
-      authorizedApplications: [
-        { application: { id: 'connect_app_2' } },
-        { application: { id: 'connect_app_3' } },
-        { application: { id: 'connect_app_4' } }
-      ],
-      listMetadata: { after: null, before: 'connect_cursor_2' }
-    })
-
-    const text = await api.run([...CONNECTION_LIST, '--limit', '2'])
-    expect(text.exitCodes).toEqual([])
-    expect(text.stderr).toBe(
-      `More results: ${CLI_NAME} account oauth connection list --limit 2 --page-token connect_cursor_2\n`
-    )
-
-    const back = await api.run([
-      ...CONNECTION_LIST,
-      '--before',
-      'connect_cursor_4',
-      '--limit',
-      '2',
-      '--json'
-    ])
-    expect(JSON.parse(back.stdout)).toMatchObject({
-      authorizedApplications: [
-        { application: { id: 'connect_app_2' } },
-        { application: { id: 'connect_app_3' } }
-      ],
-      listMetadata: { after: 'connect_cursor_4', before: 'connect_cursor_2' }
-    })
-    const backText = await api.run([
-      ...CONNECTION_LIST,
-      '--before',
-      'connect_cursor_4',
-      '--limit',
-      '2'
-    ])
-    expect(backText.exitCodes).toEqual([])
-    expect(backText.stderr).toBe('')
-
-    const all = await api.run([...CONNECTION_LIST, '--json'])
-    expect(JSON.parse(all.stdout)).toMatchObject({
-      listMetadata: { after: null }
+  test('invoice list follows nextPageToken across pages of at most 100', async () => {
+    const api = await fakeApi(250)
+    const listed = JSON.parse(
+      (await api.run([...INVOICE_LIST, '--limit', '150', '--json'])).stdout
+    ) as { invoices: unknown[]; nextCursor: string; nextPageToken: string }
+    expect(listed.invoices).toHaveLength(150)
+    expect(listed).toMatchObject({
+      nextCursor: 'invoice-cursor-150',
+      nextPageToken: 'invoice-token-150'
     })
     expect(
-      api.requests.map((url) => [
-        url.searchParams.get('limit'),
-        url.searchParams.get('after'),
-        url.searchParams.get('before')
-      ])
+      api.requests
+        .filter((url) => url.pathname.endsWith('/billing/invoices'))
+        .map((url) => [
+          url.searchParams.get('pageSize'),
+          url.searchParams.get('pageToken')
+        ])
     ).toEqual([
-      ['2', null, null],
-      ['30', 'connect_cursor_2', null],
-      ['2', null, null],
-      ['2', null, 'connect_cursor_4'],
-      ['2', null, 'connect_cursor_4'],
-      ['30', null, null]
+      ['100', null],
+      ['50', 'invoice-token-100']
     ])
-  })
-
-  test('OAuth connection list still takes --after, warning with --page-token first', async () => {
-    const api = await fakeApi(5)
-
-    const json = await api.run([
-      ...CONNECTION_LIST,
-      '--after',
-      'connect_cursor_2',
-      '--limit',
-      '2',
-      '--json'
-    ])
-    expect(json.exitCodes).toEqual([])
-    expect(JSON.parse(json.stdout)).toMatchObject({
-      authorizedApplications: [
-        { application: { id: 'connect_app_2' } },
-        { application: { id: 'connect_app_3' } }
-      ],
-      listMetadata: { after: 'connect_cursor_4' }
-    })
-    expect(json.stderr).toBe(
-      `Warning: "${CLI_NAME} account oauth connection list --after" is now "${CLI_NAME} account oauth connection list --page-token".\n`
-    )
-
-    const text = await api.run([
-      ...CONNECTION_LIST,
-      '--after',
-      'connect_cursor_2',
-      '--limit',
-      '2'
-    ])
-    expect(text.stderr).toContain(
-      `More results: ${CLI_NAME} account oauth connection list --limit 2 --page-token connect_cursor_4\n`
-    )
-    expect(api.requests.map((url) => url.searchParams.get('after'))).toEqual([
-      'connect_cursor_2',
-      'connect_cursor_2'
-    ])
-
-    const help: string[] = []
-    help.push(await printed([...CONNECTION_LIST, '--help', '--no-color']))
-    expect(help.join('\n')).toContain('--page-token')
-    expect(help.join('\n')).not.toContain('--after')
-  })
-
-  test('OAuth connection list takes one of --page-token, --before and --after', async () => {
-    const api = await fakeApi(5)
-    for (const options of [
-      ['--page-token', 'connect_cursor_2', '--before', 'connect_cursor_4'],
-      ['--after', 'connect_cursor_2', '--before', 'connect_cursor_4'],
-      ['--after', 'connect_cursor_2', '--page-token', 'connect_cursor_2']
-    ]) {
-      // biome-ignore lint/performance/noAwaitInLoops: each run is checked on its own.
-      const result = await api.run([...CONNECTION_LIST, ...options, '--json'])
-      expect(result.exitCodes).toEqual([2])
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        error: { code: 'ARGUMENT_VALIDATION' }
-      })
-    }
-    expect(api.requests).toEqual([])
-  })
-
-  test('OAuth connection list returns 30 connections with no --limit, and exits 0 when empty', async () => {
-    const full = await fakeApi(45)
-    const listed = JSON.parse(
-      (await full.run([...CONNECTION_LIST, '--json'])).stdout
-    ) as { authorizedApplications: unknown[]; listMetadata: { after: string } }
-    expect(listed.authorizedApplications).toHaveLength(30)
-    expect(listed.listMetadata.after).toBe('connect_cursor_30')
-
-    const empty = await fakeApi(0)
-    expect(await empty.run([...CONNECTION_LIST, '--json'])).toEqual({
-      exitCodes: [],
-      stderr: '',
-      stdout: `${JSON.stringify({ authorizedApplications: [], listMetadata: { after: null, before: null } })}\n`
-    })
   })
 })

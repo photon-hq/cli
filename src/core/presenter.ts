@@ -68,7 +68,7 @@ export const inertLine = (
   return `${line.slice(0, maximumLength - 1).replace(PARTIAL_ESCAPE_PATTERN, '')}…`
 }
 
-const displayValue = (value: unknown): string => {
+export const displayValue = (value: unknown): string => {
   if (value === null || value === undefined || value === '') {
     return '—'
   }
@@ -253,9 +253,8 @@ export type CommandScope =
 export interface ListPage {
   readonly command: CommandRun
   /**
-   * The document already holds the token, under the API's own name for it
-   * (`nextCursor`, `listMetadata.after`). Otherwise it's added to the document
-   * as `nextPageToken`, the API's name for it in every other list.
+   * The document already holds the token, as the API's `nextPageToken`.
+   * Otherwise it's added to the document under that name.
    */
   readonly inDocument?: true
   readonly scope?: CommandScope
@@ -321,10 +320,13 @@ export const rerunCommand = (command: CommandRun, rerun: Rerun): string => {
     if (name === scope?.[0]) {
       continue
     }
-    if (
-      schema.type === 'boolean' &&
-      values[name] === (schema.default ?? false)
-    ) {
+    // A negatable boolean without a default has three states, so its --no-
+    // form is kept.
+    const unchanged =
+      schema.default === undefined
+        ? schema.negatable !== true && values[name] === false
+        : values[name] === schema.default
+    if (schema.type === 'boolean' && unchanged) {
       continue
     }
     if (schema.type === 'positional') {
@@ -371,7 +373,8 @@ const nextPageCommand = (page: ListPage, token: string): string => {
 /**
  * Writes a list command's result. JSON mode prints the document, with
  * `nextPageToken` when there is a next page. Text mode prints only the lines
- * on stdout; the empty message and the next page's command go to stderr.
+ * on stdout; the empty message, when there is no next page, and the next
+ * page's command go to stderr.
  */
 export const presentList = (
   output: CliOutput,
@@ -384,7 +387,7 @@ export const presentList = (
       : { ...list.document, nextPageToken: token },
     list.lines
   )
-  if (list.items.length === 0) {
+  if (list.items.length === 0 && token === undefined) {
     output.notice(output.style('dim', list.emptyMessage, 'stderr'))
   }
   if (list.page !== undefined && token !== undefined) {

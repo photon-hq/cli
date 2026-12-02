@@ -2,19 +2,14 @@ import { randomUUID } from 'node:crypto'
 import type {
   CreateOrganizationOauthClientInput,
   CreateOrganizationOauthClientOutput,
-  DeleteOrganizationOauthClientOutput,
   GetOrganizationOauthClientOutput,
-  GetOrganizationOauthClientSecretOutput,
-  ListAuthorizedApplicationsInput,
-  ListAuthorizedApplicationsOutput,
-  ListOauthScopesOutput,
+  ListOAuthGrantsInput,
+  ListOAuthGrantsOutput,
   ListOrganizationOauthClientsOutput,
   PhotonNamespaces,
   PhotonRawNamespaces,
   RequestOptions,
-  RotateOrganizationOauthClientSecretInput,
   RotateOrganizationOauthClientSecretOutput,
-  SetupOrganizationOauthClientSecretOutput,
   UpdateOrganizationOauthClientInput,
   UpdateOrganizationOauthClientOutput
 } from '@photon-ai/api'
@@ -26,33 +21,33 @@ import {
   discoverOauthAuthorizationServer,
   type OauthAuthorizationServer
 } from './discovery.ts'
+import type { OauthScopeCatalog } from './scope-catalog.ts'
 
-type AccountNamespace = PhotonNamespaces['account']
-type AuthNamespace = PhotonNamespaces['auth']
 type OrganizationNamespace = PhotonNamespaces['organizations']
 type RawOrganizationNamespace = PhotonRawNamespaces['organizations']
 
-// Connected (authorized) applications belong to the account; OAuth clients
-// and their secret belong to an organization. A client has one secret, plus
-// the one it replaced while that one's grace period lasts.
+// OAuth clients and their secret belong to an organization. A client has one
+// secret, plus the one it replaced while that one's grace period lasts. An
+// account's connected applications are its OAuth grants.
 export type OauthScope = Pick<
-  AccountNamespace,
-  'listAuthorizedApplications' | 'revokeAuthorizedApplication'
+  OrganizationNamespace,
+  | 'createOrganizationOauthClient'
+  | 'deleteOrganizationOauthClient'
+  | 'getOrganizationOauthClient'
+  | 'listOrganizationOauthClients'
+  | 'rotateOrganizationOauthClientSecret'
+  | 'updateOrganizationOauthClient'
 > &
-  Pick<
-    OrganizationNamespace,
-    | 'createOrganizationOauthClient'
-    | 'deleteOrganizationOauthClient'
-    | 'deleteOrganizationOauthClientSecret'
-    | 'getOrganizationOauthClient'
-    | 'getOrganizationOauthClientSecret'
-    | 'listOrganizationOauthClients'
-    | 'rotateOrganizationOauthClientSecret'
-    | 'setupOrganizationOauthClientSecret'
-    | 'updateOrganizationOauthClient'
-  >
+  Pick<PhotonNamespaces['account'], 'listOAuthGrants' | 'revokeOAuthGrant'>
 
-export type OauthCatalogScope = Pick<AuthNamespace, 'listOauthScopes'>
+// The SDK operation's signature. The CLI reads the scope list itself
+// (scope-catalog.ts) because Photon answers it in two forms.
+export interface OauthCatalogScope {
+  listOauthScopes: (
+    input: Record<string, never>,
+    options?: RequestOptions
+  ) => Promise<OauthScopeCatalog>
+}
 export type OauthRawScope = Pick<
   RawOrganizationNamespace,
   'getOrganizationOauthClient'
@@ -60,11 +55,7 @@ export type OauthRawScope = Pick<
 
 export type OauthClientCreateInput = CreateOrganizationOauthClientInput['body']
 export type OauthClientUpdateInput = UpdateOrganizationOauthClientInput['body']
-export type OauthSecretRotationMode =
-  RotateOrganizationOauthClientSecretInput['body']['mode']
-export type OauthConnectionListInput = NonNullable<
-  ListAuthorizedApplicationsInput['query']
->
+export type OauthGrantListInput = NonNullable<ListOAuthGrantsInput['query']>
 
 interface OauthServiceOptions {
   apiOrigin: string
@@ -77,7 +68,7 @@ interface OauthServiceOptions {
   timeoutMs?: number
 }
 
-type OauthRequest<Result> = (options?: RequestOptions) => Promise<Result>
+export type OauthRequest<Result> = (options?: RequestOptions) => Promise<Result>
 
 // A creation whose outcome is unknown is safe to repeat with its key: Photon
 // returns what the first request created instead of creating it again.
@@ -98,6 +89,25 @@ const retryWithKey =
           }
         : {})
     })
+
+// Runs an OAuth request with the account's credential and reports its failure
+// as the CLI's error. A creation keeps its idempotency key in that error.
+export const runOauthRequest = async <Result>(
+  authenticated: AuthenticatedRequest,
+  request: OauthRequest<Result>,
+  options: { idempotencyKey?: string; signal?: AbortSignal | undefined } = {}
+): Promise<Result> => {
+  try {
+    return await authenticated.run(request)
+  } catch (error) {
+    throw normalizeSdkError(error, {
+      ...(options.idempotencyKey === undefined
+        ? {}
+        : { override: retryWithKey(options.idempotencyKey) }),
+      ...(options.signal === undefined ? {} : { signal: options.signal })
+    })
+  }
+}
 
 const STRONG_ETAG_PATTERN = /^"[\x21\x23-\x7e\x80-\xff]*"$/u
 
@@ -131,7 +141,7 @@ export class OauthService {
     })
   }
 
-  async listScopes(): Promise<ListOauthScopesOutput> {
+  async listScopes(): Promise<OauthScopeCatalog> {
     try {
       return await this.#catalog.listOauthScopes(
         {},
@@ -151,23 +161,6 @@ export class OauthService {
           { path: { organizationId } },
           options
         )
-      )
-    )
-  }
-
-  async listConnections(
-    input: OauthConnectionListInput
-  ): Promise<ListAuthorizedApplicationsOutput> {
-    return await this.#run((options) =>
-      this.#scope.listAuthorizedApplications({ query: input }, options)
-    )
-  }
-
-  async revokeConnection(applicationId: string): Promise<void> {
-    await this.#run((options) =>
-      this.#scope.revokeAuthorizedApplication(
-        { path: { applicationId } },
-        options
       )
     )
   }
@@ -197,7 +190,7 @@ export class OauthService {
         this.#scope.createOrganizationOauthClient(
           {
             body: input,
-            headers: { 'idempotency-key': idempotencyKey },
+            headers: { idempotencyKey },
             path: { organizationId }
           },
           options
@@ -226,11 +219,8 @@ export class OauthService {
     })
   }
 
-  async deleteClient(
-    organizationId: string,
-    clientId: string
-  ): Promise<DeleteOrganizationOauthClientOutput> {
-    return await this.#run((options) =>
+  async deleteClient(organizationId: string, clientId: string): Promise<void> {
+    await this.#run((options) =>
       this.#scope.deleteOrganizationOauthClient(
         { path: { clientId, organizationId } },
         options
@@ -238,50 +228,20 @@ export class OauthService {
     )
   }
 
-  async getClientSecret(
-    organizationId: string,
-    clientId: string
-  ): Promise<NonNullable<GetOrganizationOauthClientSecretOutput>> {
-    return responseBody(
-      await this.#run((options) =>
-        this.#scope.getOrganizationOauthClientSecret(
-          { path: { clientId, organizationId } },
-          options
-        )
-      )
-    )
-  }
-
-  async setUpClientSecret(
-    organizationId: string,
-    clientId: string,
-    idempotencyKey: string = randomUUID()
-  ): Promise<SetupOrganizationOauthClientSecretOutput> {
-    return await this.#run(
-      (options) =>
-        this.#scope.setupOrganizationOauthClientSecret(
-          {
-            headers: { 'idempotency-key': idempotencyKey },
-            path: { clientId, organizationId }
-          },
-          options
-        ),
-      idempotencyKey
-    )
-  }
-
+  // The previous secret keeps working for expirePreviousSecretIn seconds; 0
+  // stops it now.
   async rotateClientSecret(
     organizationId: string,
     clientId: string,
-    mode: OauthSecretRotationMode,
+    expirePreviousSecretIn: number,
     idempotencyKey: string = randomUUID()
   ): Promise<RotateOrganizationOauthClientSecretOutput> {
     return await this.#run(
       (options) =>
         this.#scope.rotateOrganizationOauthClientSecret(
           {
-            body: { mode },
-            headers: { 'idempotency-key': idempotencyKey },
+            body: { expirePreviousSecretIn },
+            headers: { idempotencyKey },
             path: { clientId, organizationId }
           },
           options
@@ -290,15 +250,17 @@ export class OauthService {
     )
   }
 
-  async revokeClientSecret(
-    organizationId: string,
-    clientId: string
-  ): Promise<void> {
+  async listConnections(
+    input: OauthGrantListInput
+  ): Promise<ListOAuthGrantsOutput> {
+    return await this.#run((options) =>
+      this.#scope.listOAuthGrants({ query: input }, options)
+    )
+  }
+
+  async revokeConnection(grantId: string): Promise<void> {
     await this.#run((options) =>
-      this.#scope.deleteOrganizationOauthClientSecret(
-        { path: { clientId, organizationId } },
-        options
-      )
+      this.#scope.revokeOAuthGrant({ path: { grantId } }, options)
     )
   }
 
@@ -306,11 +268,10 @@ export class OauthService {
     request: OauthRequest<Result>,
     idempotencyKey?: string
   ): Promise<Result> {
-    try {
-      return await this.#request.run(request)
-    } catch (error) {
-      return this.#throwOauthError(error, idempotencyKey)
-    }
+    return await runOauthRequest(this.#request, request, {
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      signal: this.#signal
+    })
   }
 
   async #getClientEtag(
@@ -343,11 +304,8 @@ export class OauthService {
     return etag
   }
 
-  #throwOauthError(error: unknown, idempotencyKey?: string): never {
+  #throwOauthError(error: unknown): never {
     throw normalizeSdkError(error, {
-      ...(idempotencyKey === undefined
-        ? {}
-        : { override: retryWithKey(idempotencyKey) }),
       ...(this.#signal === undefined ? {} : { signal: this.#signal })
     })
   }

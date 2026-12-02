@@ -1,4 +1,8 @@
 import { Readable } from 'node:stream'
+import type {
+  ListOrganizationsOutput,
+  ListProjectsOutput
+} from '@photon-ai/api'
 import { describe, expect, test } from 'vitest'
 import { CliError } from '../src/core/errors.ts'
 import { CliInput, type ReadableInput } from '../src/core/input.ts'
@@ -10,6 +14,7 @@ import {
   presentList,
   table
 } from '../src/core/presenter.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectScope,
@@ -206,7 +211,7 @@ describe('commands', () => {
     projectId: 'pho_prj_00000000000000000000000001',
     slug: 'planted',
     updatedAt: timestamp
-  }
+  } satisfies Declared<NonNullable<ListProjectsOutput>['projects'][number]>
   const options = {
     organizationScope: asOrganizationScope({
       listOrganizations: () =>
@@ -214,8 +219,13 @@ describe('commands', () => {
           acquisitionQuestionnaireExempt: false,
           organizations: [organizationFixture(TEST_ORGANIZATION_ID, PLANTED)],
           ownedOrganizationIds: [TEST_ORGANIZATION_ID]
-        }),
-      projects: { list: () => Promise.resolve({ projects: [project] }) }
+        } satisfies Declared<ListOrganizationsOutput>),
+      projects: {
+        list: () =>
+          Promise.resolve({
+            projects: [project]
+          } satisfies Declared<ListProjectsOutput>)
+      }
     })
   }
 

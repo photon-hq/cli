@@ -2,12 +2,17 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { ApiError } from '@photon-ai/api'
+import {
+  ApiError,
+  type ListProjectApiKeysOutput,
+  type RevokeProjectApiKeyOutput
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { ProjectScope } from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   asOrganizationScope,
@@ -31,7 +36,7 @@ const apiKey = {
   permissionsUpdatedAt: null,
   projectId: 'pho_prj_00000000000000000000000001',
   revokedAt: null
-}
+} satisfies Declared<NonNullable<ListProjectApiKeysOutput>['apiKeys'][number]>
 
 const unavailable = () =>
   new ApiError('request failed', {
@@ -59,10 +64,14 @@ const refused = () =>
 
 const fakeProjects = () => {
   const listProjectApiKeys = vi.fn<ProjectScope['listProjectApiKeys']>(() =>
-    Promise.resolve({ apiKeys: [apiKey] })
+    Promise.resolve({
+      apiKeys: [apiKey]
+    } satisfies Declared<ListProjectApiKeysOutput>)
   )
   const revokeProjectApiKey = vi.fn<ProjectScope['revokeProjectApiKey']>(() =>
-    Promise.resolve({ apiKey: { ...apiKey, revokedAt: timestamp } })
+    Promise.resolve({
+      apiKey: { ...apiKey, revokedAt: timestamp }
+    } satisfies Declared<RevokeProjectApiKeyOutput>)
   )
   return {
     listProjectApiKeys,
@@ -132,7 +141,9 @@ const REVOKE = [
 describe('exit codes', () => {
   test('0 for a success and for an empty list', async () => {
     const empty = fakeProjects()
-    empty.listProjectApiKeys.mockResolvedValueOnce({ apiKeys: [] })
+    empty.listProjectApiKeys.mockResolvedValueOnce({
+      apiKeys: []
+    } satisfies Declared<ListProjectApiKeysOutput>)
 
     const listed = await run(LIST)
     const listedEmpty = await run(LIST, { projects: empty })

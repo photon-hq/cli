@@ -1,7 +1,18 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { ApiError, ResponseValidationError } from '@photon-ai/api'
+import {
+  ApiError,
+  type CreateWhatsappVoipSenderOutput,
+  type GetOperationOutput,
+  type GetResourceOutput,
+  type GetWhatsappBusinessAccountOutput,
+  type GetWhatsappBusinessVerificationCodeOutput,
+  type ListOperationsOutput,
+  type ListResourcesOutput,
+  type ReleaseResourceOutput,
+  ResponseValidationError
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { API_TOKEN_VARIABLE } from '../src/auth/constants.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
@@ -11,6 +22,7 @@ import type { ReadableInput, SelectionHandler } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { resolveWhatsappAddMode } from '../src/project/whatsapp-onboarding.ts'
+import type { Declared } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import { photonKey } from './key-support.ts'
 import {
@@ -28,96 +40,90 @@ import {
 
 const timestamp = '2026-08-19T21:04:31.000Z'
 
+type Operation = Declared<NonNullable<GetOperationOutput>['operation']>
+type Resource = Declared<NonNullable<GetResourceOutput>>
+
 const account = {
   accountName: null,
   alerts: [],
   businessId: '887766554433221',
   businessName: null,
   connectedAt: '2026-08-19T21:04:30.000Z',
-  futureField: 'from-a-newer-api',
-  outboundCapacity: 'UNKNOWN' as const,
+  outboundCapacity: 'UNKNOWN',
   restriction: null,
-  reviewStatus: 'UNKNOWN' as const,
+  reviewStatus: 'UNKNOWN',
   senderCount: 1,
   subscribedAt: '2026-08-19T21:05:00.000Z',
   wabaId: '112233445566778'
-}
+} satisfies Declared<GetWhatsappBusinessAccountOutput>
 
-const whatsappNumber = (
-  overrides: Record<string, unknown> = {}
-): {
-  abilities: string[]
-  createdAt: string
-  detail: Record<string, unknown>
-  projectId: string
-  resourceId: string
-  retiredAt?: string
-  state: string
-  type: string
-  updatedAt: string
-} => ({
-  abilities: ['whatsapp_business'],
-  createdAt: timestamp,
-  detail: {
-    account: { wabaId: '112233445566778' },
-    displayName: 'Acme Support',
-    displayNameStatus: 'APPROVED',
-    phoneNumber: '+14155550199',
-    phoneNumberId: '123456789012345',
-    qualityRating: 'GREEN',
-    qualityRatingObservedAt: '2026-08-19T21:04:58.000Z',
-    voipResourceId: 'pho_res_00000000000000000000000123'
-  },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
-  state: 'active',
-  type: 'whatsapp_sender',
-  updatedAt: '2026-08-19T21:05:00.000Z',
-  ...overrides
-})
+const whatsappNumber = (overrides: Partial<Resource> = {}) =>
+  ({
+    abilities: ['whatsapp_business'],
+    createdAt: timestamp,
+    detail: {
+      account: { wabaId: '112233445566778' },
+      displayName: 'Acme Support',
+      displayNameStatus: 'APPROVED',
+      phoneNumber: '+14155550199',
+      phoneNumberId: '123456789012345',
+      qualityRating: 'GREEN',
+      qualityRatingObservedAt: '2026-08-19T21:04:58.000Z',
+      voipResourceId: 'pho_res_00000000000000000000000123'
+    },
+    id: 'pho_res_00000000000000000000000001',
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type: 'whatsapp_sender',
+    updatedAt: '2026-08-19T21:05:00.000Z',
+    ...overrides
+  }) satisfies Resource
 
-const voipNumber = (overrides: Record<string, unknown> = {}) => ({
-  abilities: ['sms'],
-  createdAt: timestamp,
-  detail: { phoneNumber: '+14155550199' },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000123',
-  state: 'active',
-  type: 'voip_line',
-  updatedAt: timestamp,
-  ...overrides
-})
+const voipNumber = (overrides: Partial<Resource> = {}) =>
+  ({
+    abilities: ['sms'],
+    createdAt: timestamp,
+    detail: { phoneNumber: '+14155550199' },
+    id: 'pho_res_00000000000000000000000123',
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type: 'voip_line',
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies Resource
 
 const resourceOperation = (
-  state: string,
+  state: Operation['state'],
   operationId = 'remote_whatsapp_release'
-) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  detail: {
-    accountDisconnected: true,
-    futureField: 'from-a-newer-api'
-  },
-  operationId,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
-  resourceType: 'whatsapp_sender',
-  state,
-  type: 'resource.release',
-  updatedAt: timestamp
-})
+) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    detail: {
+      accountDisconnected: true,
+      futureField: 'from-a-newer-api'
+    },
+    operationId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceId: 'pho_res_00000000000000000000000001',
+    resourceType: 'whatsapp_sender',
+    state,
+    type: 'resource.release',
+    updatedAt: timestamp
+  }) satisfies Operation
 
-const provisionOperation = (state: string) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId: 'remote_whatsapp_provision',
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
-  resourceType: 'whatsapp_sender',
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+const provisionOperation = (state: Operation['state']) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId: 'remote_whatsapp_provision',
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceId: 'pho_res_00000000000000000000000001',
+    resourceType: 'whatsapp_sender',
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies Operation
 
 const rawResponse = <Result>(data: Result, status = 202, retryAfter = '5') => ({
   data,
@@ -370,16 +376,26 @@ describe('WhatsApp Business CLI', () => {
             Promise.resolve({
               operation: provisionOperation('succeeded'),
               resource: whatsappNumber()
-            })
+            } satisfies Declared<GetOperationOutput>)
           ),
           getResource: vi.fn(() => Promise.resolve(voipNumber())),
           getWhatsappBusinessAccount: vi.fn(() => Promise.resolve(account)),
-          listResources: vi.fn(() => Promise.resolve({ resources: [] }))
+          listResources: vi.fn(() =>
+            Promise.resolve({
+              resources: []
+            } satisfies Declared<ListResourcesOutput>)
+          )
         },
         raw: {
           createWhatsappVoipSender: vi.fn(() =>
             Promise.resolve(
-              rawResponse(provisionOperation('pending'), 202, '3')
+              rawResponse(
+                provisionOperation(
+                  'pending'
+                ) satisfies Declared<CreateWhatsappVoipSenderOutput>,
+                202,
+                '3'
+              )
             )
           )
         }
@@ -500,7 +516,9 @@ describe('WhatsApp Business CLI', () => {
   test('hands a validated Photon number to dashboard-owned new-WABA onboarding', async () => {
     const authenticated = await createAuthenticatedConfig()
     const getResource = vi.fn(() => Promise.resolve(voipNumber()))
-    const listResources = vi.fn(() => Promise.resolve({ resources: [] }))
+    const listResources = vi.fn(() =>
+      Promise.resolve({ resources: [] } satisfies Declared<ListResourcesOutput>)
+    )
     const browserLauncher = vi.fn(() => Promise.resolve())
     const createWhatsappVoipSender = vi.fn()
     const invoke = cliInvoker(
@@ -561,7 +579,10 @@ describe('WhatsApp Business CLI', () => {
       asProjectScope({
         platforms: {
           getResource: () => Promise.resolve(voipNumber()),
-          listResources: () => Promise.resolve({ resources: [] })
+          listResources: () =>
+            Promise.resolve({
+              resources: []
+            } satisfies Declared<ListResourcesOutput>)
         }
       }),
       { browserLauncher }
@@ -600,16 +621,26 @@ describe('WhatsApp Business CLI', () => {
   test('provisions a Photon number directly through a connected WABA', async () => {
     const authenticated = await createAuthenticatedConfig()
     const getResource = vi.fn(() => Promise.resolve(voipNumber()))
-    const listResources = vi.fn(() => Promise.resolve({ resources: [] }))
+    const listResources = vi.fn(() =>
+      Promise.resolve({ resources: [] } satisfies Declared<ListResourcesOutput>)
+    )
     const getWhatsappBusinessAccount = vi.fn(() => Promise.resolve(account))
     const getOperation = vi.fn(() =>
       Promise.resolve({
         operation: provisionOperation('succeeded'),
         resource: whatsappNumber()
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const createWhatsappVoipSender = vi.fn(() =>
-      Promise.resolve(rawResponse(provisionOperation('pending'), 202, '3'))
+      Promise.resolve(
+        rawResponse(
+          provisionOperation(
+            'pending'
+          ) satisfies Declared<CreateWhatsappVoipSenderOutput>,
+          202,
+          '3'
+        )
+      )
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -660,7 +691,7 @@ describe('WhatsApp Business CLI', () => {
           voipResourceId: 'pho_res_00000000000000000000000123'
         },
         headers: { idempotencyKey: 'customer-123-photon-wa-1' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -686,10 +717,18 @@ describe('WhatsApp Business CLI', () => {
       Promise.resolve({
         operation: provisionOperation('succeeded'),
         resource: whatsappNumber()
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const createWhatsappVoipSender = vi.fn(() =>
-      Promise.resolve(rawResponse(provisionOperation('pending'), 202, '3'))
+      Promise.resolve(
+        rawResponse(
+          provisionOperation(
+            'pending'
+          ) satisfies Declared<CreateWhatsappVoipSenderOutput>,
+          202,
+          '3'
+        )
+      )
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -698,7 +737,10 @@ describe('WhatsApp Business CLI', () => {
           getOperation,
           getResource: () => Promise.resolve(voipNumber()),
           getWhatsappBusinessAccount: () => Promise.resolve(account),
-          listResources: () => Promise.resolve({ resources: [] })
+          listResources: () =>
+            Promise.resolve({
+              resources: []
+            } satisfies Declared<ListResourcesOutput>)
         }
       }),
       {
@@ -1129,18 +1171,30 @@ describe('WhatsApp Business CLI', () => {
       (input: { query?: { ability?: string | undefined } | undefined }) =>
         Promise.resolve({
           resources: input.query?.ability === 'sms' ? [voipNumber()] : []
-        })
+        } satisfies Declared<ListResourcesOutput>)
     )
-    const listOperations = vi.fn(() => Promise.resolve({ operations: [] }))
+    const listOperations = vi.fn(() =>
+      Promise.resolve({
+        operations: []
+      } satisfies Declared<ListOperationsOutput>)
+    )
     const getWhatsappBusinessAccount = vi.fn(() => Promise.resolve(account))
     const getOperation = vi.fn(() =>
       Promise.resolve({
         operation: provisionOperation('succeeded'),
         resource: whatsappNumber()
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const createWhatsappVoipSender = vi.fn(() =>
-      Promise.resolve(rawResponse(provisionOperation('pending'), 202, '1'))
+      Promise.resolve(
+        rawResponse(
+          provisionOperation(
+            'pending'
+          ) satisfies Declared<CreateWhatsappVoipSenderOutput>,
+          202,
+          '1'
+        )
+      )
     )
     const stdout = collector(true)
     await runCli(
@@ -1210,19 +1264,21 @@ describe('WhatsApp Business CLI', () => {
     const listResources = vi.fn(
       (input: { query?: { ability?: string | undefined } | undefined }) => {
         if (input.query?.ability === 'sms') {
-          return Promise.resolve({ resources: [voipNumber()] })
+          return Promise.resolve({
+            resources: [voipNumber()]
+          } satisfies Declared<ListResourcesOutput>)
         }
         whatsappListCalls += 1
         return Promise.resolve({
           resources: whatsappListCalls >= 3 ? [whatsappNumber()] : []
-        })
+        } satisfies Declared<ListResourcesOutput>)
       }
     )
     const getWhatsappBusinessVerificationCode = vi.fn(() =>
       Promise.resolve({
         code: '864209',
         receivedAt: '2026-08-19T21:04:35.000Z'
-      })
+      } satisfies Declared<GetWhatsappBusinessVerificationCodeOutput>)
     )
     const browserLauncher = vi.fn(() => Promise.resolve())
     const stderr = collector(true)
@@ -1250,7 +1306,10 @@ describe('WhatsApp Business CLI', () => {
           platforms: {
             getWhatsappBusinessAccount: () => Promise.resolve(account),
             getWhatsappBusinessVerificationCode,
-            listOperations: () => Promise.resolve({ operations: [] }),
+            listOperations: () =>
+              Promise.resolve({
+                operations: []
+              } satisfies Declared<ListOperationsOutput>),
             listResources
           }
         }),
@@ -1270,7 +1329,7 @@ describe('WhatsApp Business CLI', () => {
     expect(getWhatsappBusinessVerificationCode).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'pho_res_00000000000000000000000123'
         },
         query: { receivedAfter: new Date(TEST_NOW).toISOString() }
@@ -1355,8 +1414,14 @@ describe('WhatsApp Business CLI', () => {
         projectScope: asProjectScope({
           platforms: {
             getWhatsappBusinessAccount: () => Promise.resolve(account),
-            listOperations: () => Promise.resolve({ operations: [] }),
-            listResources: () => Promise.resolve({ resources: [] })
+            listOperations: () =>
+              Promise.resolve({
+                operations: []
+              } satisfies Declared<ListOperationsOutput>),
+            listResources: () =>
+              Promise.resolve({
+                resources: []
+              } satisfies Declared<ListResourcesOutput>)
           }
         })
       }
@@ -1394,13 +1459,16 @@ describe('WhatsApp Business CLI', () => {
           platforms: {
             getResource: () => Promise.resolve(voipNumber()),
             getWhatsappBusinessAccount: () => Promise.resolve(account),
-            listOperations: () => Promise.resolve({ operations: [] }),
+            listOperations: () =>
+              Promise.resolve({
+                operations: []
+              } satisfies Declared<ListOperationsOutput>),
             listResources: (input: {
               query?: { ability?: string | undefined } | undefined
             }) =>
               Promise.resolve({
                 resources: input.query?.ability === 'sms' ? [voipNumber()] : []
-              })
+              } satisfies Declared<ListResourcesOutput>)
           }
         })
       }
@@ -1439,12 +1507,16 @@ describe('WhatsApp Business CLI', () => {
 
   test('lists accounts and active numbers through stable projections', async () => {
     const authenticated = await createAuthenticatedConfig()
-    const getWhatsappBusinessAccount = vi.fn(() => Promise.resolve(account))
+    const newerAccount = { ...account, futureField: 'from-a-newer-api' }
+    const newerNumber = { ...whatsappNumber(), futureField: 'from-a-newer-api' }
+    const getWhatsappBusinessAccount = vi.fn(() =>
+      Promise.resolve(newerAccount)
+    )
     const listResources = vi.fn(() =>
       Promise.resolve({
         nextPageToken: 'number_next',
-        resources: [whatsappNumber({ futureField: 'from-a-newer-api' })]
-      })
+        resources: [newerNumber]
+      } satisfies Declared<ListResourcesOutput>)
     )
     const listOperations = vi.fn()
     const invoke = cliInvoker(
@@ -1469,7 +1541,7 @@ describe('WhatsApp Business CLI', () => {
       '--limit',
       '1'
     ])
-    expect(JSON.parse(accounts.stdout)).toEqual({ accounts: [account] })
+    expect(JSON.parse(accounts.stdout)).toEqual({ accounts: [newerAccount] })
 
     const numbers = await invoke([
       'project',
@@ -1484,7 +1556,7 @@ describe('WhatsApp Business CLI', () => {
     ])
     expect(JSON.parse(numbers.stdout)).toEqual({
       nextPageToken: 'number_next',
-      resources: [whatsappNumber({ futureField: 'from-a-newer-api' })]
+      resources: [newerNumber]
     })
     expect(listOperations).not.toHaveBeenCalled()
     expect(numbers.stdout).toContain('from-a-newer-api')
@@ -1622,7 +1694,14 @@ describe('WhatsApp Business CLI', () => {
     )
     const releaseResource = vi.fn(() => {
       connected = false
-      return Promise.resolve(rawResponse(resourceOperation('succeeded'), 200))
+      return Promise.resolve(
+        rawResponse(
+          resourceOperation(
+            'succeeded'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          200
+        )
+      )
     })
     const projectScope = asProjectScope({
       platforms: {
@@ -1676,7 +1755,14 @@ describe('WhatsApp Business CLI', () => {
     const authenticated = await createAuthenticatedConfig()
     const getResource = vi.fn(() => Promise.resolve(whatsappNumber()))
     const releaseResource = vi.fn(() =>
-      Promise.resolve(rawResponse(resourceOperation('succeeded'), 200))
+      Promise.resolve(
+        rawResponse(
+          resourceOperation(
+            'succeeded'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          200
+        )
+      )
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -1709,7 +1795,7 @@ describe('WhatsApp Business CLI', () => {
     expect(releaseResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'pho_res_00000000000000000000000001'
         }
       },
@@ -1733,10 +1819,20 @@ describe('WhatsApp Business CLI', () => {
     }
     const getResource = vi.fn(() => Promise.resolve(whatsappNumber()))
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: resourceOperation('succeeded') })
+      Promise.resolve({
+        operation: resourceOperation('succeeded')
+      } satisfies Declared<GetOperationOutput>)
     )
     const releaseResource = vi.fn(() =>
-      Promise.resolve(rawResponse(resourceOperation('pending'), 202, '3'))
+      Promise.resolve(
+        rawResponse(
+          resourceOperation(
+            'pending'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          202,
+          '3'
+        )
+      )
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -1932,7 +2028,15 @@ describe('WhatsApp Business CLI', () => {
     const getOperation = vi.fn(() => Promise.reject(operationNotFound()))
     const getResource = vi.fn(() => Promise.resolve(whatsappNumber()))
     const releaseResource = vi.fn(() =>
-      Promise.resolve(rawResponse(resourceOperation('pending'), 202, '3'))
+      Promise.resolve(
+        rawResponse(
+          resourceOperation(
+            'pending'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          202,
+          '3'
+        )
+      )
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -2003,7 +2107,15 @@ describe('WhatsApp Business CLI', () => {
         .mockResolvedValueOnce(whatsappNumber())
         .mockImplementationOnce(readTarget)
       const releaseResource = vi.fn(() =>
-        Promise.resolve(rawResponse(resourceOperation('pending'), 202, '3'))
+        Promise.resolve(
+          rawResponse(
+            resourceOperation(
+              'pending'
+            ) satisfies Declared<ReleaseResourceOutput>,
+            202,
+            '3'
+          )
+        )
       )
       const invoke = cliInvoker(
         authenticated.configDirectory,
@@ -2050,7 +2162,10 @@ describe('WhatsApp Business CLI', () => {
       platforms: {
         getResource: () => Promise.resolve(whatsappNumber()),
         getWhatsappBusinessAccount: () => Promise.resolve(account),
-        listResources: () => Promise.resolve({ resources: [whatsappNumber()] })
+        listResources: () =>
+          Promise.resolve({
+            resources: [whatsappNumber()]
+          } satisfies Declared<ListResourcesOutput>)
       }
     })
     const commands = [
@@ -2099,7 +2214,10 @@ describe('WhatsApp Business CLI', () => {
     const scope = asProjectScope({
       platforms: {
         getWhatsappBusinessAccount: () => Promise.reject(notConnected()),
-        listResources: () => Promise.resolve({ resources: [] })
+        listResources: () =>
+          Promise.resolve({
+            resources: []
+          } satisfies Declared<ListResourcesOutput>)
       }
     })
     const stdout = collector()

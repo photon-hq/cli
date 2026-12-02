@@ -1,11 +1,46 @@
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import productionConfig from '../../config/cli.production.json' with {
+  type: 'json'
+}
 import type { ProductionTest } from '../../src/commands/production-test.ts'
 import type { PublicCommand } from './commands.ts'
 
-export type Pass = 'first' | 'second'
+export type Pass = 'environment' | 'first' | 'second'
+
+// The passes in the order the plan lists them. The first two sign in with
+// photon login and run in each job of the test. The environment pass is a job
+// of its own: it signs in through the API token variable instead.
+export const PASSES: readonly Pass[] = ['first', 'second', 'environment']
+
+/** The variable a production build reads its key from (config/cli.production.json). */
+export const API_TOKEN_VARIABLE = productionConfig.apiTokenVariable
+
+// Each pass runs in an environment of its own, so it never sees a sign-in
+// another pass made. Only the environment pass gets the key in the
+// environment, as agents and CI give it.
+export const childEnvironment = (
+  home: string,
+  pass: Pass,
+  serviceKey: string
+): NodeJS.ProcessEnv => ({
+  CI: 'true',
+  // Photon's own release tests are not usage, so they send no usage events.
+  DO_NOT_TRACK: '1',
+  HOME: home,
+  LANG: 'C.UTF-8',
+  NO_COLOR: '1',
+  PATH: process.env.PATH,
+  TMPDIR: tmpdir(),
+  XDG_CACHE_HOME: join(home, '.cache'),
+  XDG_CONFIG_HOME: join(home, '.config'),
+  XDG_DATA_HOME: join(home, '.local', 'share'),
+  XDG_STATE_HOME: join(home, '.local', 'state'),
+  ...(pass === 'environment' ? { [API_TOKEN_VARIABLE]: serviceKey } : {})
+})
 
 export interface CommandError {
   code?: string

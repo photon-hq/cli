@@ -1,7 +1,15 @@
-import { ApiError } from '@photon-ai/api'
+import {
+  ApiError,
+  type GetOperationOutput,
+  type GetResourceOutput,
+  type ListResourcesOutput,
+  type RawResponse,
+  type ReleaseResourceOutput
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { ProjectService } from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectRawScope,
@@ -14,38 +22,49 @@ const OPERATION_ID = 'pho_opr_01h455vb4pex5vsknk084sn02q'
 const OTHER_OPERATION_ID = 'pho_opr_01h455vb4pex5vsknk084sn02r'
 const SETUP_URL = 'https://t.me/PhotonManagerBot?start=setup_token-1'
 
-const operation = (state: string, overrides: Record<string, unknown> = {}) => ({
-  cancellable: state === 'pending',
-  createdAt: timestamp,
-  ...(state === 'pending' || state === 'running'
-    ? { detail: { setupUrl: SETUP_URL } }
-    : {}),
-  operationId: OPERATION_ID,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType: 'telegram_bot',
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp,
-  ...overrides
-})
+type DeclaredOperation = Declared<NonNullable<GetOperationOutput>['operation']>
+type DeclaredResource = Declared<NonNullable<GetResourceOutput>>
 
-const bot = (overrides: Record<string, unknown> = {}) => ({
-  abilities: ['telegram'],
-  createdAt: timestamp,
-  detail: {
-    displayName: 'Alex Support',
-    url: 'https://t.me/AlexSupportBot',
-    username: 'AlexSupportBot'
-  },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000031',
-  state: 'active',
-  type: 'telegram_bot',
-  updatedAt: timestamp,
-  ...overrides
-})
+const operation = (
+  state: DeclaredOperation['state'],
+  overrides: Partial<DeclaredOperation> = {}
+) =>
+  ({
+    cancellable: state === 'pending',
+    createdAt: timestamp,
+    ...(state === 'pending' || state === 'running'
+      ? { detail: { setupUrl: SETUP_URL } }
+      : {}),
+    operationId: OPERATION_ID,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType: 'telegram_bot',
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies DeclaredOperation
 
-const rawResponse = <Result>(data: Result, status = 202) => ({
+const bot = (overrides: Partial<DeclaredResource> = {}) =>
+  ({
+    abilities: ['telegram'],
+    createdAt: timestamp,
+    detail: {
+      displayName: 'Alex Support',
+      url: 'https://t.me/AlexSupportBot',
+      username: 'AlexSupportBot'
+    },
+    id: 'pho_res_00000000000000000000000031',
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type: 'telegram_bot',
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies DeclaredResource
+
+const rawResponse = (
+  data: DeclaredOperation,
+  status = 202
+): RawResponse<DeclaredOperation> => ({
   data,
   headers: new Headers({ 'retry-after': '5' }),
   status
@@ -112,7 +131,7 @@ describe('Telegram bot connection', () => {
       {
         body: {},
         headers: { idempotencyKey: 'telegram-key' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -128,7 +147,11 @@ describe('Telegram bot connection', () => {
     const unfinished = operation('running', {
       detail: { displayName: 'Alex Support', setupUrl: SETUP_URL }
     })
-    const getOperation = vi.fn(() => Promise.resolve({ operation: unfinished }))
+    const getOperation = vi.fn(() =>
+      Promise.resolve({
+        operation: unfinished
+      } satisfies Declared<GetOperationOutput>)
+    )
     const accepted = vi.fn(() => Promise.resolve())
     const { service } = createService({ connectTelegramBot }, { getOperation })
 
@@ -147,8 +170,8 @@ describe('Telegram bot connection', () => {
     expect(getOperation).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
-          operationId: OPERATION_ID
+          operationId: OPERATION_ID,
+          projectId: 'pho_prj_00000000000000000000000001'
         }
       },
       undefined
@@ -163,7 +186,9 @@ describe('Telegram bot connection', () => {
       .mockRejectedValueOnce(provisionInProgress())
       .mockResolvedValueOnce(rawResponse(started))
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: operation('cancelled') })
+      Promise.resolve({
+        operation: operation('cancelled')
+      } satisfies Declared<GetOperationOutput>)
     )
     const accepted = vi.fn(() => Promise.resolve())
     const { service } = createService({ connectTelegramBot }, { getOperation })
@@ -188,7 +213,9 @@ describe('Telegram bot connection', () => {
       Promise.reject(provisionInProgress())
     )
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: operation('failed') })
+      Promise.resolve({
+        operation: operation('failed')
+      } satisfies Declared<GetOperationOutput>)
     )
     const { service } = createService({ connectTelegramBot }, { getOperation })
 
@@ -268,7 +295,10 @@ describe('Telegram bot connection', () => {
 
   test('reads a setup again without marking it as continued', async () => {
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: operation('succeeded'), resource: bot() })
+      Promise.resolve({
+        operation: operation('succeeded'),
+        resource: bot()
+      } satisfies Declared<GetOperationOutput>)
     )
     const { service } = createService({}, { getOperation })
 
@@ -286,12 +316,16 @@ describe('Telegram bot connection', () => {
   test('polls every five seconds until the bot is connected', async () => {
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: operation('pending') })
-      .mockResolvedValueOnce({ operation: operation('running') })
+      .mockResolvedValueOnce({
+        operation: operation('pending')
+      } satisfies Declared<GetOperationOutput>)
+      .mockResolvedValueOnce({
+        operation: operation('running')
+      } satisfies Declared<GetOperationOutput>)
       .mockResolvedValueOnce({
         operation: operation('succeeded'),
         resource: bot()
-      })
+      } satisfies Declared<GetOperationOutput>)
     const { clock, service } = createService({}, { getOperation })
 
     await expect(
@@ -307,11 +341,13 @@ describe('Telegram bot connection', () => {
   test('reads the operation once more when success arrives without the bot', async () => {
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: operation('succeeded') })
+      .mockResolvedValueOnce({
+        operation: operation('succeeded')
+      } satisfies Declared<GetOperationOutput>)
       .mockResolvedValueOnce({
         operation: operation('succeeded'),
         resource: bot()
-      })
+      } satisfies Declared<GetOperationOutput>)
     const { clock, service } = createService({}, { getOperation })
 
     await expect(
@@ -328,7 +364,7 @@ describe('Telegram bot connection', () => {
       Promise.resolve({
         operation: operation('succeeded'),
         resource: bot({ type: 'voip_line' })
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { service } = createService({}, { getOperation })
 
@@ -347,14 +383,22 @@ describe('Telegram bot connection', () => {
     [
       'failed',
       {
-        error: { code: 'TELEGRAM_BOT_UNAVAILABLE', detail: 'Bot was removed.' }
+        error: {
+          code: 'TELEGRAM_BOT_UNAVAILABLE',
+          detail: 'Bot was removed.',
+          status: 502,
+          title: 'Telegram Bot Unavailable',
+          type: 'https://photon.codes/docs/problems/telegram-bot-unavailable'
+        }
       },
       { code: 'TELEGRAM_BOT_UNAVAILABLE', detail: 'Bot was removed.' }
     ],
     ['cancelled', {}, { code: 'PROJECT_OPERATION_CANCELLED' }]
   ])('reports a %s setup', async (state, overrides, expected) => {
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: operation(state, overrides) })
+      Promise.resolve({
+        operation: operation(state, overrides)
+      } satisfies Declared<GetOperationOutput>)
     )
     const { service } = createService({}, { getOperation })
 
@@ -370,7 +414,7 @@ describe('Telegram bot connection', () => {
     const getOperation = vi.fn(() =>
       Promise.resolve({
         operation: operation('running', { type: 'resource.release' })
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { clock, service } = createService({}, { getOperation })
 
@@ -390,7 +434,7 @@ describe('Telegram bot connection', () => {
     const getOperation = vi.fn(() =>
       Promise.resolve({
         operation: operation('running', { resourceType: 'voip_line' })
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const accepted = vi.fn(() => Promise.resolve())
     const { service } = createService({ connectTelegramBot }, { getOperation })
@@ -433,7 +477,7 @@ describe('Telegram bot connection', () => {
       const getOperation = vi.fn(() =>
         Promise.resolve({
           operation: operation('running', { resourceType: 'voip_line' })
-        })
+        } satisfies Declared<GetOperationOutput>)
       )
       const { clock, service } = createService({}, { getOperation })
 
@@ -453,7 +497,11 @@ describe('Telegram bot resources', () => {
       abilities: [],
       detail: { ...bot().detail, connectionIssue: 'management_access_lost' }
     })
-    const listResources = vi.fn(() => Promise.resolve({ resources: [current] }))
+    const listResources = vi.fn(() =>
+      Promise.resolve({
+        resources: [current]
+      } satisfies Declared<ListResourcesOutput>)
+    )
     const listOperations = vi.fn()
     const { service } = createService({}, { listOperations, listResources })
     await expect(
@@ -461,7 +509,7 @@ describe('Telegram bot resources', () => {
     ).resolves.toEqual(current)
     expect(listResources).toHaveBeenCalledExactlyOnceWith(
       {
-        path: { id: current.projectId },
+        path: { projectId: current.projectId },
         query: { pageSize: 2, state: 'active', type: 'telegram_bot' }
       },
       undefined
@@ -473,19 +521,21 @@ describe('Telegram bot resources', () => {
     {
       name: 'multiple current resources',
       page: {
-        resources: [
-          bot(),
-          bot({ resourceId: 'pho_res_00000000000000000000000032' })
-        ]
-      }
+        resources: [bot(), bot({ id: 'pho_res_00000000000000000000000032' })]
+      } satisfies Declared<ListResourcesOutput>
     },
     {
       name: 'an empty page with a continuation token',
-      page: { nextPageToken: 'next', resources: [] }
+      page: {
+        nextPageToken: 'next',
+        resources: []
+      } satisfies Declared<ListResourcesOutput>
     },
     {
       name: 'a retired resource',
-      page: { resources: [bot({ retiredAt: timestamp, state: 'retired' })] }
+      page: {
+        resources: [bot({ retiredAt: timestamp, state: 'retired' })]
+      } satisfies Declared<ListResourcesOutput>
     }
   ])('rejects $name in the current-resource lookup', async ({ page }) => {
     const { service } = createService(
@@ -527,11 +577,13 @@ describe('Telegram bot resources', () => {
     const release = {
       ...operation('pending', { type: 'resource.release' }),
       resourceId: 'pho_res_00000000000000000000000031'
-    }
+    } satisfies Declared<ReleaseResourceOutput>
     const releaseResource = vi.fn(() => Promise.resolve(rawResponse(release)))
     const getResource = vi.fn(() => Promise.resolve(bot()))
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: { ...release, state: 'succeeded' } })
+      Promise.resolve({
+        operation: { ...release, state: 'succeeded' }
+      } satisfies Declared<GetOperationOutput>)
     )
     const accepted = vi.fn(() => Promise.resolve())
     const { clock, service } = createService(
@@ -549,7 +601,7 @@ describe('Telegram bot resources', () => {
     expect(releaseResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'pho_res_00000000000000000000000031'
         }
       },
@@ -582,8 +634,12 @@ describe('Telegram bot resources', () => {
     })
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: release })
-      .mockResolvedValueOnce({ operation: { ...release, state: 'succeeded' } })
+      .mockResolvedValueOnce({
+        operation: release
+      } satisfies Declared<GetOperationOutput>)
+      .mockResolvedValueOnce({
+        operation: { ...release, state: 'succeeded' }
+      } satisfies Declared<GetOperationOutput>)
     const { clock, service } = createService({}, { getOperation })
 
     await expect(
@@ -611,7 +667,7 @@ describe('Telegram bot resources', () => {
             type: 'resource.release',
             ...overrides
           })
-        })
+        } satisfies Declared<GetOperationOutput>)
       )
       const { service } = createService({}, { getOperation })
 

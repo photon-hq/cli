@@ -103,6 +103,7 @@ const REQUEST_HEADERS = new Set([
   'idempotency-key',
   'if-match',
   'if-none-match',
+  'photon-version',
   'traceparent',
   'user-agent',
   'x-client-request-id',
@@ -122,6 +123,7 @@ const RESPONSE_HEADERS = new Set([
   'etag',
   'keep-alive',
   'last-modified',
+  'photon-version',
   'retry-after',
   'server',
   'traceparent',
@@ -250,11 +252,6 @@ const URL_PATTERN =
 const SAFE_ERROR_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u
 const JSON_MEDIA_TYPE_PATTERN =
   /^(?:application|text)\/(?:[a-z0-9.+-]*\+)?json$/u
-// A created or rotated OAuth client secret is returned once, in a generic
-// "value" member. The policy has no request method, so the secret's metadata is
-// redacted too.
-const OAUTH_CLIENT_SECRET_PATH_PATTERN =
-  /^\/v1\/organizations\/[^/]+\/oauth\/clients\/[^/]+\/secret(?:\/rotate)?\/?$/u
 const VOICE_PROFILE_PATH_PATTERN =
   /^\/v1\/projects\/[^/]+\/platforms\/voice\/profiles(?:\/[^/]+(?:\/(?:inbound|outbound(?:\/rotate)?))?)?\/?$/u
 const WHATSAPP_CONNECT_PATH_PATTERN =
@@ -611,8 +608,7 @@ const redactRouteSensitiveBody = (
           context.status !== undefined &&
           context.status >= 200 &&
           context.status < 300 &&
-          (OAUTH_CLIENT_SECRET_PATH_PATTERN.test(url.pathname) ||
-            WHATSAPP_VERIFICATION_CODE_PATH_PATTERN.test(url.pathname))))
+          WHATSAPP_VERIFICATION_CODE_PATH_PATTERN.test(url.pathname)))
     ) {
       return { kind: 'json', value: REDACTED }
     }

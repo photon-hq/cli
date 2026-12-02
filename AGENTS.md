@@ -36,13 +36,34 @@ the tests on the production target.
   `src/commands/project/api-key/`. Handlers load lazily: through
   `lazyWithTypes` in each `definition.ts`, and through
   `src/commands/index.ts` for `login`, `logout` and `whoami`.
-  `src/commands/registry.ts` lists the top-level commands for the CLI and the
+  `src/commands/hand-written.ts` lists the top-level hand-written commands,
+  and `src/commands/registry.ts` adds the generated ones for the CLI and the
   docs exporter.
+- Generated commands: `pnpm generate:commands` writes
+  `src/commands/generated/` from `openapi/openapi.json`, the contract of the
+  public SDK the CLI pins, and `scripts/commands/name-table.ts`, which lists
+  the operations to generate and the exceptions to the naming rule.
+  `src/commands/generated-command.ts` defines them and
+  `src/commands/generated-run.ts` runs them. Don't edit a `.gen.ts` file or
+  `commands.lock.json` by hand: change the name table and generate again.
+  A generated write asks first, through `confirmRiskyAction`, when its
+  `x-photon-behavior` risk marks say destructive or open-world, or the name
+  table marks it `confirm`. A write without marks counts as MCP's defaults,
+  so it asks, and the parity report warns about it. Each write gets `--yes`;
+  `--input` when it has a body; `--idempotency-key` when the operation takes
+  `Idempotency-Key`; and `--wait`/`--no-wait` when it answers 202. It records
+  its intent in the operation journal under the `generated` kind, which
+  `photon operation replay` sends again.
+- `config/sdk-methods.json` lists the SDK methods the CLI calls.
+  `pnpm generate:commands` writes it from the source
+  (`scripts/commands/called.ts`), so after adding, moving or removing an SDK
+  call, run it and commit the file. The parity report counts the operations
+  the CLI calls from the same list.
 - To add an option to an existing command, add it to `args` in its
   `definition.ts`, read it from `context.values` in `run.ts`, and test it in
   the command's `test/<area>-cli.test.ts`. If the command changes something,
   also check the intent it records in `src/operation/types.ts`. Update the
-  command's guide in photon-hq/docs (see `docs/README.md`).
+  command's guide in photon-hq/docs-v2 (see `docs/README.md`).
 - Options several commands share are in `src/commands/args.ts`. The global
   options (`--json`, `--debug`, `--no-color`, `--org`, `--project`) are in
   `src/app/global-options.ts`.
@@ -79,11 +100,11 @@ the tests on the production target.
   `src/commands/legacy.ts` points Photon CLI 1.0 commands back to 1.0.
 - `src/commands/beta.ts` labels beta commands (`beta()`), and
   `test/beta.test.ts` lists them.
-- The user guides live in photon-hq/docs under `cli/`, not in this repository
-  (`docs/README.md` says how they and the command reference are published). A
-  change that changes what a guide says comes with a photon-hq/docs pull
-  request. `scripts/export-docs.ts` exports the command reference. Internal
-  notes go in `notes/`.
+- The user guides live in photon-hq/docs-v2 under `content/beta/cli/`, not in
+  this repository (`docs/README.md` says how they and the command reference
+  are published). A change that changes what a guide says comes with a
+  photon-hq/docs-v2 pull request. `scripts/export-docs.ts` exports the command
+  reference. Internal notes go in `notes/`.
 
 ## Commands
 
@@ -108,6 +129,11 @@ the tests on the production target.
 - `pnpm docs:reference` writes the command reference to
   `artifacts/docs-reference.json`, which a release attaches for the docs
   repository.
+- `pnpm generate:commands` regenerates the generated commands and
+  `config/sdk-methods.json`. `pnpm check:commands`, part of `pnpm check`,
+  fails when the committed files differ from a fresh run, and prints the
+  parity report: how many public operations have a command, and why each of
+  the others has none.
 
 ## Tests
 
@@ -149,8 +175,8 @@ exported public repository can.
   otherwise cut `4.0.0`. GitHub ends a squash of several commits with a
   `---------` line and `Co-authored-by` trailers, and Release Please ignores
   a footer above that line, so whoever merges puts the footer last in the
-  squash message. Update the help, the error messages and the photon-hq/docs
-  guide in the same release.
+  squash message. Update the help, the error messages and the
+  photon-hq/docs-v2 guide in the same release.
 - Never publish packages, push tags or create releases.
 - Never run commands against production or use real credentials unless the
   issue says to. The one exception is the GitHub Packages token that

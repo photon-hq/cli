@@ -23,11 +23,14 @@ const REGISTERED = leafPaths(
 )
 
 // The staging target's registry also holds the staging-only commands of
-// src/internal/. Production builds leave them out, so on the production target
-// this list is empty.
+// src/internal/, each keyed by the path of the group it joins. Production
+// builds leave them out, so on the production target this list is empty.
 const STAGING_ONLY = Object.entries(internalCommands).flatMap(
   ([group, commands]) =>
-    leafPaths(getCommandSubCommands({ subCommands: commands }), [group])
+    leafPaths(
+      getCommandSubCommands({ subCommands: commands }),
+      group.split(' ')
+    )
 )
 
 const PRODUCTION = REGISTERED.filter(
@@ -41,6 +44,11 @@ const GOLDEN = new Set(GOLDEN_CASES.map(({ command }) => command))
 // commands off this list.
 const PENDING: ReadonlySet<string> = new Set()
 
+// Commands that print the API's response body unchanged, so its bytes reach
+// stdout as Photon sent them, and the golden checks of text output don't
+// apply. test/api-cli.test.ts checks what they print.
+const RAW: ReadonlySet<string> = new Set(['api'])
+
 describe('golden tests', () => {
   test('leave out the staging-only commands, which production builds drop', () => {
     expect(STAGING_ONLY.length > 0).toBe(stagingTarget)
@@ -52,7 +60,9 @@ describe('golden tests', () => {
   })
 
   test.each(PRODUCTION)('%s has a golden test, or is pending', (command) => {
-    expect(GOLDEN.has(command) || PENDING.has(command)).toBe(true)
+    expect(
+      GOLDEN.has(command) || PENDING.has(command) || RAW.has(command)
+    ).toBe(true)
   })
 
   test('cover no pending command, so the pending list stays current', () => {
@@ -61,7 +71,9 @@ describe('golden tests', () => {
 
   test('name production commands only, and so does the pending list', () => {
     expect(
-      [...GOLDEN, ...PENDING].filter((command) => !PRODUCTION.includes(command))
+      [...GOLDEN, ...PENDING, ...RAW].filter(
+        (command) => !PRODUCTION.includes(command)
+      )
     ).toEqual([])
   })
 })

@@ -1,4 +1,9 @@
-import { ApiError } from '@photon-ai/api'
+import {
+  ApiError,
+  type GetWhatsappBusinessVerificationCodeOutput,
+  type ReplaceVoiceProfileInboundOutput,
+  type RotateVoiceProfileOutboundCredentialOutput
+} from '@photon-ai/api'
 import { describe, expect, test } from 'vitest'
 import { apiErrorOptions } from '../src/core/api-problem.ts'
 import {
@@ -6,8 +11,8 @@ import {
   HttpDebugRecorder,
   redactDiagnosticText
 } from '../src/core/http-debug.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
-import { stagingTarget } from './target-support.ts'
 
 const API_ORIGIN = 'https://api.example.test'
 const FIXED_TIME = Date.parse('2026-08-05T02:00:00.000Z')
@@ -37,50 +42,6 @@ describe('sanitized HTTP diagnostics', () => {
         uri: '[REDACTED]'
       }
     })
-  })
-
-  test('redacts MFA setup material, verification requests, and otpauth URIs', async ({
-    skip
-  }) => {
-    skip(!stagingTarget)
-    const sentinels = {
-      code: '123456',
-      secret: 'BASE32PRIVATESECRET',
-      token: 'mfae1.private-enrollment-token',
-      uri: 'otpauth://totp/Photon:ada?secret=BASE32PRIVATESECRET'
-    }
-    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
-    const debugFetch = recorder.wrap(async () =>
-      Response.json({
-        enrollmentToken: sentinels.token,
-        expiresAt: '2026-09-01T12:10:00.000Z',
-        factorId: 'auth_factor_123',
-        secret: sentinels.secret,
-        uri: sentinels.uri
-      })
-    )
-
-    await debugFetch(`${API_ORIGIN}/v1/account/security/mfa/totp/verify`, {
-      body: JSON.stringify({
-        enrollmentToken: sentinels.token,
-        verificationCode: sentinels.code
-      }),
-      headers: { 'content-type': 'application/json' },
-      method: 'POST'
-    })
-    await recorder.settle()
-
-    expect(recorder.snapshot()?.exchanges[0]).toMatchObject({
-      request: { body: { kind: 'json', value: '[REDACTED]' } },
-      response: { body: { kind: 'json', value: '[REDACTED]' } }
-    })
-    const serialized = JSON.stringify(recorder.snapshot())
-    for (const sentinel of Object.values(sentinels)) {
-      expect(serialized).not.toContain(sentinel)
-    }
-    expect(redactDiagnosticText(`setup ${sentinels.uri}`)).toBe(
-      'setup [REDACTED]'
-    )
   })
 
   test('redacts a complete Account Service Key but preserves its public ID', () => {
@@ -132,27 +93,42 @@ describe('sanitized HTTP diagnostics', () => {
     expect(redactDiagnosticText('pin otp 123456')).toBe('pin otp [REDACTED]')
   })
 
-  test('redacts 10DLC registration profiles, identifiers, PINs, and feedback', async () => {
+  test('redacts registration identifiers, PINs, profiles, campaign text and feedback in JSON bodies without matching inside other keys', async () => {
     const sentinels = {
-      company: 'SENTINEL-10DLC-COMPANY',
+      appeal: 'SENTINEL-REGISTRATION-APPEAL',
+      company: 'SENTINEL-REGISTRATION-COMPANY',
+      description: 'SENTINEL-REGISTRATION-DESCRIPTION',
       ein: '98-7654321',
       feedback: 'SENTINEL-REGISTRATION-FEEDBACK',
+      flow: 'SENTINEL-REGISTRATION-FLOW',
+      link: 'https://example.test/SENTINEL-REGISTRATION-LINK',
       phone: '+14155559876',
-      pin: 'ZX9876'
+      pin: 'ZX9876',
+      sample: 'SENTINEL-REGISTRATION-SAMPLE'
     }
-    const transport: typeof globalThis.fetch = async () =>
+    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
+    const debugFetch = recorder.wrap(async () =>
       Response.json({
+        campaign: {
+          description: sentinels.description,
+          embeddedLinkSample: sentinels.link,
+          messageFlow: sentinels.flow,
+          sampleMessages: [sentinels.sample]
+        },
         feedback: sentinels.feedback,
         profile: { companyName: sentinels.company, ein: sentinels.ein },
-        registrationStatus: 'rejected'
+        status: 'visible-status'
       })
-    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
-    const debugFetch = recorder.wrap(transport)
+    )
 
-    await debugFetch(`${API_ORIGIN}/v1/account/10dlc/brands`, {
+    await debugFetch(`${API_ORIGIN}/v1/redaction-rules`, {
       body: JSON.stringify({
+        appealReason: sentinels.appeal,
+        description: sentinels.description,
         ein: '123456789',
+        embeddedLinkSample: sentinels.link,
         hotPath: 'visible-hot-path',
+        messageFlow: sentinels.flow,
         otpPin: sentinels.pin,
         profile: {
           companyName: sentinels.company,
@@ -161,73 +137,8 @@ describe('sanitized HTTP diagnostics', () => {
         },
         registrationNote: `EIN ${sentinels.ein}; phone ${sentinels.phone}`,
         reinforcementCount: 123_456_789,
+        sampleMessages: [sentinels.sample],
         shippingMethod: 'visible-shipping-method'
-      }),
-      headers: { 'content-type': 'application/json' },
-      method: 'POST'
-    })
-    await recorder.settle()
-
-    const serialized = JSON.stringify(recorder.snapshot())
-    for (const sentinel of Object.values(sentinels)) {
-      expect(serialized).not.toContain(sentinel)
-    }
-    expect(recorder.snapshot()?.exchanges[0]).toMatchObject({
-      request: {
-        body: {
-          kind: 'json',
-          value: {
-            ein: '[REDACTED]',
-            hotPath: 'visible-hot-path',
-            otpPin: '[REDACTED]',
-            profile: '[REDACTED]',
-            registrationNote: 'EIN [REDACTED]; phone [REDACTED]',
-            reinforcementCount: 123_456_789,
-            shippingMethod: 'visible-shipping-method'
-          }
-        }
-      },
-      response: {
-        body: {
-          kind: 'json',
-          value: {
-            feedback: '[REDACTED]',
-            profile: '[REDACTED]',
-            registrationStatus: 'rejected'
-          }
-        }
-      }
-    })
-  })
-
-  test('redacts 10DLC campaign descriptions, flows, samples, links, and appeals', async () => {
-    const sentinels = {
-      appeal: 'SENTINEL-CAMPAIGN-APPEAL',
-      description: 'SENTINEL-CAMPAIGN-DESCRIPTION',
-      flow: 'SENTINEL-CAMPAIGN-FLOW',
-      link: 'https://example.test/SENTINEL-CAMPAIGN-LINK',
-      sample: 'SENTINEL-CAMPAIGN-SAMPLE'
-    }
-    const transport: typeof globalThis.fetch = async () =>
-      Response.json({
-        campaign: {
-          description: sentinels.description,
-          embeddedLinkSample: sentinels.link,
-          messageFlow: sentinels.flow,
-          sampleMessages: [sentinels.sample],
-          status: 'submitted'
-        }
-      })
-    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
-    const debugFetch = recorder.wrap(transport)
-
-    await debugFetch(`${API_ORIGIN}/v1/account/10dlc/campaigns/campaign_1`, {
-      body: JSON.stringify({
-        appealReason: sentinels.appeal,
-        description: sentinels.description,
-        embeddedLinkSample: sentinels.link,
-        messageFlow: sentinels.flow,
-        sampleMessages: [sentinels.sample]
       }),
       headers: { 'content-type': 'application/json' },
       method: 'POST'
@@ -245,9 +156,16 @@ describe('sanitized HTTP diagnostics', () => {
           value: {
             appealReason: '[REDACTED]',
             description: '[REDACTED]',
+            ein: '[REDACTED]',
             embeddedLinkSample: '[REDACTED]',
+            hotPath: 'visible-hot-path',
             messageFlow: '[REDACTED]',
-            sampleMessages: '[REDACTED]'
+            otpPin: '[REDACTED]',
+            profile: '[REDACTED]',
+            registrationNote: 'EIN [REDACTED]; phone [REDACTED]',
+            reinforcementCount: 123_456_789,
+            sampleMessages: '[REDACTED]',
+            shippingMethod: 'visible-shipping-method'
           }
         }
       },
@@ -259,71 +177,13 @@ describe('sanitized HTTP diagnostics', () => {
               description: '[REDACTED]',
               embeddedLinkSample: '[REDACTED]',
               messageFlow: '[REDACTED]',
-              sampleMessages: '[REDACTED]',
-              status: 'submitted'
-            }
+              sampleMessages: '[REDACTED]'
+            },
+            feedback: '[REDACTED]',
+            profile: '[REDACTED]',
+            status: 'visible-status'
           }
         }
-      }
-    })
-  })
-
-  test('redacts complete Call Registry profile bodies without hiding config diagnostics', async ({
-    skip
-  }) => {
-    skip(!stagingTarget)
-    const profileSentinels = {
-      category: 'SENTINEL-CALL-REGISTRY-CATEGORY',
-      city: 'SENTINEL-CALL-REGISTRY-CITY',
-      companyName: 'SENTINEL-CALL-REGISTRY-COMPANY',
-      contactName: 'SENTINEL-CALL-REGISTRY-CONTACT',
-      explanation: 'SENTINEL-CALL-REGISTRY-EXPLANATION',
-      postalCode: 'SENTINEL-CALL-REGISTRY-POSTAL'
-    }
-    const transport: typeof globalThis.fetch = (input) => {
-      const url = new URL(input instanceof Request ? input.url : String(input))
-      return Promise.resolve(
-        url.pathname.endsWith('/profile')
-          ? Response.json({ ...profileSentinels, version: '1' })
-          : Response.json({ autoRegisterNumbers: true })
-      )
-    }
-    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
-    const debugFetch = recorder.wrap(transport)
-
-    await debugFetch(
-      `${API_ORIGIN}/v1/projects/pho_prj_123/compliance/call-registry/profile`,
-      {
-        body: JSON.stringify(profileSentinels),
-        headers: { 'content-type': 'application/json' },
-        method: 'PUT'
-      }
-    )
-    await debugFetch(
-      `${API_ORIGIN}/v1/projects/pho_prj_123/compliance/call-registry/config`,
-      {
-        body: JSON.stringify({ autoRegisterNumbers: true }),
-        headers: { 'content-type': 'application/json' },
-        method: 'PATCH'
-      }
-    )
-    await recorder.settle()
-
-    const trace = recorder.snapshot()
-    const serialized = JSON.stringify(trace)
-    for (const sentinel of Object.values(profileSentinels)) {
-      expect(serialized).not.toContain(sentinel)
-    }
-    expect(trace?.exchanges[0]).toMatchObject({
-      request: { body: { kind: 'json', value: '[REDACTED]' } },
-      response: { body: { kind: 'json', value: '[REDACTED]' } }
-    })
-    expect(trace?.exchanges[1]).toMatchObject({
-      request: {
-        body: { kind: 'json', value: { autoRegisterNumbers: true } }
-      },
-      response: {
-        body: { kind: 'json', value: { autoRegisterNumbers: true } }
       }
     })
   })
@@ -340,18 +200,18 @@ describe('sanitized HTTP diagnostics', () => {
       return Promise.resolve(
         Response.json(
           url.endsWith('/outbound/rotate')
-            ? {
+            ? ({
                 password: sentinels.outboundPassword,
                 previousPasswordValidUntil: null,
                 profileVersion: 3
-              }
-            : {
+              } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
+            : ({
                 inbound: {
                   credentials: { username: sentinels.username },
                   destinationUri: sentinels.destination
                 },
                 profileVersion: 2
-              }
+              } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
         )
       )
     }
@@ -397,49 +257,6 @@ describe('sanitized HTTP diagnostics', () => {
     }
   })
 
-  test('redacts complete SQL request and response bodies', async ({ skip }) => {
-    skip(!stagingTarget)
-    const sentinels = {
-      parameter: 'SENTINEL-SQL-PARAMETER',
-      sql: 'SELECT SENTINEL-SQL-TEXT FROM otel_traces',
-      sqlResponse: 'SENTINEL-SQL-RESPONSE'
-    }
-    const receivedBodies: unknown[] = []
-    const transport: typeof globalThis.fetch = async (input, init) => {
-      const request = new Request(input, init)
-      receivedBodies.push(await request.json())
-      return Response.json({ result: sentinels.sqlResponse })
-    }
-    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
-    const debugFetch = recorder.wrap(transport)
-    const responses = await Promise.all([
-      debugFetch(`${API_ORIGIN}/v1/projects/pho_prj_123/developer/otel/query`, {
-        body: JSON.stringify({
-          parameters: { value: sentinels.parameter },
-          sql: sentinels.sql
-        }),
-        headers: { 'content-type': 'application/json' },
-        method: 'POST'
-      })
-    ])
-    await Promise.all(responses.map(async (response) => await response.json()))
-    await recorder.settle()
-
-    expect(receivedBodies).toHaveLength(1)
-    const trace = recorder.snapshot()
-    expect(trace?.exchanges).toHaveLength(1)
-    for (const exchange of trace?.exchanges ?? []) {
-      expect(exchange).toMatchObject({
-        request: { body: { kind: 'json', value: '[REDACTED]' } },
-        response: { body: { kind: 'json', value: '[REDACTED]' } }
-      })
-    }
-    const serialized = JSON.stringify(trace)
-    for (const sentinel of Object.values(sentinels)) {
-      expect(serialized).not.toContain(sentinel)
-    }
-  })
-
   test('redacts WhatsApp signup codes and successful OTP responses while preserving problem codes', async () => {
     const signupCode = 'SENTINEL-META-AUTHORIZATION-CODE'
     const otp = '864209'
@@ -453,7 +270,13 @@ describe('sanitized HTTP diagnostics', () => {
       }
       if (requestCount === 2) {
         return Promise.resolve(
-          Response.json({ code: otp, receivedAt: FIXED_TIME }, { status: 200 })
+          Response.json(
+            {
+              code: otp,
+              receivedAt: new Date(FIXED_TIME).toISOString()
+            } satisfies Declared<GetWhatsappBusinessVerificationCodeOutput>,
+            { status: 200 }
+          )
         )
       }
       return Promise.resolve(
@@ -634,6 +457,28 @@ describe('sanitized HTTP diagnostics', () => {
     expect(serialized).not.toContain('private-cookie')
     expect(serialized).not.toContain('private-page')
     expect(serialized).not.toContain('response-access-token')
+  })
+
+  test('records the Photon-Version sent and the one Photon answers with', async () => {
+    const transport: typeof globalThis.fetch = async () =>
+      new Response(null, {
+        headers: { 'photon-version': '2026-07-01' },
+        status: 204
+      })
+    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
+
+    await recorder.wrap(transport)(`${API_ORIGIN}/v1/account`, {
+      headers: { 'photon-version': '2026-07-01' }
+    })
+    await recorder.settle()
+
+    const [exchange] = recorder.snapshot()?.exchanges ?? []
+    expect(exchange?.request.headers).toEqual({
+      'photon-version': '2026-07-01'
+    })
+    expect(exchange?.response?.headers).toEqual({
+      'photon-version': '2026-07-01'
+    })
   })
 
   test('omits cross-origin paths and multipart bodies', async () => {

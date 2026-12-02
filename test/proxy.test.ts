@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import type { GetAccountOutput, ListOrganizationsOutput } from '@photon-ai/api'
 import {
   afterAll,
   afterEach,
@@ -26,6 +27,7 @@ import { BUILD_CONFIG } from '../src/build-config.ts'
 import { packageIdentity } from '../src/config-validation.mjs'
 import { runCli } from '../src/main.ts'
 import { UPDATE_CHECK_ARGUMENT } from '../src/update/notice.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   collector,
@@ -51,12 +53,11 @@ const accountResponse = {
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: '2026-07-03T00:00:00.000Z'
-}
+} satisfies Declared<GetAccountOutput>
 
 const servers: ReturnType<typeof createServer>[] = []
 const sockets: Socket[] = []
@@ -177,7 +178,7 @@ const fakeApi = async () => {
       acquisitionQuestionnaireExempt: false,
       organizations: [organizationFixture()],
       ownedOrganizationIds: ['org_1']
-    })
+    } satisfies Declared<ListOrganizationsOutput>)
   })
   const port = await listen(server)
   return { baseUrl: `http://127.0.0.1:${port.toString()}`, clientPorts }
@@ -512,7 +513,7 @@ describe('proxy variables in the release builds', () => {
         writeJson(response, {
           ...accountResponse,
           accountId: `pho_acc_0${'a'.repeat(25)}`
-        })
+        } satisfies Declared<GetAccountOutput>)
       }
     )
     localApi = server

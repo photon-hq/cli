@@ -35,8 +35,7 @@ const selectRedirectUri = (
   requested: string | undefined
 ): string => {
   if (requested !== undefined) {
-    const registered = client.redirectUris.some(({ uri }) => uri === requested)
-    if (!registered) {
+    if (!client.redirectUris.includes(requested)) {
       throw argumentValidationError(
         '--redirect-uri must exactly match a redirect URI registered on the OAuth client.'
       )
@@ -44,23 +43,26 @@ const selectRedirectUri = (
     return requested
   }
 
-  const defaultRedirect = client.redirectUris.find(
-    ({ default: isDefault }) => isDefault
-  )
-  if (defaultRedirect === undefined) {
+  const [redirectUri, ...others] = client.redirectUris
+  if (redirectUri === undefined) {
     throw new CliError(
       'OAUTH_PROTOCOL_ERROR',
-      'Photon returned an OAuth client without a default redirect URI.',
+      'Photon returned an OAuth client without a redirect URI.',
       {
         next: [
           {
-            description: `Update OAuth client ${client.clientId} with a default redirect URI, then retry.`
+            description: `Update OAuth client ${client.id} with a redirect URI, then retry.`
           }
         ]
       }
     )
   }
-  return defaultRedirect.uri
+  if (others.length > 0) {
+    throw argumentValidationError(
+      `OAuth client ${client.id} has ${client.redirectUris.length.toString()} redirect URIs, so pass --redirect-uri with the one to use: ${client.redirectUris.join(', ')}.`
+    )
+  }
+  return redirectUri
 }
 
 const selectScopes = (
@@ -74,7 +76,7 @@ const selectScopes = (
   )
   if (unregistered.length > 0) {
     throw argumentValidationError(
-      `OAuth client ${client.clientId} is not registered for: ${unregistered.join(', ')}.`
+      `OAuth client ${client.id} is not registered for: ${unregistered.join(', ')}.`
     )
   }
 
@@ -115,7 +117,7 @@ export const createOauthAuthorization = (
   const nonce = options.randomBytes(32).toString('base64url')
   const state = options.randomBytes(32).toString('base64url')
   const authorizationUrl = new URL(options.server.authorizationEndpoint)
-  authorizationUrl.searchParams.set('client_id', options.client.clientId)
+  authorizationUrl.searchParams.set('client_id', options.client.id)
   authorizationUrl.searchParams.set('nonce', nonce)
   authorizationUrl.searchParams.set('redirect_uri', redirectUri)
   authorizationUrl.searchParams.set('response_type', 'code')
@@ -124,7 +126,7 @@ export const createOauthAuthorization = (
 
   return {
     authorizationUrl: authorizationUrl.toString(),
-    clientId: options.client.clientId,
+    clientId: options.client.id,
     issuer: options.server.issuer,
     nonce,
     redirectUri,

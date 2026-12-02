@@ -17,6 +17,7 @@ import {
 } from '../core/errors.ts'
 import { shellArgument } from '../core/presenter.ts'
 import { CLI_NAME } from '../meta.ts'
+import type { TelemetryRun } from '../telemetry/run.ts'
 import { commandAtPath, commandReference } from './command-reference.ts'
 import { PHOTON_GLOBAL_OPTIONS } from './global-options.ts'
 import { printUsage, renderHelp } from './help.ts'
@@ -144,9 +145,11 @@ const withEnvironmentKey = (
 
 // `commands` are the CLI's own commands, which declare their positional
 // arguments. A plugin's command, such as completion's "complete", reads its own.
+// `telemetry` records what the run's usage event reports.
 export const createPhotonPlugin = (
   options: PhotonPluginOptions = {},
-  commands: CliOptions['subCommands'] = {}
+  commands: CliOptions['subCommands'] = {},
+  telemetry?: TelemetryRun
 ) => {
   const ownCommands =
     getCommandSubCommands({ subCommands: commands }) ?? new Map()
@@ -206,6 +209,9 @@ export const createPhotonPlugin = (
           )
           command.extensions.photon.output.error(normalized)
           command.extensions.photon.setExitCode(normalized.exitCode)
+          telemetry?.recordError(error, normalized)
+        } finally {
+          await telemetry?.recordContext(command.extensions.photon)
         }
       })
     }

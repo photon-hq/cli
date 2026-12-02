@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { GetProjectOutput, ListOrganizationsOutput } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { commandMetadata } from '../scripts/export-docs.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
@@ -8,6 +9,7 @@ import { photonCommands } from '../src/commands/registry.ts'
 import { CLI_ERROR_REFERENCE_URL } from '../src/core/output-basics.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   collector,
@@ -30,21 +32,21 @@ const PROJECT_PATH_PATTERN = /^\/v1\/projects\/(pho_prj_[0-9a-z]+)$/u
 const LINK_PROJECT_OPTION =
   /--project <project>\s+Project ID to save for this folder/u
 
-const projectResource = (projectId: string) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/avatar.png',
-    firstName: 'Photon',
-    lastName: null
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  flags: [],
-  name: `Project ${projectId.slice(-1)}`,
-  organizationId: ORGANIZATION_ID,
-  projectId,
-  slug: `project-${projectId.slice(-1)}`,
-  updatedAt: timestamp
-})
+const projectResource = (projectId: string) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/avatar.png',
+      firstName: 'Photon',
+      lastName: null
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name: `Project ${projectId.slice(-1)}`,
+    organizationId: ORGANIZATION_ID,
+    projectId,
+    slug: `project-${projectId.slice(-1)}`,
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
 
 interface Invocation {
   exitCodes: number[]
@@ -72,7 +74,7 @@ const route = (method: string, pathname: string): Response | undefined => {
       acquisitionQuestionnaireExempt: false,
       organizations: [organizationFixture()],
       ownedOrganizationIds: [ORGANIZATION_ID]
-    })
+    } satisfies Declared<ListOrganizationsOutput>)
   }
 }
 

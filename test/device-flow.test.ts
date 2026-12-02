@@ -17,8 +17,9 @@ import {
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { CliError } from '../src/core/errors.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 
-const authorization: DeviceAuthorizeOutput = {
+const authorization = {
   device_code: 'private-device-code',
   expires_in: 120,
   interval: 1,
@@ -26,9 +27,9 @@ const authorization: DeviceAuthorizeOutput = {
   verification_uri: 'https://auth.example.test/device',
   verification_uri_complete:
     'https://auth.example.test/device?user_code=ABCD-EFGH'
-}
+} satisfies Declared<DeviceAuthorizeOutput>
 
-const grant: DeviceTokenOutput = {
+const grant = {
   access_token: 'access-token',
   expires_in: 300,
   refresh_token: 'refresh-token',
@@ -38,7 +39,7 @@ const grant: DeviceTokenOutput = {
     id: 'user_123',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const oauthError = (
   error: string,
@@ -71,14 +72,16 @@ const fakeClock = (): PollClock & {
   }
 }
 
-const deviceWithPollResults = (results: unknown[]): DeviceAuthScope => ({
+const deviceWithPollResults = (
+  results: (Declared<DeviceTokenOutput> | Error)[]
+): DeviceAuthScope => ({
   authorize: () => Promise.resolve(authorization),
   token: vi.fn(() => {
-    const result = results.shift()
+    const result = results.shift() ?? new Error('No poll result left')
     if (result instanceof Error) {
       return Promise.reject(result)
     }
-    return Promise.resolve(result as DeviceTokenOutput)
+    return Promise.resolve(result)
   })
 })
 

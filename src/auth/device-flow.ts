@@ -212,7 +212,7 @@ const transientState = (
 }
 
 export const retryAfterMilliseconds = (
-  error: ApiError,
+  error: Pick<ApiError, 'headers'>,
   now: number
 ): number | undefined => {
   const value = error.headers.get('retry-after')

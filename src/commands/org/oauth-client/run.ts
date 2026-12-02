@@ -1,8 +1,15 @@
 import type { CommandRunner } from 'gunshi'
+import { argumentValidationError } from '../../../core/errors.ts'
 import type { CliOutput } from '../../../core/output.ts'
-import { inert, presentList, table } from '../../../core/presenter.ts'
+import { detail, inert, presentList, table } from '../../../core/presenter.ts'
+import { CLI_NAME } from '../../../meta.ts'
 import { createOauthAuthorization } from '../../../oauth/authorization.ts'
-import { oauthClientDetails } from '../../../oauth/presenter.ts'
+import {
+  OAUTH_SECRET_WARNING,
+  oauthClientDetails,
+  withDeliveredOauthClientSecret
+} from '../../../oauth/presenter.ts'
+import { oauthScopeName } from '../../../oauth/scope-catalog.ts'
 import {
   validateOauthClientCreateInput,
   validateOauthClientUpdateInput,
@@ -20,6 +27,9 @@ import type {
 } from './definition.ts'
 
 type OauthClientListParams = PhotonCommandParams
+
+const DEFAULT_REDIRECT_URI_WARNING =
+  '--default-redirect-uri has no effect: Photon keeps no default redirect URI.'
 
 const authorizationResult = (
   authorization: ReturnType<typeof createOauthAuthorization>,
@@ -56,7 +66,7 @@ export const runAuthorize: CommandRunner<OauthClientAuthorizeParams> = async (
     ...(context.values.scope === undefined
       ? {}
       : { scopes: context.values.scope }),
-    scopesSupported: scopeCatalog.scopes,
+    scopesSupported: scopeCatalog.scopes.map(oauthScopeName),
     server
   })
 
@@ -98,7 +108,7 @@ export const runList: CommandRunner<OauthClientListParams> = async (
       ['NAME', 'CLIENT ID', 'SCOPES', 'REDIRECTS', 'UPDATED'],
       result.oauthClients.map((client) => [
         client.name,
-        { style: 'cyan', text: client.clientId },
+        { style: 'cyan', text: client.id },
         client.scopes.length.toString(),
         client.redirectUris.length.toString(),
         { style: 'dim', text: client.updatedAt }
@@ -123,8 +133,10 @@ export const runCreate: CommandRunner<OauthClientCreateParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  if (context.values.defaultRedirectUri !== undefined) {
+    photon.output.warning(DEFAULT_REDIRECT_URI_WARNING)
+  }
   const input = validateOauthClientCreateInput({
-    defaultRedirectUri: context.values.defaultRedirectUri,
     ...(context.values.description === undefined
       ? {}
       : { description: context.values.description }),
@@ -134,15 +146,20 @@ export const runCreate: CommandRunner<OauthClientCreateParams> = async (
       ? {}
       : { scopes: context.values.scope })
   })
-  const client = await photon.oauth.createClient(
+  const created = await photon.oauth.createClient(
     await resolveOrganizationId(photon),
     input,
     validateOauthIdempotencyKey(context.values.idempotencyKey)
   )
-  photon.output.success(
-    client,
-    oauthClientDetails(photon.output, client, 'Created OAuth client')
-  )
+  const client = withDeliveredOauthClientSecret(created, created.id)
+  photon.output.warning(OAUTH_SECRET_WARNING)
+  photon.output.success(client, [
+    ...oauthClientDetails(photon.output, client, 'Created OAuth client'),
+    '',
+    ...detail(photon.output, 'Secret', [
+      { label: 'Secret', value: client.secret }
+    ])
+  ])
 }
 
 export const runUpdate: CommandRunner<OauthClientUpdateParams> = async (
@@ -150,12 +167,33 @@ export const runUpdate: CommandRunner<OauthClientUpdateParams> = async (
 ) => {
   const { photon } = context.extensions
   const clientId = context.values['client-id']
+  if (context.values.defaultRedirectUri !== undefined) {
+    photon.output.warning(DEFAULT_REDIRECT_URI_WARNING)
+    const nothingElseToChange =
+      !(context.values.clearDescription || context.values.clearScopes) &&
+      [
+        context.values.description,
+        context.values.name,
+        context.values.redirectUri,
+        context.values.scope
+      ].every((value) => value === undefined)
+    if (nothingElseToChange) {
+      throw argumentValidationError(
+        'This update has nothing to change. To change the redirect URIs, pass the full set with --redirect-uri, once per URI.',
+        {
+          next: [
+            {
+              description: 'See the redirect URIs the OAuth client has now',
+              run: `${CLI_NAME} org oauth-client view ${clientId}`
+            }
+          ]
+        }
+      )
+    }
+  }
   const input = validateOauthClientUpdateInput({
     clearDescription: context.values.clearDescription ?? false,
     clearScopes: context.values.clearScopes ?? false,
-    ...(context.values.defaultRedirectUri === undefined
-      ? {}
-      : { defaultRedirectUri: context.values.defaultRedirectUri }),
     ...(context.values.description === undefined
       ? {}
       : { description: context.values.description }),
@@ -193,23 +231,9 @@ export const runDelete: CommandRunner<OauthClientDeleteParams> = async (
     cancelled(photon)
     return
   }
-  const result = await photon.oauth.deleteClient(organizationId, clientId)
-  // Only a "deleted" status is complete; otherwise provider cleanup is pending.
-  const deleted = result.status === 'deleted'
-  if (!deleted) {
-    photon.output.warning(
-      'Photon accepted the deletion, but provider cleanup is still pending. Existing tokens may keep working until it completes.'
-    )
-  }
+  await photon.oauth.deleteClient(organizationId, clientId)
   photon.output.success(
-    result,
-    photon.output.style(
-      'green',
-      inert(
-        deleted
-          ? `Deleted OAuth client ${clientId}.`
-          : `Deletion of OAuth client ${clientId} is pending (${result.status}).`
-      )
-    )
+    { clientId, deleted: true },
+    photon.output.style('green', inert(`Deleted OAuth client ${clientId}.`))
   )
 }

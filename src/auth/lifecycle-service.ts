@@ -26,7 +26,7 @@ import {
   validateDeviceAuthorization
 } from './device-flow.ts'
 import type { EnvironmentKey } from './environment-key.ts'
-import { environmentKeySet } from './errors.ts'
+import { environmentKeySet, notSignedInError } from './errors.ts'
 import {
   type AuthRepository,
   cachedUserFromGrant,
@@ -433,6 +433,24 @@ export class AuthLifecycleService {
         credentialKind: 'account_service_key'
       }
     }, this.#signal)
+  }
+
+  /**
+   * Fails as the first request would when this run has no credential: with
+   * `NOT_AUTHENTICATED` when there is no key in the environment and no
+   * stored sign-in, and with `AUTH_ORIGIN_MISMATCH` when the stored sign-in
+   * is for another API. It reads only the stored sign-in's metadata and sends
+   * no request, so an expired sign-in still counts: the request refreshes it.
+   */
+  async requireCredential(): Promise<void> {
+    if (this.#environmentKey !== undefined) {
+      return
+    }
+    const metadata = await this.#repository.loadMetadata()
+    if (metadata === undefined) {
+      throw notSignedInError()
+    }
+    this.#assertApiOrigin(metadata)
   }
 
   async whoami(): Promise<GetAccountOutput> {

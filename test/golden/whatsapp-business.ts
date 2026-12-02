@@ -70,8 +70,8 @@ const sender = {
     qualityRatingObservedAt: createdAt,
     voipResourceId: SMS_NUMBER_ID
   },
+  id: SENDER_ID,
   projectId: PROJECT_ID,
-  resourceId: SENDER_ID,
   state: 'active',
   type: 'whatsapp_sender',
   updatedAt
@@ -80,15 +80,15 @@ const sender = {
 const secondSender = {
   ...sender,
   detail: { ...sender.detail, phoneNumber: '+14155550128' },
-  resourceId: SECOND_SENDER_ID
+  id: SECOND_SENDER_ID
 } satisfies Resource
 
 const smsNumber = {
   abilities: ['sms', 'pstn_voice'],
   createdAt,
   detail: { phoneNumber: PHONE_NUMBER },
+  id: SMS_NUMBER_ID,
   projectId: PROJECT_ID,
-  resourceId: SMS_NUMBER_ID,
   state: 'active',
   type: 'voip_line',
   updatedAt
@@ -96,7 +96,7 @@ const smsNumber = {
 
 const operation = (
   operationId: string,
-  state: string,
+  state: Operation['state'],
   fields: Partial<Operation> = {}
 ) =>
   ({
@@ -112,7 +112,7 @@ const operation = (
     ...fields
   }) satisfies Operation
 
-const release = (state: string) =>
+const release = (state: Operation['state']) =>
   operation(RELEASE_ID, state, {
     detail: { numberRemainsInWaba: true, phoneNumber: PHONE_NUMBER },
     resourceId: SENDER_ID,
@@ -150,10 +150,13 @@ const numberPageRoute = {
   body: withNewField({
     nextPageToken: 'page-2',
     resources: [
-      withNewField({ ...sender, detail: withNewField(sender.detail) }),
+      withNewField({
+        ...sender,
+        detail: withNewField(sender.detail)
+      } satisfies Declared<ListResourcesOutput>['resources'][number]),
       secondSender
     ]
-  }) satisfies Declared<ListResourcesOutput>,
+  } satisfies Declared<ListResourcesOutput>),
   method: 'GET',
   path: `${RESOURCES}?ability=whatsapp_business&pageSize=2&state=active`
 } as const satisfies FakeRoute
@@ -193,7 +196,7 @@ const provisioned = operationRoute(PROVISION_ID, {
   resource: withNewField({
     ...sender,
     detail: withNewField(sender.detail)
-  })
+  } satisfies Resource)
 })
 
 const released = operationRoute(RELEASE_ID, {
@@ -382,7 +385,7 @@ export const WHATSAPP_BUSINESS_GOLDENS: readonly GoldenCase[] = [
         source: 'photon',
         url: dashboardUrl([
           ['source', 'photon'],
-          ['voipResourceId', number.resourceId],
+          ['voipResourceId', number.id],
           ['verification', 'dashboard']
         ]),
         verificationOwner: 'dashboard'
@@ -452,7 +455,10 @@ export const WHATSAPP_BUSINESS_GOLDENS: readonly GoldenCase[] = [
     args: [SENDER_ID, ...PROJECT],
     command: 'project platform whatsapp-business number view',
     route: {
-      body: withNewField({ ...sender, detail: withNewField(sender.detail) }),
+      body: withNewField({
+        ...sender,
+        detail: withNewField(sender.detail)
+      } satisfies Resource),
       method: 'GET',
       path: `${RESOURCES}/${SENDER_ID}`
     },

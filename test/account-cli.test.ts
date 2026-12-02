@@ -1,9 +1,18 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ApiError, type GetAccountOutput, TransportError } from '@photon-ai/api'
+import {
+  ApiError,
+  type CommitAccountProfilePictureOutput,
+  type CreateAccountProfilePictureUploadOutput,
+  type GetAccountOutput,
+  type ResetAccountProfilePictureOutput,
+  TransportError,
+  type UpdateAccountOutput
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import type { AccountScope } from '../src/account/service.ts'
 import { runCli } from '../src/main.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import {
   asProjectScope,
   cliInvoker,
@@ -13,19 +22,18 @@ import {
   unusedDeviceScope
 } from './project-test-support.ts'
 
-const accountFixture: GetAccountOutput = {
+const accountFixture = {
   accountId: 'account_123',
   createdAt: '2026-07-01T00:00:00.000Z',
   deletedAt: null,
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: '+14155550123',
   phoneVerifiedAt: '2026-07-02T00:00:00.000Z',
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: '2026-07-03T00:00:00.000Z'
-}
+} satisfies Declared<GetAccountOutput>
 
 const ONBOARDED_LINE = /^\s*Onboarded\b/mu
 
@@ -57,19 +65,19 @@ const accountMocks = (): AccountMocks => {
       formFields: { key: 'account/avatar.png', policy: 'signed-policy' },
       uploadId: 'upload_123',
       uploadUrl: 'https://uploads.example.test/'
-    })
+    } satisfies Declared<CreateAccountProfilePictureUploadOutput>)
   )
   const commitProfilePicture = vi.fn<AccountScope['commitProfilePicture']>(() =>
     Promise.resolve({
       ...accountFixture,
       pictureUrl: 'https://images.example.test/new.png'
-    })
+    } satisfies Declared<CommitAccountProfilePictureOutput>)
   )
   const resetProfilePicture = vi.fn<AccountScope['resetProfilePicture']>(() =>
     Promise.resolve({
       ...accountFixture,
       pictureUrl: 'https://images.example.test/default.png'
-    })
+    } satisfies Declared<ResetAccountProfilePictureOutput>)
   )
   return {
     commitProfilePicture,
@@ -96,7 +104,7 @@ describe('account CLI contract', () => {
   test('prints the account Photon returns, with a field the SDK does not declare yet', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = accountMocks()
-    const returned = { ...accountFixture, addedByNewerApi: 'from-a-newer-api' }
+    const returned = withNewField(accountFixture)
     mocks.get.mockResolvedValueOnce(returned)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       accountScope: mocks.scope
@@ -111,8 +119,6 @@ describe('account CLI contract', () => {
   test('leaves onboarded out of the JSON when Photon does not send it, and text has no Onboarded line', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = accountMocks()
-    const { onboarded: _onboarded, ...withoutOnboarded } = accountFixture
-    mocks.get.mockResolvedValue(withoutOnboarded)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       accountScope: mocks.scope
     })
@@ -129,7 +135,7 @@ describe('account CLI contract', () => {
       stdout
     })
 
-    expect(JSON.parse(result.stdout)).toEqual(withoutOnboarded)
+    expect(JSON.parse(result.stdout)).toEqual(accountFixture)
     expect(stdout.value()).not.toMatch(ONBOARDED_LINE)
   })
 
@@ -194,7 +200,7 @@ describe('account CLI contract', () => {
       ...accountFixture,
       firstName: 'Augusta',
       lastName: null
-    })
+    } satisfies Declared<UpdateAccountOutput>)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       accountScope: mocks.scope
     })
@@ -335,7 +341,7 @@ describe('account CLI contract', () => {
       .mockResolvedValueOnce({
         ...accountFixture,
         pictureUrl: 'https://images.example.test/replayed.png'
-      })
+      } satisfies Declared<CommitAccountProfilePictureOutput>)
     const storageFetch = vi.fn<typeof globalThis.fetch>(() =>
       Promise.resolve(new Response(null, { status: 204 }))
     )
@@ -385,7 +391,7 @@ describe('account CLI contract', () => {
       formFields: { policy: 'secret-policy' },
       uploadId: 'upload_insecure',
       uploadUrl: 'http://uploads.example.test/private-target'
-    })
+    } satisfies Declared<CreateAccountProfilePictureUploadOutput>)
     const storageFetch = vi.fn<typeof globalThis.fetch>(() =>
       Promise.resolve(new Response(null, { status: 204 }))
     )
@@ -412,7 +418,10 @@ describe('account CLI contract', () => {
     const mocks = accountMocks()
     mocks.update
       .mockRejectedValueOnce(new TransportError('offline'))
-      .mockResolvedValueOnce({ ...accountFixture, firstName: 'Grace' })
+      .mockResolvedValueOnce({
+        ...accountFixture,
+        firstName: 'Grace'
+      } satisfies Declared<UpdateAccountOutput>)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       accountScope: mocks.scope
     })

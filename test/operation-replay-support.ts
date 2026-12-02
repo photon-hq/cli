@@ -5,9 +5,9 @@ import { API_ORIGIN } from '../src/auth/constants.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
 import { OperationRepository } from '../src/operation/repository.ts'
 import {
-  OPERATION_DEFINITIONS,
   type OperationIntent,
   type OperationRecord,
+  operationDefinition,
   requestFingerprint
 } from '../src/operation/types.ts'
 import type { OrganizationScope } from '../src/organization/service.ts'
@@ -53,7 +53,7 @@ export const expectReplayRefused = async ({
       intent,
       operationId: `op_${randomUUID()}`,
       replayable: true,
-      replayPolicy: OPERATION_DEFINITIONS[intent.kind].replayPolicy,
+      replayPolicy: operationDefinition(intent).replayPolicy,
       requestFingerprint: requestFingerprint(intent),
       status: 'outcome-unknown',
       updatedAt: timestamp

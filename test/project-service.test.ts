@@ -2,6 +2,16 @@ import { truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   ApiError,
+  type ConnectEmailDomainOutput,
+  type CreateAgentProfileAvatarUploadOutput,
+  type GetBillingOperationOutput,
+  type GetOperationOutput,
+  type GetProjectOutput,
+  type GetResourceOutput,
+  type ListOperationsOutput,
+  type ListProjectPlatformsOutput,
+  type ListProjectsOutput,
+  type ListResourcesOutput,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
@@ -13,70 +23,80 @@ import {
   isBillingOperationInProgress,
   ProjectService
 } from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 import {
+  asOrganizationRawScope,
   asOrganizationScope,
   asProjectRawScope,
   asProjectScope,
   createAuthenticatedConfig,
-  instantPollClock
+  instantPollClock,
+  rawCreated
 } from './project-test-support.ts'
 
 const timestamp = '2026-07-31T18:00:00.000Z'
-const project = (projectId: string) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/avatar.png',
-    firstName: 'Photon',
-    lastName: null
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  flags: [],
-  name: projectId,
-  organizationId: 'pho_org_00000000000000000000000001',
-  projectId,
-  slug: projectId,
-  updatedAt: timestamp
-})
+const project = (projectId: string) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/avatar.png',
+      firstName: 'Photon',
+      lastName: null
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name: projectId,
+    organizationId: 'pho_org_00000000000000000000000001',
+    projectId,
+    slug: projectId,
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
 
 const platformResource = (
   index: number,
   abilities: string[] = ['sms'],
   type = 'voip_line'
-) => ({
-  abilities,
-  createdAt: timestamp,
-  detail: { phoneNumber: '+14155550125' },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: `resource_${index.toString()}`,
-  state: 'active',
-  type,
-  updatedAt: timestamp
-})
+) =>
+  ({
+    abilities,
+    createdAt: timestamp,
+    detail: { phoneNumber: '+14155550125' },
+    id: `resource_${index.toString()}`,
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type,
+    updatedAt: timestamp
+  }) satisfies Declared<GetResourceOutput>
+
+type OperationState = Declared<
+  NonNullable<GetOperationOutput>
+>['operation']['state']
 
 const resourceOperation = (
-  state: string,
+  state: OperationState,
   operationId = 'remote_operation_1',
   resourceType = 'voip_line'
-) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType,
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType,
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies Declared<NonNullable<GetOperationOutput>['operation']>
 
 const releaseOperation = (
-  state: string,
+  state: OperationState,
   operationId: string,
-  released: { resourceId: string; type: string }
-) => ({
-  ...resourceOperation(state, operationId, released.type),
-  resourceId: released.resourceId,
-  type: 'resource.release'
-})
+  released: { id: string; type: string }
+) =>
+  ({
+    ...resourceOperation(state, operationId, released.type),
+    resourceId: released.id,
+    type: 'resource.release'
+  }) satisfies Declared<NonNullable<GetOperationOutput>['operation']>
 
 const rawResponse = <Result>(data: Result, retryAfter = '5', status = 202) => ({
   data,
@@ -157,19 +177,19 @@ describe('project service', () => {
       paymentAction: null,
       resolvedAt: null,
       result: null,
-      status: 'pending' as const,
+      status: 'pending',
       submittedAt: timestamp
-    }
+    } satisfies Declared<GetBillingOperationOutput>
     const succeeded = {
       ...pending,
       resolvedAt: timestamp,
       result: {
         effectiveAt: null,
-        type: 'version' as const,
+        type: 'version',
         version: 'version_1'
       },
-      status: 'succeeded' as const
-    }
+      status: 'succeeded'
+    } satisfies Declared<GetBillingOperationOutput>
     const getOperation = vi
       .fn()
       .mockResolvedValueOnce(pending)
@@ -200,8 +220,12 @@ describe('project service', () => {
         displayName: 'SMS',
         type: 'sms'
       }
-    ]
-    const listProjectPlatforms = vi.fn(() => Promise.resolve({ platforms }))
+    ] satisfies Declared<NonNullable<ListProjectPlatformsOutput>['platforms']>
+    const listProjectPlatforms = vi.fn(() =>
+      Promise.resolve({
+        platforms
+      } satisfies Declared<ListProjectPlatformsOutput>)
+    )
     const { request } = createRequest()
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
@@ -215,7 +239,7 @@ describe('project service', () => {
       platforms
     })
     expect(listProjectPlatforms).toHaveBeenCalledWith(
-      { path: { id: 'pho_prj_00000000000000000000000001' } },
+      { path: { projectId: 'pho_prj_00000000000000000000000001' } },
       undefined
     )
   })
@@ -243,8 +267,8 @@ describe('project service', () => {
     expect(cancelOperation).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
-          operationId: operation.operationId
+          operationId: operation.operationId,
+          projectId: 'pho_prj_00000000000000000000000001'
         }
       },
       undefined
@@ -260,11 +284,11 @@ describe('project service', () => {
           project('pho_prj_00000000000000000000000001'),
           project('pho_prj_00000000000000000000000002')
         ]
-      })
+      } satisfies Declared<ListProjectsOutput>)
       .mockResolvedValueOnce({
         nextPageToken: 'page_3',
         projects: [project('pho_prj_00000000000000000000000003')]
-      })
+      } satisfies Declared<ListProjectsOutput>)
     const { request } = createRequest()
     const service = new ProjectService({
       organizationScope: asOrganizationScope({ projects: { list } }),
@@ -308,12 +332,12 @@ describe('project service', () => {
         projects: Array.from({ length: 100 }, (_, index) =>
           project(`project_${index.toString()}`)
         )
-      })
+      } satisfies Declared<ListProjectsOutput>)
       .mockResolvedValueOnce({
         projects: Array.from({ length: 20 }, (_, index) =>
           project(`project_${(index + 100).toString()}`)
         )
-      })
+      } satisfies Declared<ListProjectsOutput>)
     const { request } = createRequest()
     const service = new ProjectService({
       organizationScope: asOrganizationScope({ projects: { list } }),
@@ -354,13 +378,17 @@ describe('project service', () => {
         resources: Array.from({ length: 200 }, (_, index) =>
           platformResource(index)
         )
-      })
+      } satisfies Declared<ListResourcesOutput>)
       .mockResolvedValueOnce({
         resources: Array.from({ length: 20 }, (_, index) =>
           platformResource(index + 200)
         )
-      })
-    const listOperations = vi.fn(() => Promise.resolve({ operations: [] }))
+      } satisfies Declared<ListResourcesOutput>)
+    const listOperations = vi.fn(() =>
+      Promise.resolve({
+        operations: []
+      } satisfies Declared<ListOperationsOutput>)
+    )
     const { request } = createRequest()
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
@@ -377,13 +405,13 @@ describe('project service', () => {
       }
     )
     expect(result.resources).toHaveLength(220)
-    expect(result.resources[0]?.resourceId).toBe('resource_0')
-    expect(result.resources.at(-1)?.resourceId).toBe('resource_219')
+    expect(result.resources[0]?.id).toBe('resource_0')
+    expect(result.resources.at(-1)?.id).toBe('resource_219')
     expect(result.provisioning).toEqual([])
     expect(listResources).toHaveBeenNthCalledWith(
       1,
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: { ability: 'sms', pageSize: 200, pageToken: 'start' }
       },
       undefined
@@ -391,14 +419,14 @@ describe('project service', () => {
     expect(listResources).toHaveBeenNthCalledWith(
       2,
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: { ability: 'sms', pageSize: 20, pageToken: 'next' }
       },
       undefined
     )
     expect(listOperations).toHaveBeenCalledWith(
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: {
           pageSize: 200,
           state: 'pending,running',
@@ -414,7 +442,7 @@ describe('project service', () => {
       Promise.resolve({
         nextPageToken: 'repeated',
         resources: [platformResource(1)]
-      })
+      } satisfies Declared<ListResourcesOutput>)
     )
     const { request } = createRequest()
     const service = new ProjectService({
@@ -422,7 +450,10 @@ describe('project service', () => {
       request,
       scope: asProjectScope({
         platforms: {
-          listOperations: () => Promise.resolve({ operations: [] }),
+          listOperations: () =>
+            Promise.resolve({
+              operations: []
+            } satisfies Declared<ListOperationsOutput>),
           listResources
         }
       })
@@ -448,10 +479,10 @@ describe('project service', () => {
           resourceOperation('running', 'imessage_running', 'cosmos_line'),
           resourceOperation('succeeded', 'sms_succeeded')
         ]
-      })
+      } satisfies Declared<ListOperationsOutput>)
       .mockResolvedValueOnce({
         operations: [resourceOperation('running', 'sms_running')]
-      })
+      } satisfies Declared<ListOperationsOutput>)
     const { request } = createRequest()
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
@@ -459,7 +490,10 @@ describe('project service', () => {
       scope: asProjectScope({
         platforms: {
           listOperations,
-          listResources: () => Promise.resolve({ resources: [] })
+          listResources: () =>
+            Promise.resolve({
+              resources: []
+            } satisfies Declared<ListResourcesOutput>)
         }
       })
     })
@@ -479,7 +513,7 @@ describe('project service', () => {
     expect(listOperations).toHaveBeenNthCalledWith(
       2,
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: {
           pageSize: 200,
           pageToken: 'operations-next',
@@ -496,7 +530,7 @@ describe('project service', () => {
       Promise.resolve({
         nextPageToken: 'repeated',
         operations: [resourceOperation('pending')]
-      })
+      } satisfies Declared<ListOperationsOutput>)
     )
     const { request } = createRequest()
     const service = new ProjectService({
@@ -505,7 +539,10 @@ describe('project service', () => {
       scope: asProjectScope({
         platforms: {
           listOperations,
-          listResources: () => Promise.resolve({ resources: [] })
+          listResources: () =>
+            Promise.resolve({
+              resources: []
+            } satisfies Declared<ListResourcesOutput>)
         }
       })
     })
@@ -527,7 +564,7 @@ describe('project service', () => {
       return Promise.resolve({
         nextPageToken: `operations_${pageNumber.toString()}`,
         operations: []
-      })
+      } satisfies Declared<ListOperationsOutput>)
     })
     const { request } = createRequest()
     const service = new ProjectService({
@@ -536,7 +573,10 @@ describe('project service', () => {
       scope: asProjectScope({
         platforms: {
           listOperations,
-          listResources: () => Promise.resolve({ resources: [] })
+          listResources: () =>
+            Promise.resolve({
+              resources: []
+            } satisfies Declared<ListResourcesOutput>)
         }
       })
     })
@@ -557,7 +597,9 @@ describe('project service', () => {
   test('does not request operations for PSTN voice resources', async () => {
     const listOperations = vi.fn()
     const listResources = vi.fn(() =>
-      Promise.resolve({ resources: [platformResource(1, ['pstn_voice'])] })
+      Promise.resolve({
+        resources: [platformResource(1, ['pstn_voice'])]
+      } satisfies Declared<ListResourcesOutput>)
     )
     const { request } = createRequest()
     const service = new ProjectService({
@@ -576,7 +618,7 @@ describe('project service', () => {
     expect(listOperations).not.toHaveBeenCalled()
     expect(listResources).toHaveBeenCalledWith(
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: { ability: 'pstn_voice', pageSize: 1 }
       },
       undefined
@@ -588,7 +630,7 @@ describe('project service', () => {
       Promise.resolve({
         nextPageToken: 'repeated',
         projects: [project('pho_prj_00000000000000000000000110')]
-      })
+      } satisfies Declared<ListProjectsOutput>)
     )
     const { request } = createRequest()
     const service = new ProjectService({
@@ -605,10 +647,16 @@ describe('project service', () => {
     expect(list).toHaveBeenCalledTimes(2)
   })
 
-  test('stops pagination when a page is empty despite a continuation', async () => {
-    const list = vi.fn(() =>
-      Promise.resolve({ nextPageToken: 'unexpected', projects: [] })
-    )
+  test('follows an empty page that has a continuation', async () => {
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        nextPageToken: 'page_2',
+        projects: []
+      } satisfies Declared<ListProjectsOutput>)
+      .mockResolvedValueOnce({
+        projects: [project('pho_prj_00000000000000000000000001')]
+      } satisfies Declared<ListProjectsOutput>)
     const { request } = createRequest()
     const service = new ProjectService({
       organizationScope: asOrganizationScope({ projects: { list } }),
@@ -619,19 +667,26 @@ describe('project service', () => {
     await expect(
       service.list('pho_org_00000000000000000000000001', {}, { limit: 2 })
     ).resolves.toEqual({
-      projects: []
+      projects: [project('pho_prj_00000000000000000000000001')]
     })
-    expect(list).toHaveBeenCalledOnce()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(list).toHaveBeenLastCalledWith(
+      {
+        path: { organizationId: 'pho_org_00000000000000000000000001' },
+        query: { pageSize: 2, pageToken: 'page_2' }
+      },
+      undefined
+    )
   })
 
-  test('caps pagination requests when continuation tokens remain unique', async () => {
+  test('stops at the page cap and returns the next page token', async () => {
     let pageNumber = 0
     const list = vi.fn(() => {
       pageNumber += 1
       return Promise.resolve({
         nextPageToken: `page_${pageNumber.toString()}`,
         projects: [project(`project_${pageNumber.toString()}`)]
-      })
+      } satisfies Declared<ListProjectsOutput>)
     })
     const { request } = createRequest()
     const service = new ProjectService({
@@ -640,12 +695,13 @@ describe('project service', () => {
       scope: asProjectScope({})
     })
 
-    await expect(
-      service.list('pho_org_00000000000000000000000001', {}, { limit: 101 })
-    ).rejects.toMatchObject({
-      code: 'PROJECT_PROTOCOL_ERROR',
-      message: 'Photon returned too many project pagination pages.'
-    })
+    const result = await service.list(
+      'pho_org_00000000000000000000000001',
+      {},
+      { limit: 101 }
+    )
+    expect(result.projects).toHaveLength(100)
+    expect(result.nextPageToken).toBe('page_100')
     expect(list).toHaveBeenCalledTimes(100)
   })
 
@@ -659,10 +715,13 @@ describe('project service', () => {
     const create = vi
       .fn()
       .mockRejectedValueOnce(unauthorized)
-      .mockResolvedValueOnce(project('pho_prj_00000000000000000000000001'))
+      .mockResolvedValueOnce(
+        rawCreated(project('pho_prj_00000000000000000000000001'))
+      )
     const { request, tokenManager } = createRequest()
     const service = new ProjectService({
-      organizationScope: asOrganizationScope({ projects: { create } }),
+      organizationRawScope: asOrganizationRawScope({ projects: { create } }),
+      organizationScope: asOrganizationScope(),
       request,
       scope: asProjectScope({})
     })
@@ -674,7 +733,7 @@ describe('project service', () => {
         'test-project'
       )
     ).resolves.toMatchObject({
-      projectId: 'pho_prj_00000000000000000000000001'
+      project: { projectId: 'pho_prj_00000000000000000000000001' }
     })
     expect(create).toHaveBeenCalledTimes(2)
     const firstKey = create.mock.calls[0]?.[0].headers.idempotencyKey
@@ -694,10 +753,13 @@ describe('project service', () => {
     const create = vi
       .fn()
       .mockRejectedValueOnce(unauthorized)
-      .mockResolvedValueOnce(project('pho_prj_00000000000000000000000001'))
+      .mockResolvedValueOnce(
+        rawCreated(project('pho_prj_00000000000000000000000001'))
+      )
     const { request } = createRequest()
     const service = new ProjectService({
-      organizationScope: asOrganizationScope({ projects: { create } }),
+      organizationRawScope: asOrganizationRawScope({ projects: { create } }),
+      organizationScope: asOrganizationScope(),
       request,
       scope: asProjectScope({})
     })
@@ -710,7 +772,7 @@ describe('project service', () => {
         'automation-create-alpha'
       )
     ).resolves.toMatchObject({
-      projectId: 'pho_prj_00000000000000000000000001'
+      project: { projectId: 'pho_prj_00000000000000000000000001' }
     })
     expect(create).toHaveBeenCalledTimes(2)
     expect(create.mock.calls[0]?.[0].headers.idempotencyKey).toBe(
@@ -736,7 +798,7 @@ describe('project service', () => {
       Promise.resolve({
         operation: resourceOperation('succeeded'),
         resource: platformResource(1)
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { request, tokenManager } = createRequest()
     const clock = instantPollClock()
@@ -758,12 +820,12 @@ describe('project service', () => {
         'sms-purchase-key',
         accepted
       )
-    ).resolves.toMatchObject({ resource: { resourceId: 'resource_1' } })
+    ).resolves.toMatchObject({ resource: { id: 'resource_1' } })
     expect(purchaseSmsNumber).toHaveBeenCalledTimes(2)
     expect(purchaseSmsNumber.mock.calls[0]?.[0]).toEqual({
       body: { countryCode: 'US' },
       headers: { idempotencyKey: 'sms-purchase-key' },
-      path: { id: 'pho_prj_00000000000000000000000001' }
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
     })
     expect(purchaseSmsNumber.mock.calls[1]?.[0]).toEqual(
       purchaseSmsNumber.mock.calls[0]?.[0]
@@ -780,11 +842,13 @@ describe('project service', () => {
     )
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: resourceOperation('running') })
+      .mockResolvedValueOnce({
+        operation: resourceOperation('running')
+      } satisfies Declared<GetOperationOutput>)
       .mockResolvedValueOnce({
         operation: resourceOperation('succeeded'),
         resource: platformResource(1)
-      })
+      } satisfies Declared<GetOperationOutput>)
     const { request } = createRequest()
     const clock = instantPollClock()
     const service = new ProjectService({
@@ -827,8 +891,10 @@ describe('project service', () => {
         automaticSetup: emailAutomaticSetup,
         dnsRecords: emailDnsRecords
       }
-    }
-    const getOperation = vi.fn(() => Promise.resolve({ operation }))
+    } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
+    const getOperation = vi.fn(() =>
+      Promise.resolve({ operation } satisfies Declared<GetOperationOutput>)
+    )
     const { request } = createRequest()
     const clock = instantPollClock()
     const accepted = vi.fn(() => Promise.resolve())
@@ -858,7 +924,7 @@ describe('project service', () => {
       {
         body: { domain: 'example.com' },
         headers: { idempotencyKey: 'email-connect-key' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -875,8 +941,10 @@ describe('project service', () => {
         dnsRecords: emailDnsRecords,
         verification: emailVerification
       }
-    }
-    const getOperation = vi.fn(() => Promise.resolve({ operation }))
+    } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
+    const getOperation = vi.fn(() =>
+      Promise.resolve({ operation } satisfies Declared<GetOperationOutput>)
+    )
     const { request } = createRequest()
     const clock = instantPollClock()
     const service = new ProjectService({
@@ -905,16 +973,21 @@ describe('project service', () => {
     const runningOperation = {
       ...resourceOperation('running', 'email_operation_1', 'email_domain'),
       detail: { dnsRecords: emailDnsRecords }
-    }
+    } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
     const succeededOperation = {
       ...runningOperation,
       state: 'succeeded'
-    }
+    } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
     const resource = platformResource(1, ['email'], 'email_domain')
     const getOperation = vi
       .fn()
-      .mockResolvedValueOnce({ operation: runningOperation })
-      .mockResolvedValueOnce({ operation: succeededOperation, resource })
+      .mockResolvedValueOnce({
+        operation: runningOperation
+      } satisfies Declared<GetOperationOutput>)
+      .mockResolvedValueOnce({
+        operation: succeededOperation,
+        resource
+      } satisfies Declared<GetOperationOutput>)
     const { request } = createRequest()
     const clock = instantPollClock()
     const service = new ProjectService({
@@ -976,7 +1049,7 @@ describe('project service', () => {
       polled: {
         ...resourceOperation('running', 'email_operation_1', 'email_domain'),
         type: 'resource.release'
-      }
+      } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
     }
   ])('rejects an email-domain poll that returns $kind', async ({ polled }) => {
     const connectEmailDomain = vi.fn(() =>
@@ -986,7 +1059,11 @@ describe('project service', () => {
         )
       )
     )
-    const getOperation = vi.fn(() => Promise.resolve({ operation: polled }))
+    const getOperation = vi.fn(() =>
+      Promise.resolve({
+        operation: polled
+      } satisfies Declared<GetOperationOutput>)
+    )
     const { request } = createRequest()
     const clock = instantPollClock()
     const service = new ProjectService({
@@ -1017,7 +1094,7 @@ describe('project service', () => {
         rawResponse({
           ...resourceOperation('pending', 'email_operation_1', 'email_domain'),
           type: 'resource.release'
-        })
+        } satisfies Declared<ConnectEmailDomainOutput>)
       )
     )
     const getOperation = vi.fn()
@@ -1047,7 +1124,7 @@ describe('project service', () => {
   const emailDomainRemoval = {
     ...resourceOperation('running', 'email_operation_1', 'email_domain'),
     type: 'resource.release'
-  }
+  } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
   const waitForVerification = (service: ProjectService) =>
     service.waitForEmailDomainVerification(
       'pho_prj_00000000000000000000000001',
@@ -1087,7 +1164,9 @@ describe('project service', () => {
   ])(
     'rejects an email-domain operation that reads back as $kind when $name',
     async ({ operation, read }) => {
-      const getOperation = vi.fn(() => Promise.resolve({ operation }))
+      const getOperation = vi.fn(() =>
+        Promise.resolve({ operation } satisfies Declared<GetOperationOutput>)
+      )
       const { request } = createRequest()
       const clock = instantPollClock()
       const service = new ProjectService({
@@ -1113,7 +1192,7 @@ describe('project service', () => {
         rawResponse({
           ...resourceOperation('running', 'email_operation_1', 'email_domain'),
           detail: { dnsRecords: [{ type: 'TXT' }] }
-        })
+        } satisfies Declared<ConnectEmailDomainOutput>)
       )
     )
     const { request } = createRequest()
@@ -1149,7 +1228,7 @@ describe('project service', () => {
             },
             dnsRecords: emailDnsRecords
           }
-        })
+        } satisfies Declared<ConnectEmailDomainOutput>)
       )
     )
     const { request } = createRequest()
@@ -1186,7 +1265,7 @@ describe('project service', () => {
             },
             dnsRecords: emailDnsRecords
           }
-        })
+        } satisfies Declared<ConnectEmailDomainOutput>)
       )
     )
     const { request } = createRequest()
@@ -1219,7 +1298,7 @@ describe('project service', () => {
       Promise.resolve({
         operation: resourceOperation('succeeded'),
         resource: platformResource(1)
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { request } = createRequest()
     const clock = instantPollClock()
@@ -1252,8 +1331,8 @@ describe('project service', () => {
           status: 502,
           title: 'Number Order Failed',
           type: 'https://photon.codes/docs/problems/number-order-failed'
-        } as const
-      }
+        }
+      } satisfies Declared<NonNullable<GetOperationOutput>['operation']>
     },
     {
       expectedCode: 'PROJECT_OPERATION_CANCELLED',
@@ -1271,7 +1350,12 @@ describe('project service', () => {
         organizationScope: asOrganizationScope(),
         request,
         scope: asProjectScope({
-          platforms: { getOperation: () => Promise.resolve({ operation }) }
+          platforms: {
+            getOperation: () =>
+              Promise.resolve({
+                operation
+              } satisfies Declared<GetOperationOutput>)
+          }
         })
       })
 
@@ -1290,7 +1374,9 @@ describe('project service', () => {
 
   test('requires a successful operation to include the requested resource', async () => {
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: resourceOperation('succeeded') })
+      Promise.resolve({
+        operation: resourceOperation('succeeded')
+      } satisfies Declared<GetOperationOutput>)
     )
     const { request } = createRequest()
     const service = new ProjectService({
@@ -1317,7 +1403,7 @@ describe('project service', () => {
       Promise.resolve({
         operation: resourceOperation('succeeded'),
         resource: platformResource(1, ['pstn_voice'])
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { request } = createRequest()
     const service = new ProjectService({
@@ -1356,7 +1442,7 @@ describe('project service', () => {
           'remote_operation_1',
           platformResource(1)
         )
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { request } = createRequest()
     const clock = instantPollClock()
@@ -1385,7 +1471,7 @@ describe('project service', () => {
     expect(getResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'resource_1'
         }
       },
@@ -1394,7 +1480,7 @@ describe('project service', () => {
     expect(releaseResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'resource_1'
         }
       },
@@ -1422,7 +1508,7 @@ describe('project service', () => {
           'email_release_1',
           emailResource
         )
-      })
+      } satisfies Declared<GetOperationOutput>)
     )
     const { request } = createRequest()
     const clock = instantPollClock()
@@ -1445,7 +1531,7 @@ describe('project service', () => {
     expect(releaseResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'resource_1'
         }
       },
@@ -1513,36 +1599,41 @@ describe('project service', () => {
     {
       code: 'CHARGE_REJECTED',
       expectedCode: 'CHARGE_REJECTED',
+      retryAfterSeconds: undefined,
       retryable: false,
       status: 402
     },
     {
       code: 'NUMBER_LIMIT_REACHED',
       expectedCode: 'NUMBER_LIMIT_REACHED',
+      retryAfterSeconds: undefined,
       retryable: false,
       status: 409
     },
     {
       code: 'RATE_LIMITED',
       expectedCode: 'RATE_LIMITED',
+      retryAfterSeconds: 9,
       retryable: true,
       status: 429
     },
     {
       code: 'NUMBER_ORDER_FAILED',
       expectedCode: 'NUMBER_ORDER_FAILED',
+      retryAfterSeconds: 9,
       retryable: true,
       status: 502
     },
     {
       code: 'NUMBER_INVENTORY_EXHAUSTED',
       expectedCode: 'NUMBER_INVENTORY_EXHAUSTED',
+      retryAfterSeconds: 9,
       retryable: true,
       status: 503
     }
   ])(
     'normalizes SMS purchase error $code',
-    async ({ code, expectedCode, retryable, status }) => {
+    async ({ code, expectedCode, retryAfterSeconds, retryable, status }) => {
       const purchaseSmsNumber = vi.fn(() =>
         Promise.reject(
           new ApiError('SMS purchase failed', {
@@ -1550,7 +1641,11 @@ describe('project service', () => {
               code,
               detail: 'Safe SMS purchase failure detail.'
             },
-            headers: new Headers({ 'retry-after': '9' }),
+            headers: new Headers(
+              retryAfterSeconds === undefined
+                ? {}
+                : { 'retry-after': String(retryAfterSeconds) }
+            ),
             operationId: 'purchaseSmsNumber',
             requestId: 'request_sms_failure',
             status
@@ -1579,7 +1674,7 @@ describe('project service', () => {
         httpStatus: status,
         message: 'Safe SMS purchase failure detail.',
         requestId: 'request_sms_failure',
-        retryAfterSeconds: 9,
+        ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
         retryable
       })
     }
@@ -1770,7 +1865,8 @@ describe('project service', () => {
     const create = vi.fn(() => Promise.reject(upstreamUnavailable))
     const { request } = createRequest()
     const service = new ProjectService({
-      organizationScope: asOrganizationScope({ projects: { create } }),
+      organizationRawScope: asOrganizationRawScope({ projects: { create } }),
+      organizationScope: asOrganizationScope(),
       request,
       scope: asProjectScope({})
     })
@@ -1808,7 +1904,7 @@ describe('project service', () => {
             formFields: { key: 'avatar' },
             uploadId: 'upload_1',
             uploadUrl: 'https://storage.example.test/upload'
-          })
+          } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
         )
       }
     })
@@ -1881,7 +1977,7 @@ describe('project service', () => {
             formFields: {},
             uploadId: 'upload_1',
             uploadUrl: 'http://storage.example.test/upload'
-          })
+          } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
       }
     })
     const { request } = createRequest()
@@ -1918,7 +2014,7 @@ describe('project service', () => {
             formFields: {},
             uploadId: 'upload_1',
             uploadUrl: 'https://storage.example.test/upload'
-          })
+          } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
       }
     })
     const { request } = createRequest()

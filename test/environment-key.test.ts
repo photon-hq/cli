@@ -11,6 +11,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import type {
+  CreateAccountProfilePictureUploadOutput,
+  GetAccountOutput,
+  ListWebhookDestinationsOutput,
+  RotateWebhookSigningSecretOutput
+} from '@photon-ai/api'
 import { build } from 'esbuild'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
 import { resolveTarget } from '../scripts/build-config.mjs'
@@ -26,6 +32,7 @@ import type { SecureBackendFactory } from '../src/auth/storage/repository.ts'
 import { CliError } from '../src/core/errors.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import { photonKey } from './key-support.ts'
 import {
@@ -57,12 +64,11 @@ const ACCOUNT = {
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: '2026-07-01T00:00:00.000Z'
-}
+} satisfies Declared<GetAccountOutput>
 
 interface Exchange {
   authorization: string | undefined
@@ -122,7 +128,9 @@ const fakeApi = async (
 }
 
 const emptyWebhookList: Handler = (_request, response) =>
-  writeJson(response, { destinations: [] })
+  writeJson(response, {
+    destinations: []
+  } satisfies Declared<ListWebhookDestinationsOutput>)
 
 const problem =
   (status: number, title: string): Handler =>
@@ -502,7 +510,7 @@ describe('the API token variable', () => {
             formFields: { key: 'account/avatar.png' },
             uploadId: 'pho_upl_00000000000000000000000000',
             uploadUrl: 'https://uploads.example.test/account-avatar'
-          },
+          } satisfies Declared<CreateAccountProfilePictureUploadOutput>,
           201
         )
         return
@@ -764,7 +772,7 @@ describe('the API token variable', () => {
       writeJson(response, {
         previousSecretExpiresAt: '2026-01-02T00:00:00.000Z',
         signingSecret
-      })
+      } satisfies Declared<RotateWebhookSigningSecretOutput>)
     )
     const before = await snapshot(configDirectory)
     const stderr = collector()

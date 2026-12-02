@@ -1,10 +1,20 @@
 import { Readable } from 'node:stream'
-import { ApiError, ResponseValidationError } from '@photon-ai/api'
+import {
+  ApiError,
+  type GetOperationOutput,
+  type GetResourceOutput,
+  type ListOperationsOutput,
+  type ListResourcesOutput,
+  type RawResponse,
+  ResponseValidationError
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { ReadableInput } from '../src/core/input.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { ProjectScope } from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 import {
   apiCalls,
   asOrganizationScope,
@@ -23,38 +33,47 @@ const OPERATION_ID = 'pho_opr_01h455vb4pex5vsknk084sn02q'
 const SETUP_URL = 'https://t.me/PhotonManagerBot?start=setup_token-1'
 const QR = '<qr code>'
 
-const operation = (state: string, overrides: Record<string, unknown> = {}) => ({
-  cancellable: state === 'pending',
-  createdAt: timestamp,
-  ...(state === 'pending' || state === 'running'
-    ? { detail: { setupUrl: SETUP_URL } }
-    : {}),
-  operationId: OPERATION_ID,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType: 'telegram_bot',
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp,
-  ...overrides
-})
+type DeclaredOperation = Declared<NonNullable<GetOperationOutput>['operation']>
 
-const bot = (detail: Record<string, unknown> = {}) => ({
-  abilities: ['telegram'],
-  createdAt: timestamp,
-  detail: {
-    displayName: 'Alex Support',
-    url: 'https://t.me/AlexSupportBot',
-    username: 'AlexSupportBot',
-    ...detail
-  },
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000031',
-  state: 'active',
-  type: 'telegram_bot',
-  updatedAt: timestamp
-})
+const operation = (
+  state: DeclaredOperation['state'],
+  overrides: Partial<DeclaredOperation> = {}
+) =>
+  ({
+    cancellable: state === 'pending',
+    createdAt: timestamp,
+    ...(state === 'pending' || state === 'running'
+      ? { detail: { setupUrl: SETUP_URL } }
+      : {}),
+    operationId: OPERATION_ID,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType: 'telegram_bot',
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies DeclaredOperation
 
-const rawResponse = <Result>(data: Result) => ({
+const bot = (detail: Record<string, unknown> = {}) =>
+  ({
+    abilities: ['telegram'],
+    createdAt: timestamp,
+    detail: {
+      displayName: 'Alex Support',
+      url: 'https://t.me/AlexSupportBot',
+      username: 'AlexSupportBot',
+      ...detail
+    },
+    id: 'pho_res_00000000000000000000000031',
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type: 'telegram_bot',
+    updatedAt: timestamp
+  }) satisfies Declared<GetResourceOutput>
+
+const rawResponse = (
+  data: DeclaredOperation
+): RawResponse<DeclaredOperation> => ({
   data,
   headers: new Headers({ 'retry-after': '5' }),
   status: 202
@@ -68,22 +87,23 @@ const terminal = (): ReadableInput => {
 
 const createScope = () => {
   const platforms = {
-    getOperation: vi.fn(() =>
-      Promise.resolve<{
-        operation: ReturnType<typeof operation>
-        resource?: ReturnType<typeof bot>
-      }>({
+    getOperation: vi.fn<ProjectScope['platforms']['getOperation']>(() =>
+      Promise.resolve({
         operation: operation('succeeded'),
         resource: bot()
-      })
+      } satisfies Declared<GetOperationOutput>)
     ),
     getResource: vi.fn(() => Promise.resolve(bot())),
-    listOperations: vi.fn(() =>
-      Promise.resolve<{ operations: ReturnType<typeof operation>[] }>({
+    listOperations: vi.fn<ProjectScope['platforms']['listOperations']>(() =>
+      Promise.resolve({
         operations: []
-      })
+      } satisfies Declared<ListOperationsOutput>)
     ),
-    listResources: vi.fn(() => Promise.resolve({ resources: [bot()] }))
+    listResources: vi.fn(() =>
+      Promise.resolve({
+        resources: [bot()]
+      } satisfies Declared<ListResourcesOutput>)
+    )
   }
   const raw = {
     connectTelegramBot: vi.fn(() =>
@@ -183,7 +203,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
       const scope = createScope()
       scope.platforms.getOperation.mockResolvedValueOnce({
         operation: operation('running')
-      })
+      } satisfies Declared<GetOperationOutput>)
       const result = await invoke(
         ['connect', '--idempotency-key', 'telegram-parity', '--yes', ...flags],
         scope
@@ -223,7 +243,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     expect(JSON.parse(json.stdout)).toMatchObject({
       operation: { state: 'succeeded' },
       resource: {
-        resourceId: 'pho_res_00000000000000000000000031',
+        id: 'pho_res_00000000000000000000000031',
         state: 'active'
       }
     })
@@ -255,7 +275,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
       {
         body: {},
         headers: { idempotencyKey: 'telegram-key' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -267,7 +287,9 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
 
   test('opens nothing for JSON automation that passes --no-browser', async () => {
     const scope = createScope()
-    scope.platforms.listResources.mockResolvedValueOnce({ resources: [] })
+    scope.platforms.listResources.mockResolvedValueOnce({
+      resources: []
+    } satisfies Declared<ListResourcesOutput>)
 
     const result = await invoke(
       ['connect', '--no-browser', '--no-wait', '--json'],
@@ -284,10 +306,16 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
 
   test('opens the link, shows a code to scan and waits for the bot', async () => {
     const scope = createScope()
-    scope.platforms.listResources.mockResolvedValueOnce({ resources: [] })
+    scope.platforms.listResources.mockResolvedValueOnce({
+      resources: []
+    } satisfies Declared<ListResourcesOutput>)
     scope.platforms.getOperation
-      .mockResolvedValueOnce({ operation: operation('pending') })
-      .mockResolvedValueOnce({ operation: operation('running') })
+      .mockResolvedValueOnce({
+        operation: operation('pending')
+      } satisfies Declared<GetOperationOutput>)
+      .mockResolvedValueOnce({
+        operation: operation('running')
+      } satisfies Declared<GetOperationOutput>)
 
     const result = await invoke(['connect'], scope, { interactive: true })
 
@@ -307,10 +335,12 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
 
   test('still shows the code to scan when an AI agent runs it in a terminal', async () => {
     const scope = createScope()
-    scope.platforms.listResources.mockResolvedValueOnce({ resources: [] })
+    scope.platforms.listResources.mockResolvedValueOnce({
+      resources: []
+    } satisfies Declared<ListResourcesOutput>)
     scope.platforms.getOperation.mockResolvedValueOnce({
       operation: operation('running')
-    })
+    } satisfies Declared<GetOperationOutput>)
 
     const result = await invoke(['connect'], scope, {
       env: { CODEX_CI: '1' },
@@ -320,6 +350,26 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     expect(result.mfaQr).toHaveBeenCalledExactlyOnceWith(SETUP_URL)
     expect(result.stdout).toContain(QR)
     expect(result.stdout).toContain('Connected @AlexSupportBot.')
+    expect(result.exitCodes).toEqual([])
+  })
+
+  test('leaves the code to scan out with standard output piped at a terminal', async () => {
+    const scope = createScope()
+    scope.platforms.listResources.mockResolvedValueOnce({ resources: [] })
+    scope.platforms.getOperation.mockResolvedValueOnce({
+      operation: operation('running')
+    })
+    const stdout = collector(false)
+
+    const result = await invoke(['connect'], scope, {
+      interactive: true,
+      stdout
+    })
+
+    expect(result.mfaQr).not.toHaveBeenCalled()
+    expect(stdout.value()).toContain(SETUP_URL)
+    expect(stdout.value()).not.toContain(QR)
+    expect(stdout.value()).toContain('Connected @AlexSupportBot.')
     expect(result.exitCodes).toEqual([])
   })
 
@@ -365,7 +415,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     const scope = createScope()
     scope.platforms.listOperations.mockResolvedValue({
       operations: [operation('pending')]
-    })
+    } satisfies Declared<ListOperationsOutput>)
     const confirm = vi.fn(() => Promise.resolve(false))
 
     const result = await invoke(['connect', '--no-wait'], scope, {
@@ -448,7 +498,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
       operation: operation('pending', {
         detail: { displayName: 'Alex Support', setupUrl: SETUP_URL }
       })
-    })
+    } satisfies Declared<GetOperationOutput>)
 
     const result = await invoke(['connect', '--no-wait', '--yes'], scope)
 
@@ -519,8 +569,12 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
   test('fails when the setup is cancelled while waiting', async () => {
     const scope = createScope()
     scope.platforms.getOperation
-      .mockResolvedValueOnce({ operation: operation('pending') })
-      .mockResolvedValueOnce({ operation: operation('cancelled') })
+      .mockResolvedValueOnce({
+        operation: operation('pending')
+      } satisfies Declared<GetOperationOutput>)
+      .mockResolvedValueOnce({
+        operation: operation('cancelled')
+      } satisfies Declared<GetOperationOutput>)
 
     const result = await invoke(['connect', '--no-browser', '--yes'], scope)
 
@@ -532,8 +586,12 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
   test('prints only the error document when the setup is cancelled while waiting with --json', async () => {
     const scope = createScope()
     scope.platforms.getOperation
-      .mockResolvedValueOnce({ operation: operation('pending') })
-      .mockResolvedValueOnce({ operation: operation('cancelled') })
+      .mockResolvedValueOnce({
+        operation: operation('pending')
+      } satisfies Declared<GetOperationOutput>)
+      .mockResolvedValueOnce({
+        operation: operation('cancelled')
+      } satisfies Declared<GetOperationOutput>)
 
     const result = await invoke(
       ['connect', '--no-browser', '--json', '--yes'],
@@ -552,7 +610,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
 })
 
 describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
-  test.each([['view'], ['disconnect', bot().resourceId, '--yes']])(
+  test.each([['view'], ['disconnect', bot().id, '--yes']])(
     'does not change a connection after a failed read: %j',
     async (...args) => {
       const scope = createScope()
@@ -576,15 +634,19 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
       'an unfinished disconnect after retirement',
       [
         operation('running', {
-          resourceId: bot().resourceId,
+          resourceId: bot().id,
           type: 'resource.release'
         })
       ]
     ]
   ])('fails current view with %s and no bot', async (_name, operations) => {
     const scope = createScope()
-    scope.platforms.listResources.mockResolvedValue({ resources: [] })
-    scope.platforms.listOperations.mockResolvedValue({ operations })
+    scope.platforms.listResources.mockResolvedValue({
+      resources: []
+    } satisfies Declared<ListResourcesOutput>)
+    scope.platforms.listOperations.mockResolvedValue({
+      operations
+    } satisfies Declared<ListOperationsOutput>)
     const result = await invoke(['view', '--json'], scope)
     expect(result.exitCodes).toEqual([1])
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -608,12 +670,10 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
     async (type) => {
       const scope = createScope()
       scope.platforms.listOperations.mockResolvedValue({
-        operations: [
-          operation('running', { resourceId: bot().resourceId, type })
-        ]
-      })
+        operations: [operation('running', { resourceId: bot().id, type })]
+      } satisfies Declared<ListOperationsOutput>)
       const current = await invoke(['view', '--json'], scope)
-      const explicit = await invoke(['view', bot().resourceId, '--json'], scope)
+      const explicit = await invoke(['view', bot().id, '--json'], scope)
       expect(current.exitCodes).toEqual([])
       expect(explicit.exitCodes).toEqual([])
       expect(JSON.parse(current.stdout)).toEqual(JSON.parse(explicit.stdout))
@@ -621,7 +681,7 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
       expect(scope.platforms.listOperations).not.toHaveBeenCalled()
       expect(scope.platforms.listResources).toHaveBeenCalledWith(
         {
-          path: { id: bot().projectId },
+          path: { projectId: bot().projectId },
           query: { pageSize: 2, state: 'active', type: 'telegram_bot' }
         },
         undefined
@@ -632,11 +692,8 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
   test('rejects a list with two current bots', async () => {
     const scope = createScope()
     scope.platforms.listResources.mockResolvedValue({
-      resources: [
-        bot(),
-        { ...bot(), resourceId: 'pho_res_00000000000000000000000032' }
-      ]
-    })
+      resources: [bot(), { ...bot(), id: 'pho_res_00000000000000000000000032' }]
+    } satisfies Declared<ListResourcesOutput>)
     const result = await invoke(['list', '--json'], scope)
     expect(result.exitCodes).toEqual([1])
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -646,13 +703,16 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
 
   test('lists the current disabled bot and setups with the existing JSON shape', async () => {
     const scope = createScope()
-    const disabledBot = { ...bot(), abilities: [] }
+    const disabledBot = {
+      ...bot(),
+      abilities: []
+    } satisfies Declared<GetResourceOutput>
     scope.platforms.listResources.mockResolvedValue({
       resources: [disabledBot]
-    })
+    } satisfies Declared<ListResourcesOutput>)
     scope.platforms.listOperations.mockResolvedValue({
       operations: [operation('pending')]
-    })
+    } satisfies Declared<ListOperationsOutput>)
 
     const json = await invoke(['list', '--json'], scope)
     const human = await invoke(['list'], scope)
@@ -663,7 +723,7 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
     })
     expect(scope.platforms.listResources).toHaveBeenCalledWith(
       {
-        path: { id: 'pho_prj_00000000000000000000000001' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' },
         query: {
           pageSize: 30,
           state: 'unallocated,active',
@@ -756,7 +816,7 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
     expect(scope.raw.releaseResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'pho_res_00000000000000000000000031'
         }
       },
@@ -779,17 +839,14 @@ describe(`${CLI_NAME} project platform telegram view and disconnect`, () => {
 
   test('confirmation-required retry names the original resource', async () => {
     const scope = createScope()
-    const result = await invoke(
-      ['disconnect', bot().resourceId, '--json'],
-      scope
-    )
+    const result = await invoke(['disconnect', bot().id, '--json'], scope)
     expect(result.exitCodes).toEqual([2])
     expect(JSON.parse(result.stdout)).toMatchObject({
       error: {
         code: 'CONFIRMATION_REQUIRED',
         next: [
           {
-            run: `${CLI_NAME} project platform telegram disconnect ${bot().resourceId} --no-color --json --project ${bot().projectId} --yes`
+            run: `${CLI_NAME} project platform telegram disconnect ${bot().id} --no-color --json --project ${bot().projectId} --yes`
           }
         ]
       }

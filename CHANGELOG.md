@@ -1,5 +1,43 @@
 # Changelog
 
+## 3.4.0 (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** follow the platforms and call-registry projectId and id renames (ENG-6584)
+* **cli:** follow the OAuth client, connection and MFA changes in the staging SDK (ENG-6584)
+* **cli:** rename events API key permissions to insights (ENG-6698)
+
+### Features
+
+* **cli:** add photon api to call any public API operation with the stored sign-in (ENG-6636)
+* **cli:** follow the OAuth client, connection and MFA changes in the staging SDK (ENG-6584)
+* **cli:** follow the platforms and call-registry projectId and id renames (ENG-6584)
+* **cli:** generate read-only commands from the API contract, with a parity report (ENG-6514)
+* **cli:** generate write commands with confirmation, idempotency and the journal (ENG-6515)
+* **cli:** keep account oauth connection in the production CLI, on OAuth grants (ENG-6584)
+* **cli:** rename events API key permissions to insights (ENG-6698)
+* **cli:** send CLI usage events and internal errors to PostHog (ENG-6633)
+* **cli:** take the API date and User-Agent from the SDK (ENG-4926)
+* **project:** wait until Photon has set up a new project's billing (ENG-5705)
+
+
+### Bug Fixes
+
+* **cli:** check for a credential before the confirmation question, and ask with stdout piped (ENG-6524)
+* **cli:** follow an empty page that has a next page token (ENG-6938)
+* **cli:** page the invoice list with pageSize, pageToken and nextPageToken (ENG-6525)
+* **cli:** read the OAuth scope list in both its string and object forms (ENG-6839)
+* **cli:** say to check a write that cannot be replayed before running it again (ENG-6939)
+* **cli:** show no spinner when an AI agent runs the CLI (ENG-6224)
+* **cli:** treat an API error that carries Retry-After as retryable (ENG-6967)
+
+
+### Documentation
+
+* point the CLI guide pointers at photon-hq/docs-v2 content/beta/cli (ENG-6969)
+
 ## 3.3.0 (2026-11-24)
 
 

@@ -1,4 +1,9 @@
-import { ApiError } from '@photon-ai/api'
+import {
+  ApiError,
+  type CreateAccountServiceKeyOutput,
+  type ListAccountServiceKeysOutput,
+  type RevokeAccountServiceKeyOutput
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import {
   type AccountScope,
@@ -10,6 +15,7 @@ import {
 import type { AuthRepository } from '../src/auth/storage/repository.ts'
 import type { TokenManager } from '../src/auth/token-manager.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 
 const now = Date.parse('2026-08-07T10:00:00.000Z')
@@ -37,15 +43,17 @@ const serviceKey = (
     revokedAt: null | string
     serviceKeyId: string
   }> = {}
-) => ({
-  accountId: overrides.accountId ?? accountId,
-  addedByNewerApi: 'from-a-newer-api',
-  createdAt,
-  expiresAt,
-  name: overrides.name ?? 'production automation',
-  revokedAt: overrides.revokedAt ?? null,
-  serviceKeyId: overrides.serviceKeyId ?? serviceKeyId
-})
+) =>
+  withNewField({
+    accountId: overrides.accountId ?? accountId,
+    createdAt,
+    expiresAt,
+    name: overrides.name ?? 'production automation',
+    revokedAt: overrides.revokedAt ?? null,
+    serviceKeyId: overrides.serviceKeyId ?? serviceKeyId
+  } satisfies Declared<
+    NonNullable<ListAccountServiceKeysOutput>['serviceKeys'][number]
+  >)
 
 const createService = (
   serviceKeySdk: ServiceKeySdkCompatibility,
@@ -132,13 +140,13 @@ describe('Account Service Key account adapter', () => {
         Promise.resolve({
           secret,
           serviceKey: serviceKey()
-        })
+        } satisfies Declared<CreateAccountServiceKeyOutput>)
     )
     const list = vi.fn<ServiceKeySdkCompatibility['listAccountServiceKeys']>(
       () =>
         Promise.resolve({
           serviceKeys: [serviceKey()]
-        })
+        } satisfies Declared<ListAccountServiceKeysOutput>)
     )
     const revoke = vi.fn<ServiceKeySdkCompatibility['revokeAccountServiceKey']>(
       () =>
@@ -147,7 +155,7 @@ describe('Account Service Key account adapter', () => {
             revokedAt: createdAt,
             serviceKeyId: otherServiceKeyId
           })
-        })
+        } satisfies Declared<RevokeAccountServiceKeyOutput>)
     )
     const service = createService({
       createAccountServiceKey: create,
@@ -197,8 +205,11 @@ describe('Account Service Key account adapter', () => {
         Promise.resolve({
           secret: mismatchedSecret,
           serviceKey: serviceKey()
-        }),
-      listAccountServiceKeys: () => Promise.resolve({ serviceKeys: [] }),
+        } satisfies Declared<CreateAccountServiceKeyOutput>),
+      listAccountServiceKeys: () =>
+        Promise.resolve({
+          serviceKeys: []
+        } satisfies Declared<ListAccountServiceKeysOutput>),
       revokeAccountServiceKey: () => Promise.reject(new Error('not used'))
     })
 
@@ -215,7 +226,7 @@ describe('Account Service Key account adapter', () => {
       isAccountServiceKeyCreation({
         secret: mismatchedSecret,
         serviceKey: serviceKey()
-      })
+      } satisfies Declared<CreateAccountServiceKeyOutput>)
     ).toBe(false)
   })
 
@@ -226,7 +237,7 @@ describe('Account Service Key account adapter', () => {
       listAccountServiceKeys: () =>
         Promise.resolve({
           serviceKeys: [serviceKey({ name })]
-        }),
+        } satisfies Declared<ListAccountServiceKeysOutput>),
       revokeAccountServiceKey: () => Promise.reject(new Error('not used'))
     })
 
@@ -242,7 +253,7 @@ describe('Account Service Key account adapter', () => {
         listAccountServiceKeys: () =>
           Promise.resolve({
             serviceKeys: [serviceKey({ accountId: otherAccountId })]
-          }),
+          } satisfies Declared<ListAccountServiceKeysOutput>),
         revokeAccountServiceKey: () => Promise.reject(new Error('not used'))
       },
       accountId
@@ -269,8 +280,14 @@ describe('Account Service Key account adapter', () => {
   ])('fails closed when revoke returns $scenario', async ({ response }) => {
     const service = createService({
       createAccountServiceKey: () => Promise.reject(new Error('not used')),
-      listAccountServiceKeys: () => Promise.resolve({ serviceKeys: [] }),
-      revokeAccountServiceKey: () => Promise.resolve({ serviceKey: response })
+      listAccountServiceKeys: () =>
+        Promise.resolve({
+          serviceKeys: []
+        } satisfies Declared<ListAccountServiceKeysOutput>),
+      revokeAccountServiceKey: () =>
+        Promise.resolve({
+          serviceKey: response
+        } satisfies Declared<RevokeAccountServiceKeyOutput>)
     })
 
     await expect(
@@ -296,7 +313,10 @@ describe('Account Service Key account adapter', () => {
     )
     const service = createService({
       createAccountServiceKey: create,
-      listAccountServiceKeys: () => Promise.resolve({ serviceKeys: [] }),
+      listAccountServiceKeys: () =>
+        Promise.resolve({
+          serviceKeys: []
+        } satisfies Declared<ListAccountServiceKeysOutput>),
       revokeAccountServiceKey: () => Promise.reject(new Error('not used'))
     })
 
@@ -334,7 +354,10 @@ describe('Account Service Key account adapter', () => {
       )
       const service = createService({
         createAccountServiceKey: create,
-        listAccountServiceKeys: () => Promise.resolve({ serviceKeys: [] }),
+        listAccountServiceKeys: () =>
+          Promise.resolve({
+            serviceKeys: []
+          } satisfies Declared<ListAccountServiceKeysOutput>),
         revokeAccountServiceKey: () => Promise.reject(new Error('not used'))
       })
 

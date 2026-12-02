@@ -294,7 +294,7 @@ export const photonNewWabaHandoff = (
   url: whatsappOnboardingUrl(projectId, {
     source: 'photon',
     verification: 'dashboard',
-    voipResourceId: number.resource.resourceId
+    voipResourceId: number.resource.id
   }),
   verificationOwner: 'dashboard'
 })

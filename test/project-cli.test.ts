@@ -2,14 +2,42 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { stripVTControlCharacters } from 'node:util'
-import { ApiError, type GetBillingOperationOutput } from '@photon-ai/api'
+import {
+  ApiError,
+  type CommitAgentProfileAvatarOutput,
+  type CountProjectsOutput,
+  type CreateAgentProfileAvatarUploadOutput,
+  type DeleteProjectOutput,
+  type GetAgentProfileOutput,
+  type GetBillingOperationOutput,
+  type GetBillingOverviewOutput,
+  type GetEffectiveTermsOutput,
+  type GetOperationOutput,
+  type GetProjectImessagePlatformOutput,
+  type GetProjectOutput,
+  type GetResourceOutput,
+  type GetSharedLineAssignmentOutput,
+  type ListBillingPlansOutput,
+  type ListInvoicesOutput,
+  type ListOperationsOutput,
+  type ListProjectPlatformsOutput,
+  type ListProjectsOutput,
+  type ListResourcesOutput,
+  type ListSharedLineAssignmentsOutput,
+  type PreviewProjectChangeOutput,
+  type ReleaseSharedLineAssignmentOutput,
+  type ResetAgentProfileAvatarOutput,
+  type UpdateAgentProfileOutput
+} from '@photon-ai/api'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   apiCalls,
+  asOrganizationRawScope,
   asOrganizationScope,
   asProjectRawScope,
   asProjectScope,
@@ -19,6 +47,7 @@ import {
   instantPollClock,
   lateFailingStdout,
   ONLY_ORGANIZATION_LINE,
+  rawCreated,
   singleOrganizationList,
   TEST_NOW,
   TEST_ORGANIZATION_ID,
@@ -35,68 +64,68 @@ const PURCHASE_BILLING_OPERATION_ID =
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
 
-const projectFixture = (projectId: string, name: string) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/agent.png',
-    firstName: 'Photon',
-    lastName: 'Agent'
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  flags: ['beta'],
-  name,
-  organizationId: 'pho_org_00000000000000000000000001',
-  projectId,
-  slug: name.toLowerCase().replaceAll(' ', '-'),
-  updatedAt: timestamp
-})
+const projectFixture = (projectId: string, name: string) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/agent.png',
+      firstName: 'Photon',
+      lastName: 'Agent'
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name,
+    organizationId: 'pho_org_00000000000000000000000001',
+    projectId,
+    slug: name.toLowerCase().replaceAll(' ', '-'),
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
 
 const assignmentFixture = {
   assignedPhoneNumber: '+14155550124',
-  assignmentId: 'pho_asg_00000000000000000000000001',
   createdAt: timestamp,
   email: 'user@example.test',
   firstName: 'Ada',
   handle: '+14155550123',
+  id: 'pho_asg_00000000000000000000000001',
   lastName: 'Lovelace',
   optIn: { state: 'pending' },
   platform: 'imessage',
   projectId: 'pho_prj_00000000000000000000000001',
   updatedAt: timestamp
-}
+} satisfies Declared<GetSharedLineAssignmentOutput>
 
 const smsResourceFixture = {
   abilities: ['sms', 'pstn_voice'],
   createdAt: timestamp,
   detail: { phoneNumber: '+14155550125' },
+  id: 'pho_res_00000000000000000000000001',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
   state: 'active',
   type: 'voip_line',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
 const imessageResourceFixture = {
   abilities: ['imessage', 'pstn_voice'],
   createdAt: timestamp,
   detail: { healthy: true, phoneNumber: '+14155550126' },
+  id: 'pho_res_00000000000000000000000011',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000011',
   state: 'active',
   type: 'cosmos_line',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
 const emailResourceFixture = {
   abilities: ['email'],
   createdAt: timestamp,
   detail: { domain: 'xn--bcher-kva.example', healthy: true },
+  id: 'pho_res_00000000000000000000000021',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000021',
   state: 'active',
   type: 'email_domain',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
 const emailDnsRecords = [
   {
@@ -161,33 +190,39 @@ const resourceForOperationId = (operationId: string) => {
   return smsResourceFixture
 }
 
+type OperationState = Declared<
+  NonNullable<GetOperationOutput>
+>['operation']['state']
+
 const remoteOperationFixture = (
   operationId: string,
   resourceType: string,
-  state: string,
+  state: OperationState,
   detail?: Record<string, unknown>
-) => ({
-  createdAt: timestamp,
-  ...(detail === undefined ? {} : { detail }),
-  cancellable: false,
-  operationId,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType,
-  startedAt: timestamp,
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+) =>
+  ({
+    createdAt: timestamp,
+    ...(detail === undefined ? {} : { detail }),
+    cancellable: false,
+    operationId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType,
+    startedAt: timestamp,
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies Declared<NonNullable<GetOperationOutput>['operation']>
 
 const releaseOperationFixture = (
   operationId: string,
-  released: { resourceId: string; type: string },
-  state: string
-) => ({
-  ...remoteOperationFixture(operationId, released.type, state),
-  resourceId: released.resourceId,
-  type: 'resource.release'
-})
+  released: { id: string; type: string },
+  state: OperationState
+) =>
+  ({
+    ...remoteOperationFixture(operationId, released.type, state),
+    resourceId: released.id,
+    type: 'resource.release'
+  }) satisfies Declared<NonNullable<GetOperationOutput>['operation']>
 
 const rawResponse = <Result>(data: Result, retryAfter = '1') => ({
   data,
@@ -199,105 +234,140 @@ const platformFixture = {
   description: 'Text messages over a project-owned phone number.',
   displayName: 'SMS',
   type: 'sms'
-}
+} satisfies Declared<
+  NonNullable<ListProjectPlatformsOutput>['platforms'][number]
+>
 
 const PERIOD_END = '2026-08-31T18:00:00.000Z'
 
-const billingPlanFixture = (planCode: string, isDefault: boolean) => ({
-  baseAmountCents: isDefault ? 0 : 25_000,
-  currency: 'USD',
-  description: null,
-  entitlements: [],
-  fixedCharges: [],
-  interval: 'monthly',
-  isDefault,
-  minimumCommitment: null,
-  name: isDefault ? 'Free' : 'Business',
-  payInAdvance: true,
-  planCode,
-  tier: isDefault ? 0 : 2,
-  tierDisplayName: isDefault ? 'Free' : 'Business',
-  usageCharges: [],
-  usageThresholds: []
-})
+const billingPlanFixture = (planCode: string, isDefault: boolean) =>
+  ({
+    baseAmountCents: isDefault ? 0 : 25_000,
+    currency: 'USD',
+    description: null,
+    entitlements: [],
+    fixedCharges: [],
+    interval: 'monthly',
+    isDefault,
+    minimumCommitment: null,
+    name: isDefault ? 'Free' : 'Business',
+    payInAdvance: true,
+    planCode,
+    tier: isDefault ? 0 : 2,
+    tierDisplayName: isDefault ? 'Free' : 'Business',
+    usageCharges: [],
+    usageThresholds: []
+  }) satisfies Declared<
+    NonNullable<ListBillingPlansOutput>['plans'][string][number]
+  >
+
+type SubscriptionTerms = Declared<
+  NonNullable<GetEffectiveTermsOutput>
+>['subscriptions'][number]
 
 const subscriptionTermsFixture = (
-  scheduledPlanChange: null | { effectiveAt: string; planCode: string }
-) => ({
-  cancelsAt: null,
-  category: 'platforms',
-  coupons: [],
-  currentPeriodEnd: PERIOD_END,
-  currentPeriodStart: '2026-08-01T00:00:00.000Z',
-  nextBillingAt: PERIOD_END,
-  paymentMode: 'automatic',
-  plan: billingPlanFixture('business', false),
-  planSource: 'catalog',
-  scheduledPlanChange
-})
+  scheduledPlanChange: SubscriptionTerms['scheduledPlanChange']
+) =>
+  ({
+    cancelsAt: null,
+    category: 'platforms',
+    coupons: [],
+    currentPeriodEnd: PERIOD_END,
+    currentPeriodStart: '2026-08-01T00:00:00.000Z',
+    nextBillingAt: PERIOD_END,
+    paymentMode: 'automatic',
+    plan: billingPlanFixture('business', false),
+    planSource: 'catalog',
+    scheduledPlanChange
+  }) satisfies SubscriptionTerms
 
 // A preview of a plan change: when it applies, and the held fixed charges the
 // target plan doesn't sell.
+type PlanChange = Extract<
+  Declared<NonNullable<PreviewProjectChangeOutput>>['change'],
+  { type: 'plan_change' }
+>
+
 const planChangePreviewFixture = (
   timing: 'immediate' | 'period_end',
-  unsoldFixedCharges: { fixedChargeCode: string; quantity: number }[],
+  unsoldFixedCharges: PlanChange['unsoldFixedCharges'],
   effectiveAt: null | string = timing === 'period_end' ? PERIOD_END : null
-) => ({
-  balanceAfterCents: null,
-  change: {
-    effectiveAt,
-    minimumCommitment: null,
-    timing,
-    type: 'plan_change' as const,
-    unsoldFixedCharges,
-    unusedTimeCredit: null
-  },
-  dueLater: { currency: 'USD', lines: [], totalCents: 0 },
-  dueNow: {
-    creditsCents: 0,
-    currency: 'USD',
-    discountCents: 0,
-    feesCents: 0,
-    lines: [],
-    taxesCents: 0,
-    totalCents: 0
-  },
-  nextCharge: null,
-  nextInvoiceAt: null,
-  timeZone: 'UTC',
-  upcomingInvoices: []
-})
+) =>
+  ({
+    balanceAfterCents: null,
+    change: {
+      effectiveAt,
+      minimumCommitment: null,
+      timing,
+      type: 'plan_change',
+      unsoldFixedCharges,
+      unusedTimeCredit: null
+    },
+    dueLater: { currency: 'USD', lines: [], totalCents: 0 },
+    dueNow: {
+      creditsCents: 0,
+      currency: 'USD',
+      discountCents: 0,
+      feesCents: 0,
+      lines: [],
+      taxesCents: 0,
+      totalCents: 0
+    },
+    nextCharge: null,
+    nextInvoiceAt: null,
+    timeZone: 'UTC',
+    upcomingInvoices: []
+  }) satisfies Declared<PreviewProjectChangeOutput>
 
 const DEDICATED_LINES = [
   { fixedChargeCode: 'whatsapp_personal_dedicated_line', quantity: 1 },
   { fixedChargeCode: 'imessage_dedicated_line', quantity: 5 }
-]
+] satisfies PlanChange['unsoldFixedCharges']
+
+type BillingOperation = Declared<NonNullable<GetBillingOperationOutput>>
 
 const billingOperationFixture = (
   operationId: string,
-  status: string,
-  failure: null | {
-    code: string
-    detail: null | string
-    retryable: boolean
-  } = null
-) => {
-  const normalizedStatus = status.toUpperCase()
-  const inProgress =
-    normalizedStatus === 'PENDING' || normalizedStatus === 'RUNNING'
-  return {
-    failure,
+  status: 'pending' | 'succeeded'
+): BillingOperation =>
+  status === 'pending'
+    ? {
+        failure: null,
+        kind: 'purchase_plan',
+        operationId,
+        paymentAction: null,
+        resolvedAt: null,
+        result: null,
+        status,
+        submittedAt: timestamp
+      }
+    : {
+        failure: null,
+        kind: 'purchase_plan',
+        operationId,
+        paymentAction: null,
+        resolvedAt: timestamp,
+        result: { effectiveAt: null, type: 'version', version: 'version_1' },
+        status,
+        submittedAt: timestamp
+      }
+
+const failedBillingOperationFixture = (operationId: string, detail: string) =>
+  ({
+    failure: {
+      code: 'payment_failed',
+      detail,
+      retryable: false,
+      unsoldFixedCharges: []
+    },
     kind: 'purchase_plan',
     operationId,
-    resolvedAt: inProgress ? null : timestamp,
-    result:
-      normalizedStatus === 'SUCCEEDED'
-        ? { effectiveAt: null, type: 'version' as const, version: 'version_1' }
-        : null,
-    status,
+    paymentAction: null,
+    resolvedAt: timestamp,
+    result: null,
+    status: 'failed',
     submittedAt: timestamp
-  } as unknown as NonNullable<GetBillingOperationOutput>
-}
+  }) satisfies BillingOperation
 
 const createScope = () => {
   const get = vi.fn((input: { path: { projectId: string } }) =>
@@ -315,7 +385,7 @@ const createScope = () => {
       commitAvatar: vi.fn(() =>
         Promise.resolve(
           projectFixture('pho_prj_00000000000000000000000001', 'Alpha')
-            .agentProfile
+            .agentProfile satisfies Declared<CommitAgentProfileAvatarOutput>
         )
       ),
       createAvatarUpload: vi.fn(() =>
@@ -324,31 +394,31 @@ const createScope = () => {
           formFields: { key: 'avatar/key', policy: 'signed-policy' },
           uploadId: 'upload_1',
           uploadUrl: 'https://storage.example.test/upload'
-        })
+        } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
       ),
       get: vi.fn(() =>
         Promise.resolve(
           projectFixture('pho_prj_00000000000000000000000001', 'Alpha')
-            .agentProfile
+            .agentProfile satisfies Declared<GetAgentProfileOutput>
         )
       ),
       resetAvatar: vi.fn(() =>
         Promise.resolve(
           projectFixture('pho_prj_00000000000000000000000001', 'Alpha')
-            .agentProfile
+            .agentProfile satisfies Declared<ResetAgentProfileAvatarOutput>
         )
       ),
       update: vi.fn(() =>
         Promise.resolve(
           projectFixture('pho_prj_00000000000000000000000001', 'Alpha')
-            .agentProfile
+            .agentProfile satisfies Declared<UpdateAgentProfileOutput>
         )
       )
     },
     billing: {
       getOperation: vi.fn((input: { path: { operationId: string } }) =>
         Promise.resolve(
-          billingOperationFixture(input.path.operationId, 'SUCCEEDED')
+          billingOperationFixture(input.path.operationId, 'succeeded')
         )
       ),
       getOverview: vi.fn(() =>
@@ -385,7 +455,7 @@ const createScope = () => {
               units: 10
             }
           ]
-        })
+        } satisfies Declared<GetBillingOverviewOutput>)
       ),
       listBillingPlans: vi.fn(() =>
         Promise.resolve({
@@ -395,7 +465,7 @@ const createScope = () => {
               billingPlanFixture('business', false)
             ]
           }
-        })
+        } satisfies Declared<ListBillingPlansOutput>)
       )
     },
     delete: vi.fn(() =>
@@ -405,7 +475,7 @@ const createScope = () => {
           'Alpha Project'
         ),
         deletedAt: timestamp
-      })
+      } satisfies Declared<DeleteProjectOutput>)
     ),
     get,
     platforms: {
@@ -422,40 +492,44 @@ const createScope = () => {
         Promise.resolve({
           dedicatedLineAvailableNow: true,
           maxUserAssignments: 10,
-          mode: 'shared' as const
-        })
+          mode: 'shared'
+        } satisfies Declared<GetProjectImessagePlatformOutput>)
       ),
-      getOperation: vi.fn((input: { path: { operationId: string } }) => {
-        const resource = resourceForOperationId(input.path.operationId)
-        if (input.path.operationId.endsWith('_release')) {
+      getOperation: vi.fn(
+        (input: {
+          path: { operationId: string }
+        }): Promise<Declared<NonNullable<GetOperationOutput>>> => {
+          const resource = resourceForOperationId(input.path.operationId)
+          if (input.path.operationId.endsWith('_release')) {
+            return Promise.resolve({
+              operation: releaseOperationFixture(
+                input.path.operationId,
+                resource,
+                'succeeded'
+              ),
+              resource
+            } satisfies Declared<NonNullable<GetOperationOutput>>)
+          }
+          const isEmail = resource.type === 'email_domain'
           return Promise.resolve({
-            operation: releaseOperationFixture(
+            operation: remoteOperationFixture(
               input.path.operationId,
-              resource,
-              'succeeded'
+              resource.type,
+              'succeeded',
+              isEmail
+                ? {
+                    dnsRecords: emailDnsRecords,
+                    verification: emailVerification
+                  }
+                : undefined
             ),
             resource
-          })
+          } satisfies Declared<NonNullable<GetOperationOutput>>)
         }
-        const isEmail = resource.type === 'email_domain'
-        return Promise.resolve({
-          operation: remoteOperationFixture(
-            input.path.operationId,
-            resource.type,
-            'succeeded',
-            isEmail
-              ? {
-                  dnsRecords: emailDnsRecords,
-                  verification: emailVerification
-                }
-              : undefined
-          ),
-          resource
-        })
-      }),
+      ),
       getResource: vi.fn((input: { path: { resourceId: string } }) =>
         Promise.resolve(
-          input.path.resourceId === emailResourceFixture.resourceId
+          input.path.resourceId === emailResourceFixture.id
             ? emailResourceFixture
             : smsResourceFixture
         )
@@ -465,46 +539,56 @@ const createScope = () => {
           create: vi.fn(() => Promise.resolve(assignmentFixture)),
           get: vi.fn(() => Promise.resolve(assignmentFixture)),
           list: vi.fn(() =>
-            Promise.resolve({ assignments: [assignmentFixture] })
+            Promise.resolve({
+              assignments: [assignmentFixture]
+            } satisfies Declared<ListSharedLineAssignmentsOutput>)
           ),
           release: vi.fn(() =>
-            Promise.resolve({ ...assignmentFixture, releasedAt: timestamp })
+            Promise.resolve({
+              ...assignmentFixture,
+              releasedAt: timestamp
+            } satisfies Declared<ReleaseSharedLineAssignmentOutput>)
           )
         }
       },
       listOperations: vi.fn(
-        (): Promise<{
-          operations: ReturnType<typeof remoteOperationFixture>[]
-        }> => Promise.resolve({ operations: [] })
+        (): Promise<Declared<NonNullable<ListOperationsOutput>>> =>
+          Promise.resolve({
+            operations: []
+          } satisfies Declared<NonNullable<ListOperationsOutput>>)
       ),
       listProjectPlatforms: vi.fn(() =>
-        Promise.resolve({ platforms: [platformFixture] })
+        Promise.resolve({
+          platforms: [platformFixture]
+        } satisfies Declared<ListProjectPlatformsOutput>)
       ),
       listResources: vi.fn(
         (input: {
           query?: { ability?: string | undefined } | undefined
-        }): Promise<{
-          nextPageToken?: string
-          resources: (
-            | typeof emailResourceFixture
-            | typeof imessageResourceFixture
-            | typeof smsResourceFixture
-          )[]
-        }> => {
+        }): Promise<Declared<NonNullable<ListResourcesOutput>>> => {
           const ability = input.query?.ability
           if (ability === 'imessage') {
-            return Promise.resolve({ resources: [imessageResourceFixture] })
+            return Promise.resolve({
+              resources: [imessageResourceFixture]
+            } satisfies Declared<NonNullable<ListResourcesOutput>>)
           }
           if (ability === 'email') {
-            return Promise.resolve({ resources: [emailResourceFixture] })
+            return Promise.resolve({
+              resources: [emailResourceFixture]
+            } satisfies Declared<NonNullable<ListResourcesOutput>>)
           }
-          return Promise.resolve({ resources: [smsResourceFixture] })
+          return Promise.resolve({
+            resources: [smsResourceFixture]
+          } satisfies Declared<NonNullable<ListResourcesOutput>>)
         }
       )
     },
-    update: vi.fn((input: { body: { name: string } }) =>
+    update: vi.fn((input: { body: { name?: string } }) =>
       Promise.resolve(
-        projectFixture('pho_prj_00000000000000000000000001', input.body.name)
+        projectFixture(
+          'pho_prj_00000000000000000000000001',
+          input.body.name ?? ''
+        )
       )
     )
   }
@@ -512,7 +596,7 @@ const createScope = () => {
     billing: {
       changePlan: vi.fn(() =>
         Promise.resolve(
-          billingOperationFixture(PURCHASE_BILLING_OPERATION_ID, 'RUNNING')
+          billingOperationFixture(PURCHASE_BILLING_OPERATION_ID, 'pending')
         )
       ),
       getEffectiveTerms: vi.fn(() =>
@@ -524,7 +608,7 @@ const createScope = () => {
             })
           ],
           timeZone: 'UTC'
-        })
+        } satisfies Declared<GetEffectiveTermsOutput>)
       ),
       listInvoices: vi.fn(() =>
         Promise.resolve({
@@ -549,7 +633,7 @@ const createScope = () => {
             }
           ],
           nextCursor: null
-        })
+        } satisfies Declared<ListInvoicesOutput>)
       ),
       previewProjectChange: vi.fn(() =>
         Promise.resolve(planChangePreviewFixture('period_end', []))
@@ -557,14 +641,8 @@ const createScope = () => {
     },
     listOrganizations: vi.fn(singleOrganizationList),
     projects: {
-      count: vi.fn(() => Promise.resolve({ count: 1 })),
-      create: vi.fn(() =>
-        Promise.resolve(
-          projectFixture(
-            'pho_prj_00000000000000000000000002',
-            'Created Project'
-          )
-        )
+      count: vi.fn(() =>
+        Promise.resolve({ count: 1 } satisfies Declared<CountProjectsOutput>)
       ),
       list: vi.fn(() =>
         Promise.resolve({
@@ -574,7 +652,7 @@ const createScope = () => {
               'Alpha Project'
             )
           ]
-        })
+        } satisfies Declared<ListProjectsOutput>)
       )
     }
   }
@@ -618,7 +696,7 @@ const createScope = () => {
       releaseResource: vi.fn((input: { path: { resourceId: string } }) =>
         Promise.resolve(
           rawResponse(
-            input.path.resourceId === emailResourceFixture.resourceId
+            input.path.resourceId === emailResourceFixture.id
               ? releaseOperationFixture(
                   'remote_operation_email_release',
                   emailResourceFixture,
@@ -634,7 +712,22 @@ const createScope = () => {
       )
     }
   }
+  const organizationRawScope = {
+    projects: {
+      create: vi.fn(() =>
+        Promise.resolve(
+          rawCreated(
+            projectFixture(
+              'pho_prj_00000000000000000000000002',
+              'Created Project'
+            )
+          )
+        )
+      )
+    }
+  }
   return {
+    organizationRawScope: asOrganizationRawScope(organizationRawScope),
     organizationScope: asOrganizationScope(organizationScope),
     rawScope: asProjectRawScope(rawScope),
     scope: asProjectScope(scope),
@@ -642,7 +735,7 @@ const createScope = () => {
       ...scope,
       billing: { ...scope.billing, ...organizationScope.billing },
       count: organizationScope.projects.count,
-      create: organizationScope.projects.create,
+      create: organizationRawScope.projects.create,
       getOperation: scope.platforms.getOperation,
       getResource: scope.platforms.getResource,
       list: organizationScope.projects.list,
@@ -724,7 +817,8 @@ describe('project CLI command tree', () => {
 
   test('executes every project operation with stable JSON envelopes', async () => {
     const authenticated = await createAuthenticatedConfig()
-    const { organizationScope, rawScope, scope, spies } = createScope()
+    const { organizationRawScope, organizationScope, rawScope, scope, spies } =
+      createScope()
     const avatarFile = join(authenticated.configDirectory, 'avatar.png')
     await writeFile(
       avatarFile,
@@ -749,6 +843,7 @@ describe('project CLI command tree', () => {
         deviceScope: unusedDeviceScope(),
         fetch: uploadFetch,
         now: () => TEST_NOW,
+        organizationRawScope,
         organizationScope,
         platform: 'linux',
         projectRawScope: rawScope,
@@ -861,7 +956,7 @@ describe('project CLI command tree', () => {
       )
     ).resolves.toMatchObject({
       operationId: PURCHASE_BILLING_OPERATION_ID,
-      status: 'SUCCEEDED'
+      status: 'succeeded'
     })
     await expect(
       run(
@@ -894,7 +989,7 @@ describe('project CLI command tree', () => {
       platforms: [platformFixture]
     })
     expect(spies.platforms.listProjectPlatforms).toHaveBeenCalledWith(
-      { path: { id: 'pho_prj_00000000000000000000000001' } },
+      { path: { projectId: 'pho_prj_00000000000000000000000001' } },
       undefined
     )
     const cancelledOperation = await run([
@@ -912,8 +1007,8 @@ describe('project CLI command tree', () => {
     expect(spies.platforms.cancelOperation).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
-          operationId: PLATFORM_OPERATION_ID
+          operationId: PLATFORM_OPERATION_ID,
+          projectId: 'pho_prj_00000000000000000000000001'
         }
       },
       undefined
@@ -965,7 +1060,7 @@ describe('project CLI command tree', () => {
       {
         body: { domain: 'xn--bcher-kva.example' },
         headers: { idempotencyKey: 'email-connect-1' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -976,7 +1071,7 @@ describe('project CLI command tree', () => {
           'platform',
           'email',
           'disconnect',
-          emailResourceFixture.resourceId,
+          emailResourceFixture.id,
           '--yes'
         ],
         stored
@@ -1047,15 +1142,14 @@ describe('project CLI command tree', () => {
         stored
       )
     ).resolves.toEqual({ ...assignmentFixture, releasedAt: timestamp })
+    const newerSmsResource = {
+      ...smsResourceFixture,
+      futureField: 'from-a-newer-api'
+    }
     spies.listResources.mockResolvedValueOnce({
       nextPageToken: 'sms-next',
-      resources: [
-        {
-          ...smsResourceFixture,
-          futureField: 'from-a-newer-api'
-        } as typeof smsResourceFixture
-      ]
-    })
+      resources: [newerSmsResource]
+    } satisfies Declared<ListResourcesOutput>)
     const smsList = await run([
       'project',
       'platform',
@@ -1070,7 +1164,9 @@ describe('project CLI command tree', () => {
       resources: [{ ...smsResourceFixture, futureField: 'from-a-newer-api' }]
     })
     expect(JSON.stringify(smsList)).toContain('from-a-newer-api')
-    spies.listResources.mockResolvedValueOnce({ resources: [] })
+    spies.listResources.mockResolvedValueOnce({
+      resources: []
+    } satisfies Declared<ListResourcesOutput>)
     await expect(run(['project', 'platform', 'sms', 'list'])).resolves.toEqual({
       provisioning: [],
       resources: []
@@ -1099,7 +1195,7 @@ describe('project CLI command tree', () => {
       {
         body: { countryCode: 'US' },
         headers: { idempotencyKey: 'sms-purchase-1' },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -1125,7 +1221,7 @@ describe('project CLI command tree', () => {
     expect(spies.raw.releaseResource).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
+          projectId: 'pho_prj_00000000000000000000000001',
           resourceId: 'pho_res_00000000000000000000000001'
         }
       },
@@ -1648,7 +1744,7 @@ describe('project CLI command tree', () => {
     expect(JSON.parse(json.stdout)).toMatchObject({
       operation: { state: 'succeeded' },
       resource: {
-        resourceId: 'pho_res_00000000000000000000000021',
+        id: 'pho_res_00000000000000000000000021',
         state: 'active'
       }
     })
@@ -1676,7 +1772,7 @@ describe('project CLI command tree', () => {
     spies.getOperation.mockResolvedValueOnce({
       operation: operation('failed'),
       resource: emailResourceFixture
-    })
+    } satisfies Declared<GetOperationOutput>)
     const stdout = collector()
     const stderr = collector()
     const exitCodes: number[] = []
@@ -1792,7 +1888,7 @@ describe('project CLI command tree', () => {
         }
       ),
       resource: emailResourceFixture
-    })
+    } satisfies Declared<GetOperationOutput>)
 
     await runCli(
       [
@@ -1834,8 +1930,8 @@ describe('project CLI command tree', () => {
     expect(spies.getOperation).toHaveBeenCalledWith(
       {
         path: {
-          id: 'pho_prj_00000000000000000000000001',
-          operationId: EMAIL_PLATFORM_OPERATION_ID
+          operationId: EMAIL_PLATFORM_OPERATION_ID,
+          projectId: 'pho_prj_00000000000000000000000001'
         }
       },
       undefined
@@ -1858,7 +1954,7 @@ describe('project CLI command tree', () => {
           }
         ),
         resource: emailResourceFixture
-      },
+      } satisfies Declared<GetOperationOutput>,
       name: 'invalid DNS records'
     }
   ])(
@@ -1971,7 +2067,7 @@ describe('project CLI command tree', () => {
           'succeeded'
         ),
         resource: smsResourceFixture
-      },
+      } satisfies Declared<GetOperationOutput>,
       detail: `Operation ${EMAIL_PLATFORM_OPERATION_ID} is an SMS number operation, not an email-domain setup.`,
       name: 'an SMS number purchase'
     },
@@ -1983,7 +2079,7 @@ describe('project CLI command tree', () => {
           'running'
         ),
         resource: imessageResourceFixture
-      },
+      } satisfies Declared<GetOperationOutput>,
       detail: `Operation ${EMAIL_PLATFORM_OPERATION_ID} is an iMessage line operation, not an email-domain setup.`,
       name: 'an operation that is not an email-domain setup'
     },
@@ -1995,7 +2091,7 @@ describe('project CLI command tree', () => {
           'succeeded'
         ),
         resource: { ...smsResourceFixture, type: 'fax_line' }
-      },
+      } satisfies Declared<GetOperationOutput>,
       detail: `Operation ${EMAIL_PLATFORM_OPERATION_ID} is not an email-domain setup.`,
       name: 'an operation of a resource type the CLI has no name for'
     },
@@ -2010,7 +2106,7 @@ describe('project CLI command tree', () => {
           type: 'resource.release'
         },
         resource: emailResourceFixture
-      },
+      } satisfies Declared<GetOperationOutput>,
       detail: `Operation ${EMAIL_PLATFORM_OPERATION_ID} is an email-domain removal, not an email-domain setup.`,
       name: 'an email-domain removal'
     },
@@ -2025,7 +2121,7 @@ describe('project CLI command tree', () => {
           type: 'resource.release'
         },
         resource: smsResourceFixture
-      },
+      } satisfies Declared<GetOperationOutput>,
       detail: `Operation ${EMAIL_PLATFORM_OPERATION_ID} is an SMS number removal, not an email-domain setup.`,
       name: 'an SMS number removal'
     },
@@ -2040,7 +2136,7 @@ describe('project CLI command tree', () => {
           type: 'resource.release'
         },
         resource: { ...smsResourceFixture, type: 'fax_line' }
-      },
+      } satisfies Declared<GetOperationOutput>,
       detail: `Operation ${EMAIL_PLATFORM_OPERATION_ID} is a removal, not an email-domain setup.`,
       name: 'a removal of a resource type the CLI has no name for'
     }
@@ -2099,7 +2195,7 @@ describe('project CLI command tree', () => {
           ...overrides
         },
         resource: smsResourceFixture
-      })
+      } satisfies Declared<GetOperationOutput>)
 
       expect(json.exitCodes).toEqual([1])
       expect(JSON.parse(json.stdout)).toEqual({
@@ -2123,13 +2219,15 @@ describe('project CLI command tree', () => {
       join(authenticated.configDirectory, '.photon'),
       'not a folder'
     )
-    const { organizationScope, rawScope, scope, spies } = createScope()
+    const { organizationRawScope, organizationScope, rawScope, scope, spies } =
+      createScope()
     const exitCodes: number[] = []
     const common = {
       configDirectory: authenticated.configDirectory,
       cwd: authenticated.configDirectory,
       deviceScope: unusedDeviceScope(),
       now: () => TEST_NOW,
+      organizationRawScope,
       organizationScope,
       platform: 'linux' as const,
       projectRawScope: rawScope,
@@ -2276,7 +2374,7 @@ describe('project CLI command tree', () => {
         'platform',
         'email',
         'disconnect',
-        emailResourceFixture.resourceId
+        emailResourceFixture.id
       ])
     ).resolves.toMatchObject({
       error: { error: { code: 'CONFIRMATION_REQUIRED' } },
@@ -2644,7 +2742,7 @@ describe('project CLI command tree', () => {
       ])
     ).resolves.toMatchObject({
       operation: { operationId: 'remote_operation_sms', state: 'succeeded' },
-      resource: { resourceId: 'pho_res_00000000000000000000000001' }
+      resource: { id: 'pho_res_00000000000000000000000001' }
     })
     await expect(
       invoke([
@@ -2815,7 +2913,9 @@ describe('project CLI command tree', () => {
     expect(listed).toContain('ABILITIES')
     expect(listed).toContain('CREATED')
     expect(listed).toContain('+14155550125')
-    spies.listResources.mockResolvedValueOnce({ resources: [] })
+    spies.listResources.mockResolvedValueOnce({
+      resources: []
+    } satisfies Declared<ListResourcesOutput>)
     await expect(invoke(['project', 'platform', 'sms', 'list'])).resolves.toBe(
       ''
     )
@@ -2841,7 +2941,7 @@ describe('project CLI command tree', () => {
         headers: {
           idempotencyKey: expect.stringMatching(UUID_V4_PATTERN)
         },
-        path: { id: 'pho_prj_00000000000000000000000001' }
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined
     )
@@ -2866,7 +2966,7 @@ describe('project CLI command tree', () => {
           'running'
         )
       ]
-    })
+    } satisfies Declared<ListOperationsOutput>)
     const imessage = await invoke(['project', 'platform', 'imessage', 'list'])
     expect(imessage).toContain('HEALTH')
     expect(imessage).toContain('remote_operation_imessage_pending')
@@ -2880,17 +2980,17 @@ describe('project CLI command tree', () => {
     const { organizationScope, rawScope, scope, spies } = createScope()
     spies.billing.listBillingPlans.mockResolvedValueOnce({
       plans: { platforms: [billingPlanFixture('business', true)] }
-    })
+    } satisfies Declared<ListBillingPlansOutput>)
     spies.billing.getEffectiveTerms.mockResolvedValueOnce({
       subscriptions: [
         subscriptionTermsFixture({ effectiveAt: PERIOD_END, planCode: 'free' })
       ],
       timeZone: 'UTC'
-    })
+    } satisfies Declared<GetEffectiveTermsOutput>)
     spies.billing.getEffectiveTerms.mockResolvedValueOnce({
       subscriptions: [subscriptionTermsFixture(null)],
       timeZone: 'UTC'
-    })
+    } satisfies Declared<GetEffectiveTermsOutput>)
     const invoke = async (args: string[]): Promise<string> => {
       const stdout = collector()
       const stderr = collector()
@@ -2953,9 +3053,15 @@ describe('project CLI command tree', () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
     const succeeded = {
-      ...billingOperationFixture(PURCHASE_BILLING_OPERATION_ID, 'SUCCEEDED'),
-      result: { effectiveAt: PERIOD_END, type: 'version', version: 'v2' }
-    } as NonNullable<GetBillingOperationOutput>
+      failure: null,
+      kind: 'purchase_plan',
+      operationId: PURCHASE_BILLING_OPERATION_ID,
+      paymentAction: null,
+      resolvedAt: timestamp,
+      result: { effectiveAt: PERIOD_END, type: 'version', version: 'v2' },
+      status: 'succeeded',
+      submittedAt: timestamp
+    } satisfies BillingOperation
     spies.billing.changePlan.mockResolvedValue(succeeded)
     const invoke = async (args: string[]) => {
       const stdout = collector()
@@ -2990,7 +3096,7 @@ describe('project CLI command tree', () => {
       'cancel-key-1'
     ])
     expect(cancelled).toMatchObject({
-      operation: { result: { effectiveAt: PERIOD_END }, status: 'SUCCEEDED' },
+      operation: { result: { effectiveAt: PERIOD_END }, status: 'succeeded' },
       subscription: {
         cancellationScheduled: true,
         cancelsAt: PERIOD_END,
@@ -3301,14 +3407,9 @@ describe('project CLI command tree', () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
     spies.billing.changePlan.mockResolvedValueOnce(
-      billingOperationFixture(
+      failedBillingOperationFixture(
         'pho_bop_0000000000000000000000000000000000000000000000000000000000000003',
-        'failed',
-        {
-          code: 'payment_failed',
-          detail: 'Payment method declined.',
-          retryable: false
-        }
+        'Payment method declined.'
       )
     )
     const stdout = collector()
@@ -3367,11 +3468,10 @@ describe('project CLI command tree', () => {
     const { organizationScope, rawScope, scope, spies } = createScope()
     const operationId =
       'pho_bop_0000000000000000000000000000000000000000000000000000000000000004'
-    const failed = billingOperationFixture(operationId, 'failed', {
-      code: 'payment_failed',
-      detail: 'payment_declined',
-      retryable: false
-    })
+    const failed = failedBillingOperationFixture(
+      operationId,
+      'payment_declined'
+    )
     const pending = billingOperationFixture(operationId, 'pending')
     const view = async (...flags: string[]) => {
       spies.billing.getOperation.mockClear()
@@ -3624,15 +3724,7 @@ describe('prompts, color and spinners in each terminal mode', () => {
 
   const MODES: [string, TerminalMode, Expected][] = [
     ['all three streams terminals', {}, { color: true, spinner: true }],
-    [
-      'stdout redirected',
-      { stdout: false },
-      {
-        color: true,
-        noPrompt: 'standard output is not a terminal',
-        spinner: false
-      }
-    ],
+    ['stdout redirected', { stdout: false }, { color: true, spinner: false }],
     [
       'stderr redirected',
       { stderr: false },
@@ -3744,11 +3836,11 @@ describe('prompts, color and spinners in each terminal mode', () => {
     expect(colored(confirmed.stdout)).toBe(stdoutColor)
     if (json) {
       expect(JSON.parse(confirmed.stdout)).toMatchObject({
-        resource: { resourceId: 'pho_res_00000000000000000000000001' }
+        resource: { id: 'pho_res_00000000000000000000000001' }
       })
       expect(JSON.parse(listed.stdout)).toMatchObject({
         provisioning: [],
-        resources: [{ resourceId: 'pho_res_00000000000000000000000001' }]
+        resources: [{ id: 'pho_res_00000000000000000000000001' }]
       })
     } else {
       // Off a terminal the text loses its color and spinner, not its content.

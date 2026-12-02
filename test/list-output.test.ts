@@ -4,11 +4,26 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ApiError } from '@photon-ai/api'
+import {
+  ApiError,
+  type GetProjectOutput,
+  type GetResourceOutput,
+  type ListOperationsOutput,
+  type ListOrganizationsOutput,
+  type ListProjectApiKeysOutput,
+  type ListProjectPlatformsOutput,
+  type ListProjectsOutput,
+  type ListResourcesOutput,
+  type ListSharedLineAssignmentsOutput,
+  type ListVoiceProfilesOutput,
+  type ListWebhookDestinationsOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
+import { CliOutput } from '../src/core/output.ts'
+import { presentList } from '../src/core/presenter.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { OperationRepository } from '../src/operation/repository.ts'
@@ -20,6 +35,7 @@ import {
 import type { OrganizationScope } from '../src/organization/service.ts'
 import type { ProjectScope } from '../src/project/service.ts'
 import type { VoiceScope } from '../src/project/voice-service.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectScope,
@@ -97,36 +113,37 @@ const sourceFiles = async (directory: string): Promise<string[]> => {
   return nested.flat()
 }
 
-const project = (projectId: string, name = projectId) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/avatar.png',
-    firstName: 'Photon',
-    lastName: null
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  flags: [],
-  name,
-  organizationId: 'pho_org_00000000000000000000000001',
-  projectId,
-  slug: name.toLowerCase().replaceAll(' ', '-'),
-  updatedAt: timestamp
-})
+const project = (projectId: string, name = projectId) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/avatar.png',
+      firstName: 'Photon',
+      lastName: null
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name,
+    organizationId: 'pho_org_00000000000000000000000001',
+    projectId,
+    slug: name.toLowerCase().replaceAll(' ', '-'),
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
 
 const resource = (
   type: string,
   abilities: string[],
   detail: Record<string, unknown>
-) => ({
-  abilities,
-  createdAt: timestamp,
-  detail,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: `resource_${type}`,
-  state: 'active',
-  type,
-  updatedAt: timestamp
-})
+) =>
+  ({
+    abilities,
+    createdAt: timestamp,
+    detail,
+    id: `resource_${type}`,
+    projectId: 'pho_prj_00000000000000000000000001',
+    state: 'active',
+    type,
+    updatedAt: timestamp
+  }) satisfies Declared<GetResourceOutput>
 
 const smsResource = resource('voip_line', ['sms', 'pstn_voice'], {
   phoneNumber: '+14155550125'
@@ -157,16 +174,19 @@ const whatsappResource = resource('whatsapp_sender', ['whatsapp_business'], {
 
 const assignment = {
   assignedPhoneNumber: '+14155550124',
-  assignmentId: 'pho_asg_00000000000000000000000001',
   createdAt: timestamp,
   email: 'user@example.test',
   firstName: 'Ada',
   handle: '+14155550123',
+  id: 'pho_asg_00000000000000000000000001',
   lastName: 'Lovelace',
+  optIn: { receivedAt: timestamp, state: 'received' },
   platform: 'imessage',
   projectId: 'pho_prj_00000000000000000000000001',
   updatedAt: timestamp
-}
+} satisfies Declared<
+  NonNullable<ListSharedLineAssignmentsOutput>['assignments'][number]
+>
 
 const destination = {
   apiVersion: '2026-07-01',
@@ -180,7 +200,9 @@ const destination = {
   status: 'enabled',
   updatedAt: timestamp,
   url: 'https://hooks.example.test/deliver'
-}
+} satisfies Declared<
+  NonNullable<ListWebhookDestinationsOutput>['destinations'][number]
+>
 
 const voiceProfile = {
   configuration: {
@@ -188,16 +210,16 @@ const voiceProfile = {
     outbound: null
   },
   createdAt: timestamp,
+  id: 'pho_vpf_01h455vb4pex5vsknk084sn02q',
   isDefault: false,
   lineCount: 0,
   mediaEncryption: 'auto',
   name: 'Production agent',
-  profileId: 'pho_vpf_01h455vb4pex5vsknk084sn02q',
   projectId: 'pho_prj_00000000000000000000000001',
   protocol: 'sip',
   updatedAt: timestamp,
   version: 1
-}
+} satisfies Declared<NonNullable<ListVoiceProfilesOutput>['profiles'][number]>
 
 const notConnected = (): ApiError =>
   new ApiError('No connected account', {
@@ -210,31 +232,39 @@ const notConnected = (): ApiError =>
   })
 
 const resourceScope = (
-  resources: unknown[],
+  resources: Declared<NonNullable<ListResourcesOutput>['resources'][number]>[],
   nextPageToken?: string
 ): ProjectScope =>
   asProjectScope({
     platforms: {
-      listOperations: () => Promise.resolve({ operations: [] }),
+      listOperations: () =>
+        Promise.resolve({
+          operations: []
+        } satisfies Declared<ListOperationsOutput>),
       listResources: () =>
         Promise.resolve({
           resources,
           ...(nextPageToken === undefined ? {} : { nextPageToken })
-        })
+        } satisfies Declared<ListResourcesOutput>)
     }
   } as never)
 
-const voiceScope = (profiles: unknown[], nextPageToken?: string) =>
+const voiceScope = (
+  profiles: Declared<
+    NonNullable<ListVoiceProfilesOutput>['profiles'][number]
+  >[],
+  nextPageToken?: string
+) =>
   ({
     listVoiceProfiles: () =>
       Promise.resolve({
         profiles,
         ...(nextPageToken === undefined ? {} : { nextPageToken })
-      })
+      } satisfies Declared<ListVoiceProfilesOutput>)
   }) as unknown as VoiceScope
 
 const projectListScope = (
-  projects: unknown[],
+  projects: Declared<NonNullable<ListProjectsOutput>['projects'][number]>[],
   nextPageToken?: string
 ): OrganizationScope =>
   asOrganizationScope({
@@ -243,7 +273,7 @@ const projectListScope = (
         Promise.resolve({
           projects,
           ...(nextPageToken === undefined ? {} : { nextPageToken })
-        })
+        } satisfies Declared<ListProjectsOutput>)
     }
   } as never)
 
@@ -265,7 +295,10 @@ const emptyLists: [string, ListCase][] = [
       message: 'No webhook destinations found.',
       options: {
         projectScope: asProjectScope({
-          listWebhookDestinations: () => Promise.resolve({ destinations: [] })
+          listWebhookDestinations: () =>
+            Promise.resolve({
+              destinations: []
+            } satisfies Declared<ListWebhookDestinationsOutput>)
         })
       }
     }
@@ -333,7 +366,10 @@ const emptyLists: [string, ListCase][] = [
           platforms: {
             imessage: {
               assignments: {
-                list: () => Promise.resolve({ assignments: [] })
+                list: () =>
+                  Promise.resolve({
+                    assignments: []
+                  } satisfies Declared<ListSharedLineAssignmentsOutput>)
               }
             }
           }
@@ -397,7 +433,10 @@ const emptyLists: [string, ListCase][] = [
       options: {
         projectScope: asProjectScope({
           platforms: {
-            listProjectPlatforms: () => Promise.resolve({ platforms: [] })
+            listProjectPlatforms: () =>
+              Promise.resolve({
+                platforms: []
+              } satisfies Declared<ListProjectPlatformsOutput>)
           }
         } as never)
       }
@@ -411,7 +450,10 @@ const emptyLists: [string, ListCase][] = [
       message: 'No live project API keys found.',
       options: {
         projectScope: asProjectScope({
-          listProjectApiKeys: () => Promise.resolve({ apiKeys: [] })
+          listProjectApiKeys: () =>
+            Promise.resolve({
+              apiKeys: []
+            } satisfies Declared<ListProjectApiKeysOutput>)
         })
       }
     }
@@ -467,7 +509,7 @@ const pagedLists: [string, PagedCase][] = [
             Promise.resolve({
               destinations: [destination],
               nextPageToken: NEXT
-            })
+            } satisfies Declared<ListWebhookDestinationsOutput>)
         } as never)
       }
     }
@@ -568,7 +610,7 @@ const pagedLists: [string, PagedCase][] = [
                   Promise.resolve({
                     assignments: [assignment],
                     nextPageToken: NEXT
-                  })
+                  } satisfies Declared<ListSharedLineAssignmentsOutput>)
               }
             }
           }
@@ -685,7 +727,7 @@ const startProjectApi = async (): Promise<string> => {
           }
         ],
         ownedOrganizationIds: ['pho_org_00000000000000000000000001']
-      })
+      } satisfies Declared<ListOrganizationsOutput>)
       return
     }
     if (
@@ -702,7 +744,7 @@ const startProjectApi = async (): Promise<string> => {
       writeJson(response, {
         projects: matching.slice(offset, end),
         ...(end < matching.length ? { nextPageToken: end.toString() } : {})
-      })
+      } satisfies Declared<ListProjectsOutput>)
       return
     }
     response.writeHead(404, { 'content-type': 'application/json' })
@@ -781,6 +823,32 @@ describe('list output', () => {
     }
   )
 
+  test('says only how to get more when the pages fetched are empty but more remain', () => {
+    const stderr = collector()
+    const stdout = collector()
+    const output = new CliOutput({ color: false, json: false, stderr, stdout })
+    presentList(output, {
+      document: { projects: [] },
+      emptyMessage: 'No projects found.',
+      items: [],
+      lines: [],
+      page: {
+        command: {
+          args: {},
+          commandPath: ['project', 'list'],
+          explicit: {},
+          values: {}
+        },
+        token: 'page_100'
+      }
+    })
+
+    expect(stdout.value()).toBe('')
+    expect(stderr.value()).toBe(
+      `More results: ${CLI_NAME} project list --page-token page_100\n`
+    )
+  })
+
   test('operation list ends with the next page command, and that command lists the rest', async () => {
     const authenticated = await createAuthenticatedConfig()
     await storeOutcomeUnknownOperations(authenticated.configDirectory, 2)
@@ -836,7 +904,7 @@ describe('list output', () => {
             Promise.resolve({
               destinations: [destination],
               nextPageToken: NEXT
-            })
+            } satisfies Declared<ListWebhookDestinationsOutput>)
         } as never)
       }
     )

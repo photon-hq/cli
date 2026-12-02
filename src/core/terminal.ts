@@ -11,7 +11,7 @@ export interface TerminalStream {
   moveCursor?: unknown
 }
 
-/** The three standard streams, as the prompt rule reads them. */
+/** The three standard streams, as the terminal rules read them. */
 export interface TerminalStreams {
   stderr: TerminalStream
   stdin: TerminalStream
@@ -46,12 +46,13 @@ export const isTerminal = (stream: TerminalStream): boolean =>
 
 /**
  * Why no person may be answering at the terminal, or `undefined` when one may:
- * standard input, output and error are all terminals, `CI` isn't on, and
- * there's no `--json`, `--no-input` or `PHOTON_NO_INPUT`. Output meant for a
- * person at the terminal, such as a QR code, follows it.
+ * standard input and error are terminals, `CI` isn't on, and there's no
+ * `--json`, `--no-input` or `PHOTON_NO_INPUT`. A question goes to standard
+ * error and its answer comes from standard input, so standard output may be
+ * piped, as in `photon … | tee log`.
  */
 export const terminalBlocker = (
-  streams: TerminalStreams,
+  streams: Pick<TerminalStreams, 'stderr' | 'stdin'>,
   options: PromptOptions
 ): string | undefined => {
   if (options.json) {
@@ -69,9 +70,6 @@ export const terminalBlocker = (
   if (!isTerminal(streams.stdin)) {
     return 'standard input is not a terminal'
   }
-  if (!isTerminal(streams.stdout)) {
-    return 'standard output is not a terminal'
-  }
   if (!isTerminal(streams.stderr)) {
     return 'standard error is not a terminal'
   }
@@ -84,7 +82,7 @@ export const terminalBlocker = (
  * overrides.
  */
 export const promptBlocker = (
-  streams: TerminalStreams,
+  streams: Pick<TerminalStreams, 'stderr' | 'stdin'>,
   options: PromptOptions
 ): string | undefined => {
   const blocker = terminalBlocker(streams, options)
@@ -115,14 +113,27 @@ export const browserBlocker = (options: {
 
 /** Whether the CLI may ask a question. */
 export const canPrompt = (
-  streams: TerminalStreams,
+  streams: Pick<TerminalStreams, 'stderr' | 'stdin'>,
   options: PromptOptions
 ): boolean => promptBlocker(streams, options) === undefined
 
 /**
+ * Whether output meant only for a person at the terminal, such as a QR code,
+ * may show: `terminalBlocker` finds nothing, and standard output is a
+ * terminal too, since that is where the person reads the command's output.
+ */
+export const canShowPersonOutput = (
+  streams: TerminalStreams,
+  options: PromptOptions
+): boolean =>
+  terminalBlocker(streams, options) === undefined && isTerminal(streams.stdout)
+
+/**
  * Whether a spinner may animate on standard error: only when standard output
  * and error are terminals and error can move its cursor, `CI` isn't on,
- * `TERM` isn't `dumb`, and there's no `--json`.
+ * `TERM` isn't `dumb`, there's no `--json`, and no AI agent is running the
+ * command (`commandAgent`, the check questions use, with its `PHOTON_AGENT`
+ * override). An agent reads the output as text, where redraws are only noise.
  */
 export const canShowSpinner = (
   streams: Pick<TerminalStreams, 'stderr' | 'stdout'>,
@@ -130,6 +141,7 @@ export const canShowSpinner = (
 ): boolean =>
   !(options.json || isOn(options.env.CI)) &&
   options.env.TERM !== 'dumb' &&
+  commandAgent(options.env) === undefined &&
   isTerminal(streams.stdout) &&
   isTerminal(streams.stderr) &&
   typeof streams.stderr.clearLine === 'function' &&
@@ -177,6 +189,23 @@ export const canUseColor = (
   }
   return isTerminal(stream)
 }
+
+/** Whether `CI` says the command runs in continuous integration. */
+export const runsInCi = (env: NodeJS.ProcessEnv): boolean => isOn(env.CI)
+
+/**
+ * Whether the one-time telemetry notice may show: only to a person at a
+ * terminal, so standard input, output and error are all terminals, with no
+ * `--json` and no `CI`.
+ */
+export const canShowTelemetryNotice = (
+  streams: TerminalStreams,
+  options: { env: NodeJS.ProcessEnv; json: boolean }
+): boolean =>
+  !(options.json || runsInCi(options.env)) &&
+  isTerminal(streams.stdin) &&
+  isTerminal(streams.stdout) &&
+  isTerminal(streams.stderr)
 
 /**
  * Whether a notice beside the command's output, such as a newer version, may

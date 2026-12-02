@@ -4,8 +4,8 @@
     "@clack/prompts": "1.7.0",
     "@gunshi/plugin-completion": "1.0.0-rc.5",
     "@gunshi/plugin-suggestion": "1.0.0-rc.5",
-    "@photon-ai/api": "npm:@photon-ai/api@0.8.0",
-    "@photon-ai/api-public": "npm:@photon-ai/api@0.8.0",
+    "@photon-ai/api": "npm:@photon-ai/api@0.9.0",
+    "@photon-ai/api-public": "npm:@photon-ai/api@0.9.0",
     "@types/node": "22.20.1",
     "bun": "1.4.4",
     "env-paths": "4.0.0",
@@ -37,6 +37,10 @@
     "#sdk-version": {
       "photon-internal": "./src/internal/sdk-version.ts",
       "default": "./src/sdk-version.ts"
+    },
+    "#telemetry-sender": {
+      "photon-internal": "./src/internal/telemetry-sender.ts",
+      "default": "./src/telemetry/sender.ts"
     }
   },
   "name": "@photon-ai/cli",
@@ -46,7 +50,7 @@
     "build": "pnpm clean && node scripts/build-javascript.mjs",
     "build:binary": "bun run scripts/build-local-binary.mjs",
     "build:binaries": "bun run scripts/build-binaries.mjs",
-    "check": "pnpm check:config && pnpm lint && pnpm typecheck && pnpm test:production && pnpm test:release && pnpm test:production-plan && pnpm build",
+    "check": "pnpm check:config && pnpm check:commands && pnpm lint && pnpm typecheck && pnpm test:production && pnpm test:release && pnpm test:production-plan && pnpm build",
     "check:biome": "ultracite check",
     "check:fix": "ultracite fix",
     "clean": "node scripts/clean.mjs",
@@ -64,11 +68,13 @@
     "fix": "ultracite fix",
     "docs:reference": "tsx scripts/export-docs.ts",
     "check:config": "node scripts/build-config.mjs production",
+    "check:commands": "tsx scripts/commands/index.ts check",
+    "generate:commands": "tsx scripts/commands/index.ts generate",
     "test:production-plan": "tsx scripts/production-test/index.ts check",
     "test:release": "node --test scripts/build-config.production.node-test.mjs"
   },
   "type": "module",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
   "keywords": [
     "photon",

@@ -29,7 +29,10 @@ export interface WritableOutput {
    * and Bun's streams do. A writer may instead return a promise that settles
    * the same way.
    */
-  write: (chunk: string, callback?: (error?: Error | null) => void) => unknown
+  write: (
+    chunk: string | Uint8Array,
+    callback?: (error?: Error | null) => void
+  ) => unknown
 }
 
 export interface OutputOptions {
@@ -314,6 +317,16 @@ export class CliOutput {
     for (const line of lines) {
       this.#write(this.#stdout, line)
     }
+  }
+
+  /**
+   * Writes text or bytes to stdout exactly as given, with no newline added,
+   * such as a response body `photon api` prints unchanged. It is the
+   * command's document, so an error after it goes to stderr.
+   */
+  raw(chunk: string | Uint8Array): void {
+    this.#wroteDocument = true
+    this.#stdout.write(chunk)
   }
 
   /**

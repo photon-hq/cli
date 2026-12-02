@@ -17,7 +17,7 @@ const terminal = {
   cursorTo: () => true,
   isTTY: true,
   moveCursor: () => true,
-  write: (chunk: string) => process.stdout.write(chunk)
+  write: (chunk: string | Uint8Array) => process.stdout.write(chunk)
 }
 const interrupt = listenForInterrupt(process)
 const output = new CliOutput({

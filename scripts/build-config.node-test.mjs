@@ -13,13 +13,16 @@ import {
 import {
   readBuildConfig,
   readPackageConfig,
-  resolveTarget
+  resolveTarget,
+  telemetryDefines
 } from './build-config.mjs'
 
 const staging = JSON.parse(
   await readFile(new URL('../config/cli.staging.json', import.meta.url), 'utf8')
 )
 const UNKNOWN_TARGET = /Unknown build target "beta"/
+const STAGING_TELEMETRY = /Only production sends usage events/
+const INVALID_TOKEN = /POSTHOG_PROJECT_TOKEN must be a PostHog project token/
 const root = fileURLToPath(new URL('../', import.meta.url))
 const execute = promisify(execFile)
 const production = {
@@ -73,6 +76,52 @@ test('incomplete production, legacy state and staging/channel mistakes fail clos
     })
   )
   assert.throws(() => validateBuildConfig(staging, 'production'))
+})
+
+test('only production carries a telemetry host, and only an HTTPS origin', () => {
+  validateBuildConfig(
+    { ...production, telemetryHost: 'https://n.example.test' },
+    'production'
+  )
+  for (const telemetryHost of [
+    'http://n.example.test',
+    'https://n.example.test/batch',
+    ''
+  ]) {
+    assert.throws(() => validateBuildConfig({ ...production, telemetryHost }))
+  }
+  assert.throws(
+    () =>
+      validateBuildConfig({
+        ...staging,
+        telemetryHost: 'https://n.example.test'
+      }),
+    STAGING_TELEMETRY
+  )
+})
+
+test('a production build embeds the telemetry token from its variable, and staging never does', () => {
+  const token = `phc_${'A'.repeat(43)}`
+  assert.deepEqual(
+    telemetryDefines(production, { POSTHOG_PROJECT_TOKEN: token }),
+    { PHOTON_TELEMETRY_TOKEN: JSON.stringify(token) }
+  )
+  assert.deepEqual(telemetryDefines(production, {}), {})
+  assert.deepEqual(
+    telemetryDefines(production, { POSTHOG_PROJECT_TOKEN: ' ' }),
+    {}
+  )
+  assert.deepEqual(
+    telemetryDefines(staging, { POSTHOG_PROJECT_TOKEN: token }),
+    {}
+  )
+  assert.throws(
+    () =>
+      telemetryDefines(production, {
+        POSTHOG_PROJECT_TOKEN: 'phx_personal-api-key'
+      }),
+    INVALID_TOKEN
+  )
 })
 
 test('the public package publishes stable 3.x versions to latest with both commands', () => {

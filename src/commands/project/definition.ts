@@ -42,6 +42,12 @@ const createArgs = {
     description: 'Old name of --link',
     hidden: true,
     type: 'boolean'
+  },
+  wait: {
+    default: true,
+    description: "Wait for Photon to set up the project's billing",
+    negatable: true,
+    type: 'boolean'
   }
 } as const
 const editArgs = {

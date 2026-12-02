@@ -10,7 +10,8 @@ import {
   hostArchive,
   isEntryPoint,
   readBuildConfig,
-  resolveTarget
+  resolveTarget,
+  telemetryDefines
 } from './build-config.mjs'
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -51,7 +52,8 @@ export const buildLocalBinary = async ({ config, outfile, target }) => {
     define: {
       PHOTON_BINARY_ASSET: JSON.stringify(
         target?.archive ?? hostArchive(config)
-      )
+      ),
+      ...telemetryDefines(config)
     },
     entrypoints: [join(projectRoot, 'src', 'cli.ts')],
     // With bytecode and no format, Bun emits CommonJS, which bakes this
@@ -59,7 +61,10 @@ export const buildLocalBinary = async ({ config, outfile, target }) => {
     // own /$bunfs (Windows: B:/~BUN) paths, so a Windows binary cross-compiled
     // here can start.
     format: 'esm',
-    minify: true,
+    // Names stay as written, so the stack of an internal error, which the
+    // embedded source map already reads back to the source files, names its
+    // functions too.
+    minify: { identifiers: false, syntax: true, whitespace: true },
     plugins: [bunAliasPlugin(aliases), buildConfigPlugin(config)],
     sourcemap: 'linked'
   })

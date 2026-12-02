@@ -66,10 +66,18 @@ const outbound = {
     previousPasswordValidUntil: null,
     username: 'outbound-user-0001',
     validFrom: updatedAt
-  }),
+  } satisfies Declared<
+    NonNullable<GetVoiceProfileOutput['configuration']['outbound']>
+  >['authentication']),
   connection: {
     endpoints: [
-      withNewField({ host: 'sip.voice.example', port: 5061, transport: 'tls' }),
+      withNewField({
+        host: 'sip.voice.example',
+        port: 5061,
+        transport: 'tls'
+      } satisfies Declared<
+        NonNullable<GetVoiceProfileOutput['configuration']['outbound']>
+      >['connection']['endpoints'][number]),
       { host: 'sip.voice.example', port: 5060, transport: 'udp' }
     ],
     realm: 'sip.voice.example'
@@ -79,7 +87,11 @@ const outbound = {
 >
 
 const inbound = {
-  credentials: withNewField({ username: SIP_USERNAME }),
+  credentials: withNewField({ username: SIP_USERNAME } satisfies NonNullable<
+    Declared<
+      NonNullable<GetVoiceProfileOutput['configuration']['inbound']>
+    >['credentials']
+  >),
   destinationUri: SIP_URI
 } satisfies Declared<
   NonNullable<GetVoiceProfileOutput['configuration']['inbound']>
@@ -88,11 +100,11 @@ const inbound = {
 const profile = {
   configuration: { inbound, outbound: null },
   createdAt,
+  id: PROFILE_ID,
   isDefault: false,
   lineCount: 2,
   mediaEncryption: 'auto',
   name: 'Support agents',
-  profileId: PROFILE_ID,
   projectId: PROJECT_ID,
   protocol: 'sip',
   updatedAt,
@@ -102,10 +114,10 @@ const profile = {
 const defaultProfile = {
   ...profile,
   configuration: { inbound: null, outbound: null },
+  id: DEFAULT_PROFILE_ID,
   isDefault: true,
   lineCount: 0,
   name: 'Default Profile',
-  profileId: DEFAULT_PROFILE_ID,
   version: 5
 } satisfies Declared<GetVoiceProfileOutput>
 
@@ -126,7 +138,7 @@ const renamedProfile = withNewField({
   ...profile,
   name: 'Tier 2 agents',
   version: 4
-}) satisfies Declared<UpdateVoiceProfileOutput>
+} satisfies Declared<UpdateVoiceProfileOutput>)
 
 const profiles = {
   nextPageToken: 'page-2',
@@ -140,18 +152,18 @@ const voiceLines = {
       abilities: ['pstn_voice', 'sms'],
       createdAt,
       detail: { phoneNumber: '+14155550125', ...NEW_API_FIELD },
+      id: RESOURCE_ID,
       projectId: PROJECT_ID,
-      resourceId: RESOURCE_ID,
       state: 'active',
       type: 'voip_line',
       updatedAt
-    }),
+    } satisfies Declared<ListResourcesOutput>['resources'][number]),
     {
       abilities: ['imessage', 'pstn_voice'],
       createdAt,
       detail: { phoneNumber: '+14155550126' },
+      id: 'pho_res_01h455vb4pex5vsknk084sn02r',
       projectId: PROJECT_ID,
-      resourceId: 'pho_res_01h455vb4pex5vsknk084sn02r',
       state: 'active',
       type: 'cosmos_line',
       updatedAt
@@ -162,23 +174,23 @@ const voiceLines = {
 const replacedInbound = withNewField({
   inbound,
   profileVersion: 4
-}) satisfies Declared<ReplaceVoiceProfileInboundOutput>
+} satisfies Declared<ReplaceVoiceProfileInboundOutput>)
 
 const clearedInbound = withNewField({
   inbound: null,
   profileVersion: 4
-}) satisfies Declared<DeleteVoiceProfileInboundOutput>
+} satisfies Declared<DeleteVoiceProfileInboundOutput>)
 
 const editedInbound = withNewField({
   inbound: { ...inbound, destinationUri: EDITED_SIP_URI },
   profileVersion: 4
-}) satisfies Declared<UpdateVoiceProfileInboundOutput>
+} satisfies Declared<UpdateVoiceProfileInboundOutput>)
 
 const enabledOutbound = withNewField({
   outbound,
   password: OUTBOUND_PASSWORD,
   profileVersion: 6
-}) satisfies Declared<ConfigureVoiceProfileOutboundOutput>
+} satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
 
 const editedOutbound = withNewField({
   outbound: {
@@ -186,18 +198,18 @@ const editedOutbound = withNewField({
     authentication: { ...outbound.authentication, algorithm: 'md5' }
   },
   profileVersion: 7
-}) satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>
+} satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>)
 
 const revokedOutbound = withNewField({
   outbound: null,
   profileVersion: 7
-}) satisfies Declared<DeleteVoiceProfileOutboundOutput>
+} satisfies Declared<DeleteVoiceProfileOutboundOutput>)
 
 const rotatedOutbound = withNewField({
   password: ROTATED_PASSWORD,
   previousPasswordValidUntil: graceEndsAt,
   profileVersion: 7
-}) satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>
+} satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
 
 const defaultAssignment = {
   projectId: PROJECT_ID,
@@ -281,10 +293,10 @@ const defaultProfileWithOutboundRoute = {
 
 // The CLI sends each change to the profile ID its read of the profile
 // returns, and its text names that ID.
-const readProfileId = { field: 'profileId', route: profileRoute } as const
+const readProfileId = { field: 'id', route: profileRoute } as const
 
 const readDefaultProfileWithOutboundId = {
-  field: 'profileId',
+  field: 'id',
   route: defaultProfileWithOutboundRoute
 } as const
 
@@ -474,7 +486,7 @@ export const VOICE_GOLDENS: readonly GoldenCase[] = [
       defaultProfileRoute,
       {
         body: enabledOutbound,
-        method: 'PUT',
+        method: 'POST',
         path: `${DEFAULT_PROFILE}/outbound`,
         requestBody: {
           authentication: { algorithm: 'sha-256' },

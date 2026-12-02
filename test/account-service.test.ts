@@ -1,7 +1,14 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ApiError, type GetAccountOutput, TransportError } from '@photon-ai/api'
+import {
+  ApiError,
+  type CreateAccountProfilePictureUploadOutput,
+  type DeviceTokenOutput,
+  type GetAccountOutput,
+  TransportError,
+  type UpdateAccountOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { type AccountScope, AccountService } from '../src/account/service.ts'
 import {
@@ -11,23 +18,23 @@ import {
 import { AuthRepository } from '../src/auth/storage/repository.ts'
 import { TokenManager } from '../src/auth/token-manager.ts'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
+import type { Declared } from './golden/support.ts'
 
 const directories: string[] = []
 const now = Date.parse('2026-07-30T20:00:00.000Z')
 
-const accountFixture: GetAccountOutput = {
+const accountFixture = {
   accountId: 'account_123',
   createdAt: null,
   deletedAt: null,
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: null
-}
+} satisfies Declared<GetAccountOutput>
 
 const deviceScope = (token: DeviceAuthScope['token']): DeviceAuthScope => ({
   authorize: () => Promise.reject(new Error('not used')),
@@ -91,7 +98,7 @@ describe('authenticated account requests', () => {
           id: 'user_ada',
           last_name: 'Lovelace'
         }
-      })
+      } satisfies Declared<DeviceTokenOutput>)
     )
     const unauthorized = new ApiError('unauthorized', {
       body: { code: 'UNAUTHORIZED' },
@@ -216,7 +223,10 @@ describe('authenticated account requests', () => {
       new Error('disk full')
     )
     const update = vi.fn<AccountScope['update']>(() =>
-      Promise.resolve({ ...accountFixture, firstName: 'Grace' })
+      Promise.resolve({
+        ...accountFixture,
+        firstName: 'Grace'
+      } satisfies Declared<UpdateAccountOutput>)
     )
     const tokenManager = new TokenManager({
       device: deviceScope(() => Promise.reject(new Error('not used'))),
@@ -256,7 +266,7 @@ describe('authenticated account requests', () => {
           id: 'user_ada',
           last_name: 'Lovelace'
         }
-      })
+      } satisfies Declared<DeviceTokenOutput>)
     )
     const unauthorized = new ApiError('unauthorized', {
       body: { code: 'UNAUTHORIZED' },
@@ -272,7 +282,7 @@ describe('authenticated account requests', () => {
         formFields: {},
         uploadId: 'upload_123',
         uploadUrl: 'https://uploads.example.test/avatar'
-      })
+      } satisfies Declared<CreateAccountProfilePictureUploadOutput>)
     const commitProfilePicture = vi.fn<AccountScope['commitProfilePicture']>(
       () => Promise.resolve(accountFixture)
     )
