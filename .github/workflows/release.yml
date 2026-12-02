@@ -248,9 +248,9 @@ jobs:
           app-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: photon-hq
-          repositories: docs
+          repositories: docs-v2
           permission-contents: write
       - env:
           GH_TOKEN: ${{ steps.docs-token.outputs.token }}
           TAG: ${{ needs.verify.outputs.tag }}
-        run: gh api repos/photon-hq/docs/dispatches --method POST -f event_type=reference-release -f 'client_payload[family]=cli-stable' -f "client_payload[tag]=$TAG"
+        run: gh api repos/photon-hq/docs-v2/dispatches --method POST -f event_type=cli-release -f "client_payload[tag]=$TAG"
