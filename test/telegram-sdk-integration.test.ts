@@ -5,9 +5,17 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type {
+  GetOperationOutput,
+  GetResourceOutput,
+  ListOperationsOutput,
+  ListResourcesOutput,
+  ReleaseResourceOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -36,17 +44,20 @@ const RESOURCES_PATH =
 const BOTS_PATH =
   '/v1/projects/pho_prj_00000000000000000000000001/platforms/telegram/bots'
 
-const setup = (state: string) => ({
-  cancellable: state === 'pending',
-  createdAt: timestamp,
-  ...(state === 'succeeded' ? {} : { detail: { setupUrl: SETUP_URL } }),
-  operationId: OPERATION_ID,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType: 'telegram_bot',
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+type DeclaredOperation = Declared<NonNullable<GetOperationOutput>['operation']>
+
+const setup = (state: DeclaredOperation['state']) =>
+  ({
+    cancellable: state === 'pending',
+    createdAt: timestamp,
+    ...(state === 'succeeded' ? {} : { detail: { setupUrl: SETUP_URL } }),
+    operationId: OPERATION_ID,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType: 'telegram_bot',
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies DeclaredOperation
 
 const release = {
   cancellable: false,
@@ -58,7 +69,7 @@ const release = {
   state: 'succeeded',
   type: 'resource.release',
   updatedAt: timestamp
-}
+} satisfies Declared<ReleaseResourceOutput>
 
 const bot = {
   abilities: ['telegram'],
@@ -68,12 +79,12 @@ const bot = {
     url: 'https://t.me/AlexSupportBot',
     username: 'AlexSupportBot'
   },
+  id: 'pho_res_00000000000000000000000031',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000031',
   state: 'active',
   type: 'telegram_bot',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   const chunks: Buffer[] = []
@@ -149,20 +160,29 @@ describe('generated Telegram SDK integration', () => {
         writeJson(
           response,
           setupReads < 3
-            ? { operation: setup('running') }
-            : { operation: setup('succeeded'), resource: bot }
+            ? ({
+                operation: setup('running')
+              } satisfies Declared<GetOperationOutput>)
+            : ({
+                operation: setup('succeeded'),
+                resource: bot
+              } satisfies Declared<GetOperationOutput>)
         )
       },
       [`GET ${OPERATIONS_PATH}`]: (response) => {
-        writeJson(response, { operations: [setup('pending')] })
+        writeJson(response, {
+          operations: [setup('pending')]
+        } satisfies Declared<ListOperationsOutput>)
       },
       [`GET ${RESOURCES_PATH}`]: (response) => {
-        writeJson(response, { resources: [bot] })
+        writeJson(response, {
+          resources: [bot]
+        } satisfies Declared<ListResourcesOutput>)
       },
-      [`GET ${RESOURCES_PATH}/${bot.resourceId}`]: (response) => {
+      [`GET ${RESOURCES_PATH}/${bot.id}`]: (response) => {
         writeJson(response, bot)
       },
-      [`DELETE ${RESOURCES_PATH}/${bot.resourceId}`]: (response) => {
+      [`DELETE ${RESOURCES_PATH}/${bot.id}`]: (response) => {
         writeJson(response, release, 202, { 'retry-after': '5' })
       }
     }
@@ -284,7 +304,7 @@ describe('generated Telegram SDK integration', () => {
       })
     )
 
-    const viewed = await invoke(['view', bot.resourceId])
+    const viewed = await invoke(['view', bot.id])
     expect(JSON.parse(viewed.stdout)).toEqual(bot)
 
     const current = await invoke(['view'])
@@ -314,12 +334,10 @@ describe('generated Telegram SDK integration', () => {
       type: 'telegram_bot'
     })
 
-    const disconnected = await invoke(['disconnect', bot.resourceId, '--yes'])
+    const disconnected = await invoke(['disconnect', bot.id, '--yes'])
     expect(disconnected.stderr).toBe('')
     expect(JSON.parse(disconnected.stdout)).toEqual({ operation: release })
-    expect(
-      requestsTo('DELETE', `${RESOURCES_PATH}/${bot.resourceId}`)
-    ).toHaveLength(1)
+    expect(requestsTo('DELETE', `${RESOURCES_PATH}/${bot.id}`)).toHaveLength(1)
     await authenticated.remove()
   })
 })

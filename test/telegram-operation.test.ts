@@ -1,7 +1,14 @@
-import { ApiError, ResponseValidationError } from '@photon-ai/api'
+import {
+  ApiError,
+  type GetOperationOutput,
+  type GetResourceOutput,
+  type RawResponse,
+  ResponseValidationError
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asProjectRawScope,
   asProjectScope,
@@ -15,22 +22,28 @@ const timestamp = '2026-07-31T18:00:00.000Z'
 const OPERATION_ID = 'pho_opr_01h455vb4pex5vsknk084sn02q'
 const SETUP_URL = 'https://t.me/PhotonManagerBot?start=setup_token-1'
 
-const operation = (state: string, type = 'resource.provision') => ({
-  cancellable: state === 'pending',
-  createdAt: timestamp,
-  ...(type === 'resource.release'
-    ? { resourceId: 'pho_res_00000000000000000000000031' }
-    : {}),
-  ...(type === 'resource.provision' && state === 'pending'
-    ? { detail: { setupUrl: SETUP_URL } }
-    : {}),
-  operationId: OPERATION_ID,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType: 'telegram_bot',
-  state,
-  type,
-  updatedAt: timestamp
-})
+type DeclaredOperation = Declared<NonNullable<GetOperationOutput>['operation']>
+
+const operation = (
+  state: DeclaredOperation['state'],
+  type: DeclaredOperation['type'] = 'resource.provision'
+) =>
+  ({
+    cancellable: state === 'pending',
+    createdAt: timestamp,
+    ...(type === 'resource.release'
+      ? { resourceId: 'pho_res_00000000000000000000000031' }
+      : {}),
+    ...(type === 'resource.provision' && state === 'pending'
+      ? { detail: { setupUrl: SETUP_URL } }
+      : {}),
+    operationId: OPERATION_ID,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType: 'telegram_bot',
+    state,
+    type,
+    updatedAt: timestamp
+  }) satisfies DeclaredOperation
 
 const bot = {
   abilities: ['telegram'],
@@ -40,14 +53,16 @@ const bot = {
     url: 'https://t.me/AlexSupportBot',
     username: 'AlexSupportBot'
   },
+  id: 'pho_res_00000000000000000000000031',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000031',
   state: 'active',
   type: 'telegram_bot',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
-const rawResponse = <Result>(data: Result) => ({
+const rawResponse = (
+  data: DeclaredOperation
+): RawResponse<DeclaredOperation> => ({
   data,
   headers: new Headers({ 'retry-after': '5' }),
   status: 202
@@ -77,7 +92,7 @@ const TELEGRAM_DISCONNECT = [
   'platform',
   'telegram',
   'disconnect',
-  bot.resourceId,
+  bot.id,
   '--project',
   'pho_prj_00000000000000000000000001',
   '--yes'
@@ -160,7 +175,9 @@ describe('recoverable Telegram operations', () => {
       )
     const getResource = vi.fn(() => Promise.resolve(bot))
     const getOperation = vi.fn(() =>
-      Promise.resolve({ operation: operation('succeeded', 'resource.release') })
+      Promise.resolve({
+        operation: operation('succeeded', 'resource.release')
+      } satisfies Declared<GetOperationOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -176,7 +193,7 @@ describe('recoverable Telegram operations', () => {
       'platform',
       'telegram',
       'disconnect',
-      bot.resourceId,
+      bot.id,
       '--project',
       'pho_prj_00000000000000000000000001',
       '--yes'
@@ -189,7 +206,7 @@ describe('recoverable Telegram operations', () => {
         command: 'project platform telegram disconnect',
         input: {
           projectId: 'pho_prj_00000000000000000000000001',
-          resourceId: bot.resourceId
+          resourceId: bot.id
         },
         kind: 'telegram-bot.disconnect'
       }
@@ -227,7 +244,7 @@ describe('recoverable Telegram operations', () => {
       'platform',
       'telegram',
       'disconnect',
-      bot.resourceId,
+      bot.id,
       '--project',
       'pho_prj_00000000000000000000000001',
       '--yes'
@@ -242,7 +259,7 @@ describe('recoverable Telegram operations', () => {
     expect(replayed.stderr).toBe('')
     expect(JSON.parse(replayed.stdout)).toMatchObject({
       operation: { kind: 'telegram-bot.disconnect', status: 'resolved' },
-      result: { disconnected: true, resourceId: bot.resourceId }
+      result: { disconnected: true, resourceId: bot.id }
     })
     await authenticated.remove()
   })
@@ -329,7 +346,7 @@ describe('recoverable Telegram operations', () => {
     expect(replayed.stderr).toBe('')
     expect(JSON.parse(replayed.stdout)).toMatchObject({
       operation: { kind: 'telegram-bot.disconnect', status: 'resolved' },
-      result: { disconnected: true, resourceId: bot.resourceId }
+      result: { disconnected: true, resourceId: bot.id }
     })
     expect(getOperation).toHaveBeenCalledOnce()
     expect(getResource).toHaveBeenCalledTimes(2)

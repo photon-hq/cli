@@ -261,6 +261,9 @@ const retryAfterSeconds = (error: ApiError): number | undefined => {
   return Math.max(0, Math.ceil((date - Date.now()) / 1000))
 }
 
+// Retry-After is the server's own signal that the same request can succeed
+// once the delay has passed (RFC 9110, section 10.2.3), as with a project
+// whose billing Photon is still setting up. Without it, the status decides.
 export const isRetryableApiError = (
   error: ApiError,
   problem: ApiProblemBody = parseApiProblem(error)
@@ -269,6 +272,7 @@ export const isRetryableApiError = (
     return false
   }
   return (
+    retryAfterSeconds(error) !== undefined ||
     error.status === 408 ||
     error.status === 429 ||
     error.status === 502 ||

@@ -25,6 +25,7 @@ import {
 } from './core/errors.ts'
 import { CliOutput, outputOptionsFromArgs } from './core/output.ts'
 import { CLI_DESCRIPTION, CLI_NAME, CLI_VERSION } from './meta.ts'
+import { TelemetryRun } from './telemetry/run.ts'
 
 // Gunshi's name for the entry command, which it lists among the top-level
 // commands.
@@ -94,16 +95,57 @@ const invocationError = (error: unknown): CliError => {
     : copyCliError(normalized, { suggestions })
 }
 
+const telemetryRun = (
+  args: readonly string[],
+  options: PhotonPluginOptions
+): TelemetryRun | undefined =>
+  options.telemetry === undefined
+    ? undefined
+    : new TelemetryRun(args, photonCommands, {
+        configDirectory: options.configDirectory,
+        env: options.env ?? process.env,
+        now: options.now,
+        stderr: options.stderr ?? process.stderr,
+        stdin: options.stdin ?? process.stdin,
+        stdout: options.stdout ?? process.stdout,
+        telemetry: options.telemetry
+      })
+
+// With telemetry on, the exit code is also the usage event's.
+const withRecordedExitCode = (
+  options: PhotonPluginOptions,
+  telemetry: TelemetryRun | undefined
+): PhotonPluginOptions => {
+  if (telemetry === undefined) {
+    return options
+  }
+  const setExitCode =
+    options.setExitCode ??
+    ((exitCode: number) => {
+      process.exitCode = exitCode
+    })
+  return {
+    ...options,
+    setExitCode: (exitCode) => {
+      telemetry.setExitCode(exitCode)
+      setExitCode(exitCode)
+    }
+  }
+}
+
 export async function runCli(
   args: string[],
-  options: PhotonPluginOptions = {}
+  runOptions: PhotonPluginOptions = {}
 ): Promise<string | undefined> {
+  const telemetry = telemetryRun(args, runOptions)
+  const options = withRecordedExitCode(runOptions, telemetry)
   const outputOptions = {
     ...outputOptionsFromArgs(args),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.stderr === undefined ? {} : { stderr: options.stderr }),
     ...(options.stdout === undefined ? {} : { stdout: options.stdout })
   }
+  await telemetry?.beforeCommand()
   try {
     const commandArgs = helpCommandArguments(args)
     const redirect =
@@ -119,7 +161,7 @@ export async function runCli(
       plugins: [
         suggestion(),
         completionPlugin(),
-        createPhotonPlugin(options, photonCommands)
+        createPhotonPlugin(options, photonCommands, telemetry)
       ],
       renderHeader: null,
       renderValidationErrors: null,
@@ -142,5 +184,8 @@ export async function runCli(
         process.exitCode = exitCode
       })
     setExitCode(normalized.exitCode)
+    telemetry?.recordError(error, normalized)
+  } finally {
+    await telemetry?.finish()
   }
 }

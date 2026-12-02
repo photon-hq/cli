@@ -1,7 +1,6 @@
 import type {
   CreateOrganizationOauthClientOutput,
   GetOrganizationOauthClientOutput,
-  GetOrganizationOauthClientSecretOutput,
   ListOrganizationOauthClientsOutput,
   UpdateOrganizationOauthClientOutput
 } from '@photon-ai/api'
@@ -25,12 +24,12 @@ export const OAUTH_SECRET_WARNING =
 // Photon returns the plaintext only to the request that minted the secret. A
 // retry with the same idempotency key reads the outcome with no plaintext.
 export const withDeliveredOauthClientSecret = <
-  Result extends { value: null | string }
+  Result extends { secret: null | string }
 >(
   result: Result,
   clientId: string
-): Result & { value: string } => {
-  const { value } = result
+): Result & { secret: string } => {
+  const { secret: value } = result
   const replacement: NextStep = {
     description: 'Replace it',
     run: `${CLI_NAME} org oauth-client secret rotate ${clientId}`
@@ -62,13 +61,13 @@ export const withDeliveredOauthClientSecret = <
       }
     )
   }
-  return { ...result, value }
+  return { ...result, secret: value }
 }
 
-const redirectUriLabels = (client: OauthClientResource): string[] =>
-  client.redirectUris.map(({ default: isDefault, uri }) =>
-    isDefault ? `${uri} (default)` : uri
-  )
+const previousSecretLabel = (client: OauthClientResource): string =>
+  client.previousSecret === null
+    ? 'none'
+    : `${client.previousSecret.hint}, works until ${client.previousSecret.expiresAt}`
 
 export const oauthClientDetails = (
   output: CliOutput,
@@ -77,34 +76,12 @@ export const oauthClientDetails = (
 ): string[] =>
   detail(output, heading, [
     { label: 'Name', value: client.name },
-    { label: 'Client ID', value: client.clientId },
+    { label: 'Client ID', value: client.id },
     { label: 'Description', value: client.description },
-    { label: 'Redirect URIs', value: redirectUriLabels(client) },
+    { label: 'Redirect URIs', value: client.redirectUris },
     { label: 'Scopes', value: client.scopes },
+    { label: 'Secret hint', value: client.secretHint ?? 'none' },
+    { label: 'Previous secret', value: previousSecretLabel(client) },
     { label: 'Created', value: client.createdAt },
     { label: 'Updated', value: client.updatedAt }
   ])
-
-export const oauthClientSecretDetails = (
-  output: CliOutput,
-  clientSecret: NonNullable<GetOrganizationOauthClientSecretOutput>
-): string[] => [
-  ...detail(output, 'Current secret', [
-    { label: 'Hint', value: clientSecret.current?.hint },
-    { label: 'Created', value: clientSecret.current?.createdAt },
-    { label: 'Last used', value: clientSecret.current?.lastUsedAt ?? 'never' }
-  ]),
-  ...(clientSecret.previous === null
-    ? []
-    : [
-        '',
-        ...detail(output, 'Previous secret', [
-          { label: 'Hint', value: clientSecret.previous.hint },
-          { label: 'Works until', value: clientSecret.previous.validUntil },
-          {
-            label: 'Last used',
-            value: clientSecret.previous.lastUsedAt ?? 'never'
-          }
-        ])
-      ])
-]

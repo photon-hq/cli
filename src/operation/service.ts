@@ -30,8 +30,9 @@ import { legacyContractError, requiredIdempotencyKey } from './record-checks.ts'
 import type { OperationJournal } from './repository.ts'
 import {
   ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS,
+  type ApiIntent,
   effectiveIdempotencyKey,
-  OPERATION_DEFINITIONS,
+  type GeneratedIntent,
   OPERATION_ID_PATTERN,
   type OperationFailureSnapshot,
   type OperationIntent,
@@ -40,6 +41,7 @@ import {
   type OperationReplayPolicy,
   type OperationStatus,
   OUTPUT_ACKNOWLEDGEMENT_KINDS,
+  operationDefinition,
   requestFingerprint,
   validateIdempotencyKey
 } from './types.ts'
@@ -49,9 +51,24 @@ const UNSAFE_FILE_NAME_PATTERN = /[\p{Cc}\p{Cf}]/gu
 const UNSAFE_SNAPSHOT_TEXT_PATTERN = /[\p{Cc}\p{Cf}]/gu
 const WHITESPACE_SEQUENCE_PATTERN = /\s+/gu
 
+/** Sends a `photon api` write's recorded request again, with its key. */
+export type ApiReplay = (
+  intent: ApiIntent,
+  idempotencyKey: string | undefined
+) => Promise<object>
+
+/** Sends a generated write's recorded request again, with its key. */
+export type GeneratedReplay = (
+  intent: GeneratedIntent,
+  idempotencyKey: string | undefined,
+  updateRemoteOperationId: (operationId: string) => Promise<void>
+) => Promise<object>
+
 interface OperationServiceOptions {
   account: AccountService
+  api: ApiReplay
   beforeWrite?: (intent: OperationIntent) => void
+  generated: GeneratedReplay
   internal: InternalCommandServices
   now?: () => number
   organizationContext: OrganizationContextService
@@ -75,6 +92,12 @@ export interface OperationExecution<Result> {
 
 export interface OperationExecuteOptions {
   /**
+   * The command that shows what the write changes. A write that can't be
+   * replayed and may have taken effect names it as the check to make before
+   * running the command again.
+   */
+  check?: string
+  /**
    * The step that retries the write when no journal outlives the run, for a
    * command that can't take `--idempotency-key`, such as a wizard. Without
    * it, the step is the same command with `--idempotency-key`.
@@ -94,6 +117,7 @@ export interface OperationListOptions {
 }
 
 export interface OperationSummary {
+  command: string
   kind: OperationKind
   operationId: string
   replayable: boolean
@@ -103,7 +127,6 @@ export interface OperationSummary {
 
 export interface OperationView extends OperationSummary {
   attemptCount: number
-  command: string
   createdAt: string
   expiresAt: string
   failure?: OperationFailureSnapshot
@@ -292,25 +315,80 @@ const replayStep = (
   )
 }
 
+// A write that can never be replayed but may have taken effect is checked
+// before it runs again, so running it again doesn't repeat it.
 const replayNext = (
   error: CliError,
   record: OperationRecord,
+  status: OperationStatus,
   replayable: boolean,
   persistent: boolean,
-  retry?: OperationExecuteOptions['retry']
-): readonly NextStep[] =>
-  replayable
-    ? [...error.next, replayStep(record, persistent, retry)]
-    : error.next
+  options: OperationExecuteOptions = {}
+): readonly NextStep[] => {
+  if (replayable) {
+    return [...error.next, replayStep(record, persistent, options.retry)]
+  }
+  if (status === 'outcome-unknown' && record.replayPolicy === 'none') {
+    return [
+      ...error.next,
+      {
+        description:
+          'Check whether the change took effect before you run the command again',
+        ...(options.check === undefined ? {} : { run: options.check })
+      }
+    ]
+  }
+  return error.next
+}
 
 const organizationInput = (
   organizationId: string | undefined
 ): { organizationId?: string } =>
   organizationId === undefined ? {} : { organizationId }
 
+// A generated write's body fields are named, not shown: the contract
+// doesn't mark which hold secrets.
+const generatedSafeInput = ({
+  apiOperation,
+  request
+}: GeneratedIntent): Record<string, unknown> => ({
+  apiOperation,
+  ...(request.path === undefined ? {} : { path: request.path }),
+  ...(request.query === undefined ? {} : { query: request.query }),
+  ...(typeof request.body === 'object' &&
+  request.body !== null &&
+  !Array.isArray(request.body)
+    ? { bodyFields: Object.keys(request.body).sort() }
+    : {})
+})
+
+// A `photon api` write's body fields and headers are named, not shown, for
+// the same reason.
+const apiSafeInput = ({
+  apiOperation,
+  body,
+  headers,
+  method,
+  path
+}: ApiIntent): Record<string, unknown> => ({
+  ...(apiOperation === undefined ? {} : { apiOperation }),
+  method,
+  path,
+  ...(typeof body === 'object' && body !== null && !Array.isArray(body)
+    ? { bodyFields: Object.keys(body).sort() }
+    : {}),
+  ...(headers === undefined ? {} : { headers: Object.keys(headers).sort() })
+})
+
 const safeInput = (intent: OperationIntent): Record<string, unknown> => {
   if (isInternalIntent(intent)) {
     return internalSafeInput(intent)
+  }
+  if (intent.kind === 'api') {
+    return apiSafeInput(intent)
+  }
+  if (intent.kind === 'generated') {
+    return generatedSafeInput(intent)
   }
   switch (intent.kind) {
     case 'account-service-key.create':
@@ -585,6 +663,7 @@ const replayableAt = (record: OperationRecord, now: number): boolean =>
     Date.parse(record.replayExpiresAt) > now)
 
 const summary = (record: OperationRecord, now: number): OperationSummary => ({
+  command: operationDefinition(record.intent).command,
   kind: record.intent.kind,
   operationId: record.operationId,
   replayable: replayableAt(record, now),
@@ -595,7 +674,6 @@ const summary = (record: OperationRecord, now: number): OperationSummary => ({
 const view = (record: OperationRecord, now: number): OperationView => ({
   ...summary(record, now),
   attemptCount: record.attemptCount,
-  command: OPERATION_DEFINITIONS[record.intent.kind].command,
   createdAt: record.createdAt,
   expiresAt: record.expiresAt,
   ...(record.idempotencyKey === undefined
@@ -683,7 +761,9 @@ export const billingRejection = (
 
 export class OperationService {
   readonly #account: AccountService
+  readonly #api: ApiReplay
   readonly #beforeWrite: (intent: OperationIntent) => void
+  readonly #generated: GeneratedReplay
   readonly #internal: InternalCommandServices
   readonly #now: () => number
   readonly #organizationContext: OrganizationContextService
@@ -696,7 +776,9 @@ export class OperationService {
 
   constructor(options: OperationServiceOptions) {
     this.#account = options.account
+    this.#api = options.api
     this.#beforeWrite = options.beforeWrite ?? (() => undefined)
+    this.#generated = options.generated
     this.#internal = options.internal
     this.#now = options.now ?? Date.now
     this.#organizationContext = options.organizationContext
@@ -719,7 +801,7 @@ export class OperationService {
       suppliedIdempotencyKey,
       action,
       false,
-      options.retry
+      options
     )
   }
 
@@ -775,9 +857,9 @@ export class OperationService {
     suppliedIdempotencyKey: string | undefined,
     action: (context: OperationExecutionContext) => Promise<Result>,
     awaitOutputAcknowledgement: boolean,
-    retry?: OperationExecuteOptions['retry']
+    options: OperationExecuteOptions = {}
   ): Promise<OperationExecution<Result> & { operationId?: string }> {
-    const definition = OPERATION_DEFINITIONS[intent.kind]
+    const definition = operationDefinition(intent)
     const idempotencyKey = effectiveIdempotencyKey(
       definition.replayPolicy,
       suppliedIdempotencyKey
@@ -855,7 +937,7 @@ export class OperationService {
           activeRecord,
           action,
           awaitOutputAcknowledgement,
-          retry
+          options
         )
       }
     )
@@ -911,7 +993,7 @@ export class OperationService {
     initialRecord: OperationRecord,
     action: (context: OperationExecutionContext) => Promise<Result>,
     awaitOutputAcknowledgement: boolean,
-    retry?: OperationExecuteOptions['retry']
+    options: OperationExecuteOptions
   ): Promise<OperationExecution<Result> & { operationId?: string }> {
     let record = initialRecord
     const updateIntent = async (nextIntent: OperationIntent): Promise<void> => {
@@ -957,7 +1039,7 @@ export class OperationService {
       await this.#cleanup(record.operationId)
       return { result }
     } catch (error) {
-      throw await this.#recordFailure(record, error, retry)
+      throw await this.#recordFailure(record, error, options)
     }
   }
 
@@ -1418,7 +1500,7 @@ export class OperationService {
   async #recordFailure(
     record: OperationRecord,
     error: unknown,
-    retry?: OperationExecuteOptions['retry']
+    options: OperationExecuteOptions = {}
   ): Promise<CliError> {
     const normalized = normalizeCliError(error)
     const status = statusForFailure(normalized)
@@ -1430,6 +1512,7 @@ export class OperationService {
         next: replayNext(
           normalized,
           record,
+          status,
           false,
           this.#repository.persistent
         ),
@@ -1442,7 +1525,14 @@ export class OperationService {
       ...(record.idempotencyKey === undefined
         ? {}
         : { idempotencyKey: record.idempotencyKey }),
-      next: replayNext(normalized, record, replayable, persistent, retry),
+      next: replayNext(
+        normalized,
+        record,
+        status,
+        replayable,
+        persistent,
+        options
+      ),
       operationId: persistent ? record.operationId : undefined,
       replayable: persistent ? replayable : undefined
     })
@@ -1626,14 +1716,40 @@ export class OperationService {
     )
   }
 
+  // Internal-only, generated and `photon api` writes are sent by their own
+  // modules.
+  async #dispatchDelegated(
+    record: OperationRecord,
+    updateRemoteOperationId: (operationId: string) => Promise<void>
+  ): Promise<object | undefined> {
+    const { intent } = record
+    if (isInternalIntent(intent)) {
+      return await dispatchInternalOperation(record, intent, this.#internal)
+    }
+    if (intent.kind === 'api') {
+      return await this.#api(intent, record.idempotencyKey)
+    }
+    if (intent.kind === 'generated') {
+      return await this.#generated(
+        intent,
+        record.idempotencyKey,
+        updateRemoteOperationId
+      )
+    }
+  }
+
   async #dispatch(
     record: OperationRecord,
     updateIntent: (intent: OperationIntent) => Promise<void>,
     updateRemoteOperationId: (operationId: string) => Promise<void>
   ): Promise<object> {
     const { intent } = record
-    if (isInternalIntent(intent)) {
-      return await dispatchInternalOperation(record, intent, this.#internal)
+    const delegated = await this.#dispatchDelegated(
+      record,
+      updateRemoteOperationId
+    )
+    if (delegated !== undefined) {
+      return delegated
     }
     const accountResult = await this.#dispatchAccountOperation(
       record,
@@ -2073,12 +2189,13 @@ export class OperationService {
         if (intent.organizationId === undefined) {
           throw legacyProjectCreateError()
         }
-        const project = await this.#projects.create(
+        const created = await this.#projects.create(
           intent.organizationId,
           intent.name,
           intent.slug,
           requiredIdempotencyKey(record)
         )
+        const project = await this.#projects.waitForBillingSetup(created)
         return intent.activate ? { project } : project
       }
       case 'project.update':

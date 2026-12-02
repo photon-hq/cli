@@ -1,16 +1,29 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { ApiError, TransportError } from '@photon-ai/api'
+import {
+  ApiError,
+  type BatchUpdateVoiceLineProfileAssignmentsOutput,
+  type ConfigureVoiceProfileOutboundOutput,
+  type DeleteVoiceProfileInboundOutput,
+  type DeleteVoiceProfileOutboundOutput,
+  type GetDefaultVoiceProfileOutput,
+  type GetVoiceLineProfileAssignmentOutput,
+  type GetVoiceProfileOutput,
+  type ListVoiceProfilesOutput,
+  type ReplaceVoiceProfileInboundOutput,
+  type RotateVoiceProfileOutboundCredentialOutput,
+  TransportError,
+  type UpdateVoiceProfileInboundOutput,
+  type UpdateVoiceProfileOutboundAuthenticationOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { OperationService } from '../src/operation/service.ts'
-import type {
-  VoiceLineProfileAssignment,
-  VoiceScope
-} from '../src/project/voice-service.ts'
+import type { VoiceScope } from '../src/project/voice-service.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   asProjectScope,
@@ -38,68 +51,68 @@ const outboundEditCommand = [
   'outbound',
   'edit'
 ]
-type SdkVoiceProfile = NonNullable<
-  Awaited<ReturnType<VoiceScope['getVoiceProfile']>>
+type DeclaredVoiceProfile = Declared<NonNullable<GetVoiceProfileOutput>>
+type DeclaredVoiceProfileOutbound = NonNullable<
+  DeclaredVoiceProfile['configuration']['outbound']
 >
-type SdkVoiceProfileOutbound = NonNullable<
-  SdkVoiceProfile['configuration']['outbound']
+type DeclaredLineProfileAssignment = Declared<
+  NonNullable<GetVoiceLineProfileAssignmentOutput>
 >
 
-const outbound = (
-  overrides: Partial<SdkVoiceProfileOutbound> = {}
-): SdkVoiceProfileOutbound => ({
-  authentication: {
-    algorithm: 'sha-256',
-    previousPasswordValidUntil: null,
-    username: 'profile-outbound-user',
-    validFrom: timestamp
-  },
-  connection: {
-    endpoints: [
-      {
-        host: 'sip.example.test',
-        port: 5071,
-        transport: 'tls'
-      }
-    ],
-    realm: 'sip.example.test'
-  },
-  ...overrides
-})
-
-const profile = (
-  overrides: Partial<SdkVoiceProfile> = {}
-): SdkVoiceProfile => ({
-  configuration: {
-    inbound: {
-      credentials: null,
-      destinationUri: 'sips:agent@example.test:5061'
+const outbound = (overrides: Partial<DeclaredVoiceProfileOutbound> = {}) =>
+  ({
+    authentication: {
+      algorithm: 'sha-256',
+      previousPasswordValidUntil: null,
+      username: 'profile-outbound-user',
+      validFrom: timestamp
     },
-    outbound: null
-  },
-  createdAt: timestamp,
-  isDefault: false,
-  lineCount: 0,
-  mediaEncryption: 'auto',
-  name: 'Production agent',
-  profileId,
-  projectId,
-  protocol: 'sip',
-  updatedAt: timestamp,
-  version: 1,
-  ...overrides
-})
+    connection: {
+      endpoints: [
+        {
+          host: 'sip.example.test',
+          port: 5071,
+          transport: 'tls'
+        }
+      ],
+      realm: 'sip.example.test'
+    },
+    ...overrides
+  }) satisfies DeclaredVoiceProfileOutbound
+
+const profile = (overrides: Partial<DeclaredVoiceProfile> = {}) =>
+  ({
+    configuration: {
+      inbound: {
+        credentials: null,
+        destinationUri: 'sips:agent@example.test:5061'
+      },
+      outbound: null
+    },
+    createdAt: timestamp,
+    id: profileId,
+    isDefault: false,
+    lineCount: 0,
+    mediaEncryption: 'auto',
+    name: 'Production agent',
+    projectId,
+    protocol: 'sip',
+    updatedAt: timestamp,
+    version: 1,
+    ...overrides
+  }) satisfies DeclaredVoiceProfile
 
 const assignment = (
   id: string,
-  overrides: Partial<VoiceLineProfileAssignment> = {}
-): VoiceLineProfileAssignment => ({
-  projectId,
-  resourceId: id,
-  resourceVersion: 3,
-  updatedAt: timestamp,
-  ...overrides
-})
+  overrides: Partial<DeclaredLineProfileAssignment> = {}
+) =>
+  ({
+    projectId,
+    resourceId: id,
+    resourceVersion: 3,
+    updatedAt: timestamp,
+    ...overrides
+  }) satisfies DeclaredLineProfileAssignment
 
 const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
   assignVoiceLineProfile: vi.fn(() =>
@@ -117,14 +130,14 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
           resourceVersion: update.expectedVersion + 1
         })
       )
-    })
+    } satisfies Declared<BatchUpdateVoiceLineProfileAssignmentsOutput>)
   ),
   configureVoiceProfileOutbound: vi.fn(() =>
     Promise.resolve({
       outbound: outbound(),
       password: 'outbound-password',
       profileVersion: 2
-    })
+    } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
   ),
   createDefaultVoiceProfile: vi.fn(() =>
     Promise.resolve(profile({ isDefault: true }))
@@ -132,10 +145,16 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
   createVoiceProfile: vi.fn(() => Promise.resolve(profile())),
   deleteVoiceProfile: vi.fn(() => Promise.resolve(undefined)),
   deleteVoiceProfileInbound: vi.fn(() =>
-    Promise.resolve({ inbound: null, profileVersion: 2 })
+    Promise.resolve({
+      inbound: null,
+      profileVersion: 2
+    } satisfies Declared<DeleteVoiceProfileInboundOutput>)
   ),
   deleteVoiceProfileOutbound: vi.fn(() =>
-    Promise.resolve({ outbound: null, profileVersion: 2 })
+    Promise.resolve({
+      outbound: null,
+      profileVersion: 2
+    } satisfies Declared<DeleteVoiceProfileOutboundOutput>)
   ),
   getDefaultVoiceProfile: vi.fn(() =>
     Promise.resolve(profile({ isDefault: true }))
@@ -144,7 +163,11 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
     Promise.resolve(assignment(input.path.resourceId))
   ),
   getVoiceProfile: vi.fn(() => Promise.resolve(profile())),
-  listVoiceProfiles: vi.fn(() => Promise.resolve({ profiles: [profile()] })),
+  listVoiceProfiles: vi.fn(() =>
+    Promise.resolve({
+      profiles: [profile()]
+    } satisfies Declared<ListVoiceProfilesOutput>)
+  ),
   replaceVoiceProfileInbound: vi.fn(() =>
     Promise.resolve({
       inbound: {
@@ -152,14 +175,14 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
         destinationUri: 'sips:agent@example.test:5061'
       },
       profileVersion: 2
-    })
+    } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
   ),
   rotateVoiceProfileOutboundCredential: vi.fn(() =>
     Promise.resolve({
       password: 'rotated-password',
       previousPasswordValidUntil: null,
       profileVersion: 3
-    })
+    } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
   ),
   unassignVoiceLineProfile: vi.fn(() => Promise.resolve(undefined)),
   updateDefaultVoiceProfile: () =>
@@ -172,10 +195,13 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
         destinationUri: 'sips:agent@example.test:5061'
       },
       profileVersion: 2
-    })
+    } satisfies Declared<UpdateVoiceProfileInboundOutput>)
   ),
   updateVoiceProfileOutboundAuthentication: vi.fn(() =>
-    Promise.resolve({ outbound: outbound(), profileVersion: 2 })
+    Promise.resolve({
+      outbound: outbound(),
+      profileVersion: 2
+    } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>)
   ),
   ...overrides
 })
@@ -217,11 +243,15 @@ describe('project platform Voice CLI', () => {
       const profileVersion = before === algorithm ? 12 : 13
       const updateVoiceProfileOutboundAuthentication = vi
         .fn<VoiceScope['updateVoiceProfileOutboundAuthentication']>()
-        .mockResolvedValue({ outbound: updatedOutbound, profileVersion })
+        .mockResolvedValue({
+          outbound: updatedOutbound,
+          profileVersion
+        } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>)
       const scope = voiceScope({
-        getDefaultVoiceProfile: vi
-          .fn()
-          .mockResolvedValue({ ...current, isDefault: true }),
+        getDefaultVoiceProfile: vi.fn().mockResolvedValue({
+          ...current,
+          isDefault: true
+        } satisfies Declared<GetDefaultVoiceProfileOutput>),
         getVoiceProfile: vi.fn().mockResolvedValue(current),
         updateVoiceProfileOutboundAuthentication
       })
@@ -264,7 +294,7 @@ describe('project platform Voice CLI', () => {
       ).toHaveBeenCalledExactlyOnceWith(
         {
           body: { authentication: { algorithm }, expectedVersion: 12 },
-          path: { id: projectId, profileId }
+          path: { profileId, projectId }
         },
         undefined
       )
@@ -463,6 +493,10 @@ describe('project platform Voice CLI', () => {
         realm: 'voice.example.test'
       }
     })
+    const edited = {
+      outbound: updatedOutbound,
+      profileVersion: 42
+    } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>
     const exitCodes: number[] = []
 
     await runCli(
@@ -487,9 +521,8 @@ describe('project platform Voice CLI', () => {
         stdout,
         voiceScope: voiceScope({
           updateVoiceProfileOutboundAuthentication: vi.fn().mockResolvedValue({
-            outbound: updatedOutbound,
-            password: 'must-not-appear',
-            profileVersion: 42
+            ...edited,
+            password: 'must-not-appear'
           })
         })
       }
@@ -609,7 +642,7 @@ describe('project platform Voice CLI', () => {
         body: {
           protocol: 'sip'
         },
-        path: { id: projectId }
+        path: { projectId }
       },
       undefined
     )
@@ -643,7 +676,7 @@ describe('project platform Voice CLI', () => {
       profile({ isDefault: true, lineCount: 2, version: 4 })
     )
     expect(getDefaultVoiceProfile).toHaveBeenCalledWith(
-      { path: { id: projectId } },
+      { path: { projectId } },
       undefined
     )
   })
@@ -664,7 +697,7 @@ describe('project platform Voice CLI', () => {
             input.body.destinationUri ?? 'sips:agent@example.test:5061'
         },
         profileVersion: 8
-      })
+      } satisfies Declared<UpdateVoiceProfileInboundOutput>)
     )
     const confirm = vi.fn(() => Promise.resolve(true))
     const invoke = cliInvoker(
@@ -707,7 +740,7 @@ describe('project platform Voice CLI', () => {
           destinationUri: 'sip:agent@example.test;transport=tcp',
           expectedVersion: 7
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -750,7 +783,7 @@ describe('project platform Voice CLI', () => {
     expect(updateVoiceProfile).toHaveBeenCalledWith(
       {
         body: { expectedVersion: 9, name: 'Renamed agent' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -818,7 +851,7 @@ describe('project platform Voice CLI', () => {
           destinationUri: input.body.destinationUri
         },
         profileVersion: 5
-      })
+      } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
     )
     const set = async (
       passwordFile: string[],
@@ -901,7 +934,7 @@ describe('project platform Voice CLI', () => {
           destinationUri: 'sips:new@example.test:5061',
           expectedVersion: 4
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -1000,7 +1033,7 @@ describe('project platform Voice CLI', () => {
           destinationUri: input.body.destinationUri
         },
         profileVersion: 5
-      })
+      } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
     )
     const updateVoiceProfileInbound = vi.fn<
       VoiceScope['updateVoiceProfileInbound']
@@ -1011,7 +1044,7 @@ describe('project platform Voice CLI', () => {
           destinationUri: 'sips:new@example.test:5061'
         },
         profileVersion: 5
-      })
+      } satisfies Declared<UpdateVoiceProfileInboundOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -1051,7 +1084,7 @@ describe('project platform Voice CLI', () => {
           destinationUri: 'sips:new@example.test:5061',
           expectedVersion: 4
         },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -1072,7 +1105,7 @@ describe('project platform Voice CLI', () => {
     expect(updateVoiceProfileInbound).toHaveBeenCalledWith(
       {
         body: { credentials: null, expectedVersion: 4 },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -1112,7 +1145,7 @@ describe('project platform Voice CLI', () => {
         outbound: outbound(),
         password: firstPassword,
         profileVersion: 6
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     )
     const rotateVoiceProfileOutboundCredential = vi.fn<
       VoiceScope['rotateVoiceProfileOutboundCredential']
@@ -1121,11 +1154,16 @@ describe('project platform Voice CLI', () => {
         password: rotatedPassword,
         previousPasswordValidUntil: null,
         profileVersion: 7
-      })
+      } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
     )
     const deleteVoiceProfileOutbound = vi.fn<
       VoiceScope['deleteVoiceProfileOutbound']
-    >(() => Promise.resolve({ outbound: null, profileVersion: 8 }))
+    >(() =>
+      Promise.resolve({
+        outbound: null,
+        profileVersion: 8
+      } satisfies Declared<DeleteVoiceProfileOutboundOutput>)
+    )
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
@@ -1183,7 +1221,7 @@ describe('project platform Voice CLI', () => {
           expectedVersion: 5
         },
         headers: { idempotencyKey: 'enable-default-1' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -1215,7 +1253,7 @@ describe('project platform Voice CLI', () => {
       {
         body: { expectedVersion: 6, mode: 'emergency' },
         headers: { idempotencyKey: 'rotate-default-1' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -1239,7 +1277,7 @@ describe('project platform Voice CLI', () => {
     })
     expect(deleteVoiceProfileOutbound).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 7 }
       },
       undefined
@@ -1248,9 +1286,14 @@ describe('project platform Voice CLI', () => {
 
   test('prints inbound clear and outbound revoke responses as Photon sends them', async () => {
     const authenticated = await createAuthenticatedConfig()
-    const newField = { addedByNewerApi: 'not in this SDK yet' }
-    const cleared = { inbound: null, profileVersion: 2, ...newField }
-    const revoked = { outbound: null, profileVersion: 3, ...newField }
+    const cleared = withNewField({
+      inbound: null,
+      profileVersion: 2
+    } satisfies Declared<DeleteVoiceProfileInboundOutput>)
+    const revoked = withNewField({
+      outbound: null,
+      profileVersion: 3
+    } satisfies Declared<DeleteVoiceProfileOutboundOutput>)
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({}),
@@ -1309,7 +1352,7 @@ describe('project platform Voice CLI', () => {
         outbound: md5Outbound,
         password: 'legacy-outbound-password',
         profileVersion: 6
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -1362,7 +1405,7 @@ describe('project platform Voice CLI', () => {
           expectedVersion: 5
         },
         headers: { idempotencyKey: 'enable-legacy-1' },
-        path: { id: projectId, profileId }
+        path: { profileId, projectId }
       },
       undefined
     )
@@ -1377,7 +1420,7 @@ describe('project platform Voice CLI', () => {
         outbound: outbound(),
         password: null,
         profileVersion: 6
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -1431,7 +1474,7 @@ describe('project platform Voice CLI', () => {
         outbound: outbound(),
         password: null,
         profileVersion: 6
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     })
     const getDefaultVoiceProfile = vi.fn(() =>
       Promise.resolve(
@@ -1555,7 +1598,7 @@ describe('project platform Voice CLI', () => {
         outbound: outbound(),
         password: null,
         profileVersion: 6
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     })
     const getDefaultVoiceProfile = vi.fn(() =>
       Promise.resolve(profile({ isDefault: true, version: 5 }))
@@ -1617,23 +1660,21 @@ describe('project platform Voice CLI', () => {
     {
       args: ['enable', 'default'],
       kind: 'voice-profile-outbound.enable',
-      response: {
-        addedByNewerApi: 'not in this SDK yet',
+      response: withNewField({
         outbound: outbound(),
         password: 'replayed-enable-password',
         profileVersion: 6
-      },
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>),
       scopeMethod: 'configureVoiceProfileOutbound'
     },
     {
       args: ['rotate', 'default', '--mode', 'normal', '--yes'],
       kind: 'voice-profile-outbound.rotate',
-      response: {
-        addedByNewerApi: 'not in this SDK yet',
+      response: withNewField({
         password: 'replayed-rotate-password',
         previousPasswordValidUntil: timestamp,
         profileVersion: 7
-      },
+      } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>),
       scopeMethod: 'rotateVoiceProfileOutboundCredential'
     }
   ] as const)(
@@ -1717,7 +1758,7 @@ describe('project platform Voice CLI', () => {
         outbound: outbound(),
         password: 'late-output-enable-password',
         profileVersion: 6
-      },
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>,
       scopeMethod: 'configureVoiceProfileOutbound'
     },
     {
@@ -1727,7 +1768,7 @@ describe('project platform Voice CLI', () => {
         password: 'late-output-rotate-password',
         previousPasswordValidUntil: timestamp,
         profileVersion: 7
-      },
+      } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>,
       scopeMethod: 'rotateVoiceProfileOutboundCredential'
     }
   ] as const)(
@@ -1828,7 +1869,7 @@ describe('project platform Voice CLI', () => {
         password: null,
         previousPasswordValidUntil: timestamp,
         profileVersion: 7
-      })
+      } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
     })
     const getDefaultVoiceProfile = vi.fn(() =>
       Promise.resolve(
@@ -1906,7 +1947,7 @@ describe('project platform Voice CLI', () => {
               outbound: outbound(),
               password: unsafePassword,
               profileVersion: 6
-            })
+            } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
           ),
           getDefaultVoiceProfile: vi.fn(() =>
             Promise.resolve(profile({ isDefault: true, version: 5 }))
@@ -1956,8 +1997,8 @@ describe('project platform Voice CLI', () => {
           Promise.resolve(
             profile({
               configuration: { inbound: null, outbound: configured },
+              id: `a\u001b[31m\u202e${profileId}`,
               isDefault: true,
-              profileId: `a\u001b[31m\u202e${profileId}`,
               version: 5
             })
           )
@@ -2024,8 +2065,8 @@ describe('project platform Voice CLI', () => {
       const authenticated = await createAuthenticatedConfig()
       const malformed = profile({
         configuration: { inbound: null, outbound: configured },
+        id: `a\u001b[31m\u202e${profileId}`,
         isDefault: reference === 'default',
-        profileId: `a\u001b[31m\u202e${profileId}`,
         version: 5
       })
       const scope = voiceScope({
@@ -2095,8 +2136,8 @@ describe('project platform Voice CLI', () => {
         Promise.resolve(
           profile({
             configuration: { inbound: null, outbound: outbound() },
+            id: 'vpf_not_canonical',
             isDefault: true,
-            profileId: 'vpf_not_canonical',
             version: 5
           })
         )
@@ -2152,7 +2193,7 @@ describe('project platform Voice CLI', () => {
           Promise.resolve(
             profile({
               configuration: { inbound: null, outbound: configured },
-              profileId: otherProfileId,
+              id: otherProfileId,
               version: 5
             })
           )
@@ -2210,7 +2251,7 @@ describe('project platform Voice CLI', () => {
         Promise.resolve(
           profile({
             configuration: { inbound: null, outbound: outbound() },
-            profileId: otherProfileId,
+            id: otherProfileId,
             version: 5
           })
         )
@@ -2299,7 +2340,7 @@ describe('project platform Voice CLI', () => {
     })
     expect(deleteVoiceProfile).toHaveBeenCalledWith(
       {
-        path: { id: projectId, profileId },
+        path: { profileId, projectId },
         query: { expectedVersion: 4, force: 'true' }
       },
       undefined
@@ -2375,7 +2416,7 @@ describe('project platform Voice CLI', () => {
             resourceVersion: update.expectedVersion + 1
           })
         )
-      })
+      } satisfies Declared<BatchUpdateVoiceLineProfileAssignmentsOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -2424,7 +2465,7 @@ describe('project platform Voice CLI', () => {
             }
           ]
         },
-        path: { id: projectId }
+        path: { projectId }
       },
       undefined
     )
@@ -2497,7 +2538,7 @@ describe('project platform Voice CLI', () => {
     expect(assignVoiceLineProfile).toHaveBeenCalledWith(
       {
         body: { expectedVersion: 4, profileId },
-        path: { id: projectId, resourceId: secondResourceId }
+        path: { projectId, resourceId: secondResourceId }
       },
       undefined
     )
@@ -2638,7 +2679,7 @@ describe('project platform Voice CLI', () => {
     expect(unassignVoiceLineProfile).toHaveBeenCalledOnce()
     expect(unassignVoiceLineProfile).toHaveBeenCalledWith(
       {
-        path: { id: projectId, resourceId: secondResourceId },
+        path: { projectId, resourceId: secondResourceId },
         query: { expectedVersion: 4 }
       },
       undefined
@@ -2845,7 +2886,7 @@ describe('project platform Voice CLI', () => {
                       resourceVersion: update.expectedVersion + 1
                     })
                   )
-              })
+              } satisfies Declared<BatchUpdateVoiceLineProfileAssignmentsOutput>)
             }),
             getVoiceLineProfileAssignment: vi.fn<
               VoiceScope['getVoiceLineProfileAssignment']
@@ -2938,7 +2979,7 @@ describe('project platform Voice CLI', () => {
             resourceVersion: update.expectedVersion + 1
           })
         )
-      })
+      } satisfies Declared<BatchUpdateVoiceLineProfileAssignmentsOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
@@ -2987,7 +3028,7 @@ describe('project platform Voice CLI', () => {
             }
           ]
         },
-        path: { id: projectId }
+        path: { projectId }
       },
       undefined
     )
@@ -3026,7 +3067,7 @@ test('edits default Voice media encryption with the fetched version and rejects 
   expect(updateDefaultVoiceProfile).toHaveBeenCalledWith(
     {
       body: { expectedVersion: 1, mediaEncryption: 'srtp' },
-      path: { id: projectId }
+      path: { projectId }
     },
     undefined
   )
@@ -3059,7 +3100,7 @@ test('prints a recovered outbound password in human output before acknowledgemen
         outbound: outbound(),
         password: 'recovered-outbound-password',
         profileVersion: 2
-      })
+      } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
     const scope = voiceScope({ configureVoiceProfileOutbound })
     const invoke = cliInvoker(
       authenticated.configDirectory,

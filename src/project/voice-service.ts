@@ -6,12 +6,16 @@ import {
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { CliError } from '../core/errors.ts'
 import {
+  type PaginationOptions,
+  type PaginationProtocol,
+  paginate
+} from '../core/pagination.ts'
+import {
   normalizeSdkError,
   responseBody,
   type SdkErrorOptions
 } from '../core/sdk-error.ts'
 import type { KnownEnumValue } from '../core/validation.ts'
-import type { PaginationOptions } from './service.ts'
 import {
   isVoiceProfileOutboundDigestAlgorithm,
   type VoiceProfileOutboundDigestAlgorithm
@@ -124,19 +128,12 @@ interface VoiceServiceOptions {
   signal?: AbortSignal
 }
 
-interface PageRequest<Result> extends PaginationOptions {
-  maximumPageSize: number
-  request: (
-    pageSize: number,
-    pageToken: string | undefined
-  ) => Promise<{ items: Result[]; nextPageToken?: string }>
-}
-
-const MAXIMUM_PAGINATION_PAGES = 100
 const VOICE_PROFILE_PAGE_SIZE_LIMIT = 200
 
-const paginationError = (message: string): CliError =>
-  new CliError('VOICE_PROTOCOL_ERROR', message)
+const VOICE_PAGINATION: PaginationProtocol = {
+  error: (message) => new CliError('VOICE_PROTOCOL_ERROR', message),
+  subject: 'voice profile'
+}
 
 const assertSupportedOutboundAlgorithm = (
   outbound: VoiceProfileOutbound | null
@@ -188,7 +185,7 @@ export class VoiceService {
       scope.assignVoiceLineProfile(
         {
           body: { expectedVersion, profileId },
-          path: { id: projectId, resourceId }
+          path: { projectId, resourceId }
         },
         options
       )
@@ -201,7 +198,7 @@ export class VoiceService {
   ): Promise<VoiceLineProfileAssignment[]> {
     const response = await this.#execute((scope, options) =>
       scope.batchUpdateVoiceLineProfileAssignments(
-        { body: { updates }, path: { id: projectId } },
+        { body: { updates }, path: { projectId } },
         options
       )
     )
@@ -214,10 +211,7 @@ export class VoiceService {
   ): Promise<VoiceProfile> {
     return checkedProfile(
       await this.#execute((scope, options) =>
-        scope.createVoiceProfile(
-          { body: input, path: { id: projectId } },
-          options
-        )
+        scope.createVoiceProfile({ body: input, path: { projectId } }, options)
       )
     )
   }
@@ -229,7 +223,7 @@ export class VoiceService {
     return checkedProfile(
       await this.#execute((scope, options) =>
         scope.createDefaultVoiceProfile(
-          { body: input, path: { id: projectId } },
+          { body: input, path: { projectId } },
           options
         )
       )
@@ -244,7 +238,7 @@ export class VoiceService {
     return await this.#execute((scope, options) =>
       scope.deleteVoiceProfileInbound(
         {
-          path: { id: projectId, profileId },
+          path: { profileId, projectId },
           query: { expectedVersion }
         },
         options
@@ -267,7 +261,7 @@ export class VoiceService {
             expectedVersion
           },
           headers: { idempotencyKey },
-          path: { id: projectId, profileId }
+          path: { profileId, projectId }
         },
         options
       )
@@ -287,7 +281,7 @@ export class VoiceService {
         scope.replaceVoiceProfileInbound(
           {
             body: { expectedVersion, ...input },
-            path: { id: projectId, profileId }
+            path: { profileId, projectId }
           },
           options
         ),
@@ -308,7 +302,7 @@ export class VoiceService {
             authentication: { algorithm: digestAlgorithm },
             expectedVersion
           },
-          path: { id: projectId, profileId }
+          path: { profileId, projectId }
         },
         options
       )
@@ -325,7 +319,7 @@ export class VoiceService {
     return await this.#execute((scope, options) =>
       scope.deleteVoiceProfileOutbound(
         {
-          path: { id: projectId, profileId },
+          path: { profileId, projectId },
           query: { expectedVersion }
         },
         options
@@ -345,7 +339,7 @@ export class VoiceService {
         {
           body: { expectedVersion, mode },
           headers: { idempotencyKey },
-          path: { id: projectId, profileId }
+          path: { profileId, projectId }
         },
         options
       )
@@ -361,7 +355,7 @@ export class VoiceService {
     await this.#execute((scope, options) =>
       scope.deleteVoiceProfile(
         {
-          path: { id: projectId, profileId },
+          path: { profileId, projectId },
           query: {
             expectedVersion,
             force: unassignLines ? 'true' : 'false'
@@ -379,7 +373,7 @@ export class VoiceService {
     return responseBody(
       await this.#execute((scope, options) =>
         scope.getVoiceLineProfileAssignment(
-          { path: { id: projectId, resourceId } },
+          { path: { projectId, resourceId } },
           options
         )
       )
@@ -391,7 +385,7 @@ export class VoiceService {
       responseBody(
         await this.#execute(
           (scope, options) =>
-            scope.getDefaultVoiceProfile({ path: { id: projectId } }, options),
+            scope.getDefaultVoiceProfile({ path: { projectId } }, options),
           true
         )
       )
@@ -406,10 +400,7 @@ export class VoiceService {
       responseBody(
         await this.#execute(
           (scope, options) =>
-            scope.getVoiceProfile(
-              { path: { id: projectId, profileId } },
-              options
-            ),
+            scope.getVoiceProfile({ path: { profileId, projectId } }, options),
           true
         )
       )
@@ -422,40 +413,43 @@ export class VoiceService {
     isDefault?: boolean
   ): Promise<VoiceProfileList> {
     let lastPage: VoiceProfileList = { profiles: [] }
-    const result = await this.#paginate<VoiceProfileList['profiles'][number]>({
-      ...pagination,
-      maximumPageSize: VOICE_PROFILE_PAGE_SIZE_LIMIT,
-      request: async (pageSize, pageToken) => {
-        lastPage = responseBody(
-          await this.#execute(
-            (scope, options) =>
-              scope.listVoiceProfiles(
-                {
-                  path: { id: projectId },
-                  query: {
-                    ...(isDefault === undefined
-                      ? {}
-                      : { default: isDefault ? 'true' : 'false' }),
-                    pageSize,
-                    ...(pageToken === undefined ? {} : { pageToken })
-                  }
-                },
-                options
-              ),
-            true
+    const result = await paginate<VoiceProfileList['profiles'][number]>(
+      {
+        ...pagination,
+        maximumPageSize: VOICE_PROFILE_PAGE_SIZE_LIMIT,
+        request: async (pageSize, pageToken) => {
+          lastPage = responseBody(
+            await this.#execute(
+              (scope, options) =>
+                scope.listVoiceProfiles(
+                  {
+                    path: { projectId },
+                    query: {
+                      ...(isDefault === undefined
+                        ? {}
+                        : { default: isDefault ? 'true' : 'false' }),
+                      pageSize,
+                      ...(pageToken === undefined ? {} : { pageToken })
+                    }
+                  },
+                  options
+                ),
+              true
+            )
           )
-        )
-        for (const profile of lastPage.profiles) {
-          assertSupportedOutboundAlgorithm(profile.configuration.outbound)
+          for (const profile of lastPage.profiles) {
+            assertSupportedOutboundAlgorithm(profile.configuration.outbound)
+          }
+          return {
+            items: lastPage.profiles,
+            ...(lastPage.nextPageToken === undefined
+              ? {}
+              : { nextPageToken: lastPage.nextPageToken })
+          }
         }
-        return {
-          items: lastPage.profiles,
-          ...(lastPage.nextPageToken === undefined
-            ? {}
-            : { nextPageToken: lastPage.nextPageToken })
-        }
-      }
-    })
+      },
+      VOICE_PAGINATION
+    )
     const { nextPageToken: _lastPageToken, ...fields } = lastPage
     return {
       ...fields,
@@ -474,7 +468,7 @@ export class VoiceService {
     await this.#execute((scope, options) =>
       scope.unassignVoiceLineProfile(
         {
-          path: { id: projectId, resourceId },
+          path: { projectId, resourceId },
           query: { expectedVersion }
         },
         options
@@ -493,7 +487,7 @@ export class VoiceService {
           scope.updateDefaultVoiceProfile(
             {
               body: { expectedVersion, ...changes },
-              path: { id: projectId }
+              path: { projectId }
             },
             options
           ),
@@ -514,7 +508,7 @@ export class VoiceService {
           scope.updateVoiceProfile(
             {
               body: { expectedVersion, ...changes },
-              path: { id: projectId, profileId }
+              path: { profileId, projectId }
             },
             options
           ),
@@ -534,7 +528,7 @@ export class VoiceService {
         scope.updateVoiceProfileInbound(
           {
             body: { expectedVersion, ...changes },
-            path: { id: projectId, profileId }
+            path: { profileId, projectId }
           },
           options
         ),
@@ -575,52 +569,6 @@ export class VoiceService {
     return {
       sensitive,
       ...(this.#signal === undefined ? {} : { signal: this.#signal })
-    }
-  }
-
-  async #paginate<Result>(
-    input: PageRequest<Result>
-  ): Promise<{ items: Result[]; nextPageToken?: string }> {
-    const items: Result[] = []
-    const seenTokens = new Set<string>()
-    let { pageToken } = input
-    let pages = 0
-
-    while (items.length < input.limit) {
-      if (pageToken !== undefined) {
-        if (seenTokens.has(pageToken)) {
-          throw paginationError(
-            'Voice profile pagination repeated a page token.'
-          )
-        }
-        seenTokens.add(pageToken)
-      }
-      if (pages >= MAXIMUM_PAGINATION_PAGES) {
-        throw paginationError(
-          'Voice profile pagination exceeded the safety page limit.'
-        )
-      }
-      const pageSize = Math.min(
-        input.maximumPageSize,
-        input.limit - items.length
-      )
-      // biome-ignore lint/performance/noAwaitInLoops: each request depends on the previous response's opaque page token.
-      const page = await input.request(pageSize, pageToken)
-      pages += 1
-      if (page.items.length > pageSize) {
-        throw paginationError(
-          'Voice profile pagination returned more records than requested.'
-        )
-      }
-      items.push(...page.items)
-      if (page.items.length === 0 || page.nextPageToken === undefined) {
-        return { items }
-      }
-      pageToken = page.nextPageToken
-    }
-    return {
-      items,
-      ...(pageToken === undefined ? {} : { nextPageToken: pageToken })
     }
   }
 }

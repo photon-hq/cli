@@ -12,7 +12,10 @@
       "!!artifacts",
       "!!dist",
       "!pnpm-lock.yaml",
-      "!ENTERPRISE_TYPESCRIPT_CLI_REPORT.md"
+      "!ENTERPRISE_TYPESCRIPT_CLI_REPORT.md",
+      "!**/*.gen.ts",
+      "!src/commands/generated/commands.lock.json",
+      "!openapi/openapi.json"
     ]
   },
   "formatter": {

@@ -4,6 +4,7 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type { DeviceTokenOutput, GetAccountOutput } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   REFRESH_ATTEMPT_TIMEOUT_MS,
@@ -12,6 +13,7 @@ import {
 import type { PollClock } from '../src/auth/device-flow.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
 import { runCli } from '../src/main.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -52,12 +54,11 @@ const account = {
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: null
-}
+} satisfies Declared<GetAccountOutput>
 
 const rotatedGrant = {
   access_token: 'rotated-access',
@@ -69,7 +70,7 @@ const rotatedGrant = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const refreshBody = {
   grant_type: 'refresh_token',

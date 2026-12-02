@@ -2,8 +2,11 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   ApiError,
+  type CreateAccountServiceKeyOutput,
   type DeviceTokenOutput,
-  type GetAccountOutput
+  type GetAccountOutput,
+  type ListAccountServiceKeysOutput,
+  type RevokeAccountServiceKeyOutput
 } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import type { AccountScope } from '../src/account/service.ts'
@@ -14,6 +17,7 @@ import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS } from '../src/operation/types.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   asProjectScope,
@@ -46,15 +50,17 @@ type ServiceKeySdkCompatibility = Required<
 const serviceKey = (
   id = serviceKeyId,
   overrides: Partial<{ name: string; revokedAt: null | string }> = {}
-) => ({
-  accountId,
-  addedByNewerApi: 'from-a-newer-api',
-  createdAt,
-  expiresAt: null,
-  name: overrides.name ?? 'production automation',
-  revokedAt: overrides.revokedAt ?? null,
-  serviceKeyId: id
-})
+) =>
+  withNewField({
+    accountId,
+    createdAt,
+    expiresAt: null,
+    name: overrides.name ?? 'production automation',
+    revokedAt: overrides.revokedAt ?? null,
+    serviceKeyId: id
+  } satisfies Declared<
+    NonNullable<ListAccountServiceKeysOutput>['serviceKeys'][number]
+  >)
 
 interface AccountServiceKeyMocks {
   create: ReturnType<
@@ -78,14 +84,14 @@ const accountServiceKeyMocks = (
         Promise.resolve({
           secret,
           serviceKey: serviceKey(serviceKeyId, { name: input.body.name })
-        }))
+        } satisfies Declared<CreateAccountServiceKeyOutput>))
   )
   const list = vi.fn<ServiceKeySdkCompatibility['listAccountServiceKeys']>(
     overrides.listAccountServiceKeys ??
       (() =>
         Promise.resolve({
           serviceKeys: [serviceKey()]
-        }))
+        } satisfies Declared<ListAccountServiceKeysOutput>))
   )
   const revoke = vi.fn<ServiceKeySdkCompatibility['revokeAccountServiceKey']>(
     overrides.revokeAccountServiceKey ??
@@ -94,7 +100,7 @@ const accountServiceKeyMocks = (
           serviceKey: serviceKey(input.path.serviceKeyId, {
             revokedAt: createdAt
           })
-        }))
+        } satisfies Declared<RevokeAccountServiceKeyOutput>))
   )
   return {
     create,
@@ -117,7 +123,7 @@ const unavailable = (): ApiError =>
     status: 503
   })
 
-const refreshedGrant: DeviceTokenOutput = {
+const refreshedGrant = {
   access_token: 'rotated-account-access-token',
   expires_in: 3600,
   refresh_token: 'rotated-account-refresh-token',
@@ -127,26 +133,25 @@ const refreshedGrant: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const refreshingDeviceScope = (): DeviceAuthScope => ({
   authorize: () => Promise.reject(new Error('authorize should not be called')),
   token: vi.fn(() => Promise.resolve(refreshedGrant))
 })
 
-const accountFixture: GetAccountOutput = {
+const accountFixture = {
   accountId,
   createdAt,
   deletedAt: null,
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: createdAt
-}
+} satisfies Declared<GetAccountOutput>
 
 const replaceWithAccountServiceKeySession = async (
   configDirectory: string
@@ -259,7 +264,7 @@ describe('Account Service Key CLI', () => {
       listAccountServiceKeys: () =>
         Promise.resolve({
           serviceKeys: [serviceKey(serviceKeyId, { name })]
-        })
+        } satisfies Declared<ListAccountServiceKeysOutput>)
     })
     const options = { accountScope: mocks.scope }
     const list = ['account', 'service-key', 'list']

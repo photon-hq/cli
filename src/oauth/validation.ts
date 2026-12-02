@@ -8,16 +8,16 @@ import { validateIdempotencyKey } from '../operation/types.ts'
 import type {
   OauthClientCreateInput,
   OauthClientUpdateInput,
-  OauthConnectionListInput
+  OauthGrantListInput
 } from './service.ts'
 import { isOauthLoopbackHostname } from './url.ts'
 
 const MAXIMUM_CLIENT_DESCRIPTION_LENGTH = 500
 const MAXIMUM_CLIENT_NAME_LENGTH = 100
-const MAXIMUM_CONNECTION_CURSOR_LENGTH = 128
-const MAXIMUM_CONNECTION_LIMIT = 100
 const MAXIMUM_REDIRECT_URI_COUNT = 10
 const MAXIMUM_REDIRECT_URI_LENGTH = 2048
+const MAXIMUM_GRANT_PAGE_SIZE = 100
+const MAXIMUM_GRANT_PAGE_TOKEN_LENGTH = 2048
 const MAXIMUM_SCOPE_COUNT = 20
 const MAXIMUM_SCOPE_LENGTH = 128
 const OAUTH_SCOPE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]+$/u
@@ -31,47 +31,6 @@ export const validateOauthIdempotencyKey = (
   value: string | undefined
 ): string | undefined =>
   value === undefined ? undefined : validateIdempotencyKey(value)
-
-export const validateOauthApplicationId = (value: string): string =>
-  validateId('oauthApplication', value, 'OAuth application ID')
-
-export const validateOauthConnectionListInput = (input: {
-  before?: string | undefined
-  limit: number
-  order?: 'asc' | 'desc' | 'normal' | undefined
-  pageToken?: string | undefined
-}): OauthConnectionListInput => {
-  if (!Number.isSafeInteger(input.limit) || input.limit < 1) {
-    throw invalidInput('Limit must be a positive integer.')
-  }
-  if (input.limit > MAXIMUM_CONNECTION_LIMIT) {
-    throw invalidInput(
-      `Limit cannot exceed ${MAXIMUM_CONNECTION_LIMIT.toString()}.`
-    )
-  }
-  return {
-    ...(input.pageToken === undefined
-      ? {}
-      : {
-          after: validateOpaqueToken(
-            input.pageToken,
-            'Page token',
-            MAXIMUM_CONNECTION_CURSOR_LENGTH
-          )
-        }),
-    ...(input.before === undefined
-      ? {}
-      : {
-          before: validateOpaqueToken(
-            input.before,
-            'Before token',
-            MAXIMUM_CONNECTION_CURSOR_LENGTH
-          )
-        }),
-    limit: input.limit,
-    ...(input.order === undefined ? {} : { order: input.order })
-  }
-}
 
 const validateRedirectUri = (value: string): string => {
   const normalized = boundedText(
@@ -116,8 +75,7 @@ const uniqueValues = (values: readonly string[], label: string): string[] => {
 }
 
 const validateRedirectUris = (
-  values: readonly string[],
-  defaultRedirectUri: string
+  values: readonly string[]
 ): OauthClientCreateInput['redirectUris'] => {
   if (values.length === 0) {
     throw invalidInput('Pass at least one --redirect-uri.')
@@ -128,21 +86,10 @@ const validateRedirectUris = (
     )
   }
 
-  const redirectUris = uniqueValues(
+  return uniqueValues(
     values.map(validateRedirectUri),
     'OAuth redirect URI list'
   )
-  const normalizedDefault = validateRedirectUri(defaultRedirectUri)
-  if (!redirectUris.includes(normalizedDefault)) {
-    throw invalidInput(
-      '--default-redirect-uri must exactly match one of the --redirect-uri values.'
-    )
-  }
-
-  return redirectUris.map((uri) => ({
-    default: uri === normalizedDefault,
-    uri
-  }))
 }
 
 export const validateOauthScopes = (
@@ -168,7 +115,6 @@ export const validateOauthScopes = (
 }
 
 export const validateOauthClientCreateInput = (input: {
-  defaultRedirectUri: string
   description?: string
   name: string
   redirectUris: readonly string[]
@@ -193,10 +139,7 @@ export const validateOauthClientCreateInput = (input: {
       'OAuth client name',
       MAXIMUM_CLIENT_NAME_LENGTH
     ),
-    redirectUris: validateRedirectUris(
-      input.redirectUris,
-      input.defaultRedirectUri
-    ),
+    redirectUris: validateRedirectUris(input.redirectUris),
     scopes
   }
 }
@@ -204,29 +147,11 @@ export const validateOauthClientCreateInput = (input: {
 export const validateOauthClientUpdateInput = (input: {
   clearDescription: boolean
   clearScopes: boolean
-  defaultRedirectUri?: string
   description?: string
   name?: string
   redirectUris?: readonly string[]
   scopes?: readonly string[]
 }): OauthClientUpdateInput => {
-  if (
-    input.redirectUris !== undefined &&
-    input.defaultRedirectUri === undefined
-  ) {
-    throw invalidInput(
-      'Pass --default-redirect-uri when replacing redirect URIs.'
-    )
-  }
-  if (
-    input.redirectUris === undefined &&
-    input.defaultRedirectUri !== undefined
-  ) {
-    throw invalidInput(
-      'Pass at least one --redirect-uri with --default-redirect-uri.'
-    )
-  }
-
   const changes: OauthClientUpdateInput = {}
   if (input.clearDescription) {
     changes.description = null
@@ -245,14 +170,8 @@ export const validateOauthClientUpdateInput = (input: {
       MAXIMUM_CLIENT_NAME_LENGTH
     )
   }
-  if (
-    input.redirectUris !== undefined &&
-    input.defaultRedirectUri !== undefined
-  ) {
-    changes.redirectUris = validateRedirectUris(
-      input.redirectUris,
-      input.defaultRedirectUri
-    )
+  if (input.redirectUris !== undefined) {
+    changes.redirectUris = validateRedirectUris(input.redirectUris)
   }
   if (input.clearScopes) {
     changes.scopes = []
@@ -269,4 +188,30 @@ export const validateOauthClientUpdateInput = (input: {
     )
   }
   return changes
+}
+
+export const validateOauthGrantListInput = (input: {
+  limit: number
+  pageToken?: string | undefined
+}): OauthGrantListInput => {
+  if (!Number.isSafeInteger(input.limit) || input.limit < 1) {
+    throw invalidInput('Limit must be a positive integer.')
+  }
+  if (input.limit > MAXIMUM_GRANT_PAGE_SIZE) {
+    throw invalidInput(
+      `Limit cannot exceed ${MAXIMUM_GRANT_PAGE_SIZE.toString()}.`
+    )
+  }
+  return {
+    pageSize: input.limit,
+    ...(input.pageToken === undefined
+      ? {}
+      : {
+          pageToken: validateOpaqueToken(
+            input.pageToken,
+            'Page token',
+            MAXIMUM_GRANT_PAGE_TOKEN_LENGTH
+          )
+        })
+  }
 }

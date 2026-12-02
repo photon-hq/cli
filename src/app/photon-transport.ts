@@ -1,15 +1,17 @@
-import { Photon, type PhotonOptions } from '@photon-ai/api'
+import { DEFAULT_API_VERSION, Photon, type PhotonOptions } from '@photon-ai/api'
 import { API_ORIGIN } from '../auth/constants.ts'
-import {
-  DEFAULT_PHOTON_API_VERSION,
-  photonApiVersionOverride
-} from '../core/api-version.ts'
+import { photonApiVersionOverride } from '../core/api-version.ts'
 import { CliError } from '../core/errors.ts'
 import { HttpDebugRecorder } from '../core/http-debug.ts'
 import { withNetworkErrors } from '../core/network.ts'
 import { withEnvironmentProxy } from '../core/proxy.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
-import { photonUserAgent, withUserAgent } from '../core/user-agent.ts'
+import {
+  photonProduct,
+  photonUserAgent,
+  withUserAgent
+} from '../core/user-agent.ts'
+import { createOauthScopeCatalog } from '../oauth/scope-catalog.ts'
 import { installPhotonSdkHeaderCompatibility } from '../project/sdk-compatibility.ts'
 
 export interface PhotonTransportOptions
@@ -23,6 +25,9 @@ interface ApiClientOptions {
   getBearer?: () => string | Promise<string>
   retry?: false
 }
+
+/** A request to a path on the API origin, such as `/v1/organizations`. */
+export type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>
 
 const apiOriginOf = (baseUrl: string): string => {
   try {
@@ -55,22 +60,29 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
           ...(options.now === undefined ? {} : { now: options.now })
         })
       : undefined
-  const fetch = withUserAgent(
-    httpTrace?.wrap(baseFetch) ?? baseFetch,
-    photonUserAgent(env)
-  )
+  const sdkFetch = httpTrace?.wrap(baseFetch) ?? baseFetch
+  const fetch = withUserAgent(sdkFetch, photonUserAgent(env))
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   const sdkTransport = {
     baseUrl,
-    fetch: withNetworkErrors(fetch, { timeoutMs }),
-    timeoutMs
+    fetch: withNetworkErrors(sdkFetch, { timeoutMs }),
+    timeoutMs,
+    userAgent: photonProduct(env)
   }
-  const versionHeader = {
-    'Photon-Version':
-      photonApiVersionOverride(env) ?? DEFAULT_PHOTON_API_VERSION
+  const versionOverride = photonApiVersionOverride(env)
+  const versionHeader: Record<string, string> =
+    versionOverride === undefined ? {} : { 'Photon-Version': versionOverride }
+  const directVersionHeader = {
+    'Photon-Version': versionOverride ?? DEFAULT_API_VERSION
   }
-  // Auth device-code and token routes preserve OAuth wire semantics and are
-  // exempt from Photon-Version.
+  const directFetch = withNetworkErrors(fetch, { timeoutMs })
+  // The SDK accepts a response that fails its schema unless validation is
+  // strict, and the CLI reports such a response as a protocol error. The SDK
+  // sends the Photon-Version it pins unless PHOTON_API_VERSION sets one, and
+  // puts the CLI's product tokens in front of its own User-Agent. The auth
+  // device-code and token routes ignore Photon-Version. Requests that bypass
+  // the SDK (`photon api` and the OAuth scope list) send the same date and
+  // the CLI's whole User-Agent themselves.
   return {
     apiOrigin,
     createApiClient: ({ getBearer, retry }: ApiClientOptions = {}) =>
@@ -83,10 +95,53 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
                 ...versionHeader,
                 authorization: `Bearer ${await getBearer()}`
               }),
-        ...(retry === undefined ? {} : { retry })
+        ...(retry === undefined ? {} : { retry }),
+        strictResponseValidation: true
       }),
+    /**
+     * Sends a request to a path on the API origin with the sign-in and
+     * Photon-Version, as the SDK client sends them, through the CLI's fetch,
+     * which sets its whole User-Agent, with the same time limit and network
+     * errors. A header the request sets wins over Photon-Version, as it does
+     * in the SDK. It refuses any other origin and follows no redirect, so the
+     * token goes nowhere else.
+     */
+    createApiFetch:
+      ({
+        getBearer
+      }: Required<Pick<ApiClientOptions, 'getBearer'>>): ApiFetch =>
+      async (path, init = {}) => {
+        const url = new URL(path, apiOrigin)
+        if (url.origin !== apiOrigin) {
+          throw new CliError(
+            'ARGUMENT_VALIDATION',
+            `Photon sends the sign-in only to ${apiOrigin}.`,
+            { exitCode: 2 }
+          )
+        }
+        const headers = new Headers(directVersionHeader)
+        for (const [name, value] of new Headers(init.headers)) {
+          headers.set(name, value)
+        }
+        headers.set('authorization', `Bearer ${await getBearer()}`)
+        const timeout = AbortSignal.timeout(timeoutMs)
+        return await directFetch(url, {
+          ...init,
+          headers,
+          redirect: 'manual',
+          signal:
+            init.signal === undefined || init.signal === null
+              ? timeout
+              : AbortSignal.any([init.signal, timeout])
+        })
+      },
     fetch,
     httpTrace,
-    unversionedDevice: new Photon({ ...sdkTransport, retry: false }).auth.device
+    oauthScopeCatalog: createOauthScopeCatalog({
+      baseUrl,
+      fetch: directFetch,
+      headers: directVersionHeader,
+      timeoutMs
+    })
   }
 }

@@ -20,13 +20,13 @@ const run = async (args: string[], latest = '3.1.0') => {
     },
     setExitCode: (code) => exitCodes.push(code),
     stderr: {
-      write: (chunk: string) => {
-        stderr += chunk
+      write: (chunk: string | Uint8Array) => {
+        stderr += chunk.toString()
       }
     },
     stdout: {
-      write: (chunk: string) => {
-        stdout += chunk
+      write: (chunk: string | Uint8Array) => {
+        stdout += chunk.toString()
       }
     },
     updateDependencies: { binary: undefined, currentVersion: '0.3.0' }

@@ -1,8 +1,10 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type { ListResourcesOutput } from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -14,25 +16,28 @@ const projectId = 'pho_prj_00000000000000000000000001'
 const RESOURCES = `/v1/projects/${projectId}/platforms/resources`
 const servers: ReturnType<typeof createServer>[] = []
 
-const sender = (index: number, state = 'active') => ({
-  abilities: ['whatsapp_business'],
-  createdAt: timestamp,
-  detail: {
-    account: { wabaId: '112233445566778' },
-    displayName: `Sender ${index.toString()}`,
-    displayNameStatus: 'APPROVED',
-    phoneNumber: `+1415555010${index.toString()}`,
-    phoneNumberId: `12345678901234${index.toString()}`,
-    qualityRating: 'GREEN',
-    qualityRatingObservedAt: timestamp
-  },
-  projectId,
-  resourceId: `pho_res_01h455vb4pex5vsknk084sn0${index.toString()}a`,
-  ...(state === 'active' ? {} : { retiredAt: timestamp }),
-  state,
-  type: 'whatsapp_sender',
-  updatedAt: timestamp
-})
+type Resource = Declared<NonNullable<ListResourcesOutput>['resources'][number]>
+
+const sender = (index: number, state: Resource['state'] = 'active') =>
+  ({
+    abilities: ['whatsapp_business'],
+    createdAt: timestamp,
+    detail: {
+      account: { wabaId: '112233445566778' },
+      displayName: `Sender ${index.toString()}`,
+      displayNameStatus: 'APPROVED',
+      phoneNumber: `+1415555010${index.toString()}`,
+      phoneNumberId: `12345678901234${index.toString()}`,
+      qualityRating: 'GREEN',
+      qualityRatingObservedAt: timestamp
+    },
+    id: `pho_res_01h455vb4pex5vsknk084sn0${index.toString()}a`,
+    projectId,
+    ...(state === 'active' ? {} : { retiredAt: timestamp }),
+    state,
+    type: 'whatsapp_sender',
+    updatedAt: timestamp
+  }) satisfies Resource
 
 // Three active senders and one retired, in the order Photon keeps them.
 const SENDERS = [sender(1), sender(2, 'retired'), sender(3), sender(4)]
@@ -72,7 +77,7 @@ const fakeApi = async ({ filtersState = true } = {}) => {
       ...(end < matching.length
         ? { nextPageToken: `page-${end.toString()}` }
         : {})
-    })
+    } satisfies Declared<ListResourcesOutput>)
   })
   servers.push(server)
   await new Promise<void>((resolve) => {
@@ -158,7 +163,7 @@ describe('whatsapp-business number list', () => {
     expect(JSON.parse(json.stdout)).toMatchObject({
       error: {
         code: 'PROJECT_PROTOCOL_ERROR',
-        detail: `Photon listed resource ${sender(2).resourceId}, which is not active, when asked for active senders only.`
+        detail: `Photon listed resource ${sender(2).id}, which is not active, when asked for active senders only.`
       }
     })
   })

@@ -214,7 +214,13 @@ const UpdateSchema = z.strictObject({
 })
 
 const OperationSummarySchema = z.strictObject({
-  kind: z.string().refine((kind) => Object.hasOwn(OPERATION_DEFINITIONS, kind)),
+  command: z.string(),
+  kind: z
+    .string()
+    .refine(
+      (kind) =>
+        kind === 'generated' || Object.hasOwn(OPERATION_DEFINITIONS, kind)
+    ),
   operationId: z.string().regex(ID_FORMATS.localOperation.pattern),
   replayable: z.boolean(),
   status: operationStatusSchema,
@@ -232,7 +238,6 @@ const OperationListSchema = z.strictObject({
 const OperationViewSchema = z.strictObject({
   operation: OperationSummarySchema.extend({
     attemptCount: z.number().int().positive(),
-    command: z.string(),
     createdAt: TIMESTAMP,
     expiresAt: TIMESTAMP,
     failure: z
@@ -307,7 +312,7 @@ export const SESSION_GOLDENS: readonly GoldenCase[] = [
           user_code: `ABCD${PLANTED}EFGH`,
           verification_uri: `https://auth.example.test/de${PLANTED}vice`,
           verification_uri_complete: `https://auth.example.test/de${PLANTED}vice?user_code=ABCD-EFGH`
-        }
+        } satisfies Declared<DeviceAuthorizeOutput>
       },
       {
         body: { error: 'authorization_pending' },
@@ -390,6 +395,7 @@ export const SESSION_GOLDENS: readonly GoldenCase[] = [
     document: {
       operations: [
         {
+          command: 'project create',
           kind: 'project.create',
           operationId: OPERATION_ID,
           replayable: true,

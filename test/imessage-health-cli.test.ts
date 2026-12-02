@@ -1,6 +1,13 @@
+import type {
+  GetOperationOutput,
+  GetResourceOutput,
+  ListOperationsOutput,
+  ListResourcesOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectRawScope,
@@ -40,36 +47,51 @@ const lineDetail = (overallStatus: string) => ({
   whatsappHealth: { overallStatus: 'available' }
 })
 
-const line = (detail: Record<string, unknown>) => ({
-  abilities: ['imessage', 'pstn_voice'],
-  createdAt: timestamp,
-  detail,
-  projectId: PROJECT_ID,
-  resourceId: RESOURCE_ID,
-  state: 'active',
-  type: 'cosmos_line',
-  updatedAt: timestamp
-})
+const line = (detail: Record<string, unknown>) =>
+  ({
+    abilities: ['imessage', 'pstn_voice'],
+    createdAt: timestamp,
+    detail,
+    id: RESOURCE_ID,
+    projectId: PROJECT_ID,
+    state: 'active',
+    type: 'cosmos_line',
+    updatedAt: timestamp
+  }) satisfies Declared<GetResourceOutput>
 
-const operation = (state: string) => ({
-  cancellable: false,
-  createdAt: timestamp,
-  operationId: OPERATION_ID,
-  projectId: PROJECT_ID,
-  resourceType: 'cosmos_line',
-  startedAt: timestamp,
-  state,
-  type: 'resource.provision',
-  updatedAt: timestamp
-})
+const operation = (
+  state: Declared<NonNullable<GetOperationOutput>>['operation']['state']
+) =>
+  ({
+    cancellable: false,
+    createdAt: timestamp,
+    operationId: OPERATION_ID,
+    projectId: PROJECT_ID,
+    resourceType: 'cosmos_line',
+    startedAt: timestamp,
+    state,
+    type: 'resource.provision',
+    updatedAt: timestamp
+  }) satisfies Declared<NonNullable<GetOperationOutput>['operation']>
 
 const createScope = (resource: ReturnType<typeof line>) => ({
   platforms: {
     getOperation: vi.fn(() =>
-      Promise.resolve({ operation: operation('succeeded'), resource })
+      Promise.resolve({
+        operation: operation('succeeded'),
+        resource
+      } satisfies Declared<GetOperationOutput>)
     ),
-    listOperations: vi.fn(() => Promise.resolve({ operations: [] })),
-    listResources: vi.fn(() => Promise.resolve({ resources: [resource] }))
+    listOperations: vi.fn(() =>
+      Promise.resolve({
+        operations: []
+      } satisfies Declared<ListOperationsOutput>)
+    ),
+    listResources: vi.fn(() =>
+      Promise.resolve({
+        resources: [resource]
+      } satisfies Declared<ListResourcesOutput>)
+    )
   },
   raw: {
     provisionImessageDedicatedLine: vi.fn(() =>

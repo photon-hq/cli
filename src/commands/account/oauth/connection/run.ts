@@ -1,6 +1,6 @@
 import type { CommandRunner } from 'gunshi'
 import { presentList, table } from '../../../../core/presenter.ts'
-import { validateOauthConnectionListInput } from '../../../../oauth/validation.ts'
+import { validateOauthGrantListInput } from '../../../../oauth/validation.ts'
 import { cancelled, confirmRiskyAction } from '../../../helpers.ts'
 import { renamedWarning } from '../../../moved.ts'
 import type {
@@ -12,7 +12,7 @@ export const runList: CommandRunner<OauthConnectionListParams> = async (
   context
 ) => {
   const { photon } = context.extensions
-  const { after: oldPageToken, before } = context.values
+  const { after: oldPageToken } = context.values
   if (oldPageToken !== undefined) {
     photon.output.warning(
       renamedWarning(
@@ -21,37 +21,30 @@ export const runList: CommandRunner<OauthConnectionListParams> = async (
       )
     )
   }
-  const query = validateOauthConnectionListInput({
-    before,
+  const query = validateOauthGrantListInput({
     limit: context.values.limit,
-    order: context.values.order,
     pageToken: context.values.pageToken ?? oldPageToken
   })
   const result = await photon.oauth.listConnections(query)
   presentList(photon.output, {
     document: result,
     emptyMessage: 'No connected OAuth applications found.',
-    items: result.authorizedApplications,
+    items: result.grants,
     lines: table(
       photon.output,
-      ['APPLICATION ID', 'NAME', 'CLIENT ID', 'GRANTED SCOPES', 'RESOURCE'],
-      result.authorizedApplications.map(
-        ({ application, grantedScopes, oauthResource }) => [
-          { style: 'cyan', text: application.id },
-          application.name,
-          application.clientId,
-          grantedScopes.join(', '),
-          oauthResource ?? 'default'
-        ]
-      )
+      ['GRANT ID', 'NAME', 'CLIENT ID', 'SCOPES', 'PROJECTS'],
+      result.grants.map(({ client, id, projectScope, scopes }) => [
+        { style: 'cyan', text: id },
+        client.name ?? { style: 'dim', text: '—' },
+        client.id,
+        scopes.join(', '),
+        projectScope.mode === 'all' ? 'all' : projectScope.projectIds.join(', ')
+      ])
     ),
     page: {
       command: context,
       inDocument: true,
-      token:
-        before === undefined
-          ? (result.listMetadata.after ?? undefined)
-          : undefined
+      token: result.nextPageToken ?? undefined
     }
   })
 }
@@ -60,9 +53,9 @@ export const runRevoke: CommandRunner<OauthConnectionRevokeParams> = async (
   context
 ) => {
   const { photon } = context.extensions
-  const applicationId = context.values['application-id']
+  const grantId = context.values['grant-id']
   const confirmed = await confirmRiskyAction(context, {
-    action: `revoke OAuth connection for ${applicationId}`,
+    action: `revoke OAuth connection ${grantId}`,
     consequence:
       'The application will lose access until it is authorized again.'
   })
@@ -70,9 +63,9 @@ export const runRevoke: CommandRunner<OauthConnectionRevokeParams> = async (
     cancelled(photon)
     return
   }
-  await photon.oauth.revokeConnection(applicationId)
+  await photon.oauth.revokeConnection(grantId)
   photon.output.success(
-    { applicationId, revoked: true },
-    photon.output.style('green', `Revoked OAuth connection ${applicationId}.`)
+    { grantId, revoked: true },
+    photon.output.style('green', `Revoked OAuth connection ${grantId}.`)
   )
 }

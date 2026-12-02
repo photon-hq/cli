@@ -7,7 +7,12 @@ import type { InternalServiceContext } from './services.ts'
 export type InternalServiceOptions = Record<never, never>
 export type InternalCommandServices = Record<never, never>
 
-export const internalCommands = { account: {}, auth: {}, project: {} }
+export const internalCommands = {
+  account: {},
+  auth: {},
+  'org oauth-client secret': {},
+  project: {}
+}
 
 export const createInternalServices = (
   _context: InternalServiceContext

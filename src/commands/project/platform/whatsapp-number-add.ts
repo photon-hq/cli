@@ -1,11 +1,11 @@
 import type { PhotonCommandServices } from '../../../app/services.ts'
 import { CliError } from '../../../core/errors.ts'
 import type { OutputTarget } from '../../../core/output.ts'
+import { MAXIMUM_PAGINATION_LIMIT } from '../../../core/pagination.ts'
 import { inert, type TypedCommand } from '../../../core/presenter.ts'
 import { CLI_NAME } from '../../../meta.ts'
 import type { OperationExecuteOptions } from '../../../operation/service.ts'
 import {
-  MAXIMUM_PAGINATION_LIMIT,
   validateWhatsappVoipNumber,
   type WhatsappBusinessAccount,
   type WhatsappVoipNumber
@@ -116,7 +116,7 @@ const provisionWithExistingWaba = async (
         : { displayName: options.displayName }),
       kind: 'whatsapp-business-number.provision',
       projectId,
-      voipResourceId: number.resource.resourceId,
+      voipResourceId: number.resource.id,
       wabaId
     },
     options.idempotencyKey,
@@ -137,7 +137,7 @@ const provisionWithExistingWaba = async (
               ...(options.displayName === undefined
                 ? {}
                 : { displayName: options.displayName }),
-              voipResourceId: number.resource.resourceId
+              voipResourceId: number.resource.id
             },
             idempotencyKey,
             updateRemoteOperationId
@@ -154,7 +154,7 @@ const provisionWithExistingWaba = async (
       inert(`Connected ${sender.detail.phoneNumber} to WhatsApp Business.`)
     ),
     inert(`WABA: ${sender.detail.account.wabaId}`),
-    inert(`Resource ID: ${sender.resourceId}`)
+    inert(`Resource ID: ${sender.id}`)
   ])
 }
 
@@ -196,7 +196,7 @@ const purchaseWhatsappVoipNumber = async (
   )
   photon.output.progress(
     inert(
-      `Purchased ${number.displayPhoneNumber} (${number.resource.resourceId}). The number remains in the project if you stop onboarding.`
+      `Purchased ${number.displayPhoneNumber} (${number.resource.id}). The number remains in the project if you stop onboarding.`
     )
   )
   return number
@@ -211,7 +211,7 @@ const selectPhotonNumber = async (
     await photon.projects.listEligibleWhatsappVoipNumbers(projectId)
   const numbersById = new Map(
     [...retainedNumbers, ...fetched].map((candidate) => [
-      candidate.resource.resourceId,
+      candidate.resource.id,
       candidate
     ])
   )
@@ -219,9 +219,9 @@ const selectPhotonNumber = async (
     'Which Photon SMS number should connect to WhatsApp Business?',
     [
       ...[...numbersById.values()].map((candidate) => ({
-        hint: candidate.resource.resourceId,
+        hint: candidate.resource.id,
         label: candidate.displayPhoneNumber,
-        value: candidate.resource.resourceId
+        value: candidate.resource.id
       })),
       {
         hint: 'Purchase and keep a new SMS-capable VoIP line',
@@ -314,12 +314,12 @@ const terminalVerification = async (
     { limit: MAXIMUM_PAGINATION_LIMIT }
   )
   const knownSenderIds = new Set(
-    existing.senders.map((known) => known.sender.resourceId)
+    existing.senders.map((known) => known.sender.id)
   )
   const url = whatsappOnboardingUrl(projectId, {
     source: 'photon',
     verification: 'terminal',
-    voipResourceId: number.resource.resourceId
+    voipResourceId: number.resource.id
   })
   const browser = await attemptBrowserHandoff(photon, url, noBrowser)
   photon.output.progress(
@@ -350,7 +350,7 @@ const terminalVerification = async (
       const verification =
         await photon.projects.waitForWhatsappBusinessVerificationCode(
           projectId,
-          number.resource.resourceId,
+          number.resource.id,
           receivedAfter
         )
       photon.output.progress(
@@ -380,7 +380,7 @@ const terminalVerification = async (
     async () =>
       await photon.projects.waitForWhatsappBusinessSender(
         projectId,
-        number.resource.resourceId,
+        number.resource.id,
         number.displayPhoneNumber,
         knownSenderIds
       ),
@@ -396,7 +396,7 @@ const terminalVerification = async (
         )
       ),
       inert(
-        `Review the sender, then remove it if needed with "${CLI_NAME} project platform whatsapp-business number delete ${sender.resourceId}".`
+        `Review the sender, then remove it if needed with "${CLI_NAME} project platform whatsapp-business number delete ${sender.id}".`
       ),
       'Photon did not delete either number automatically.'
     ])
@@ -407,7 +407,7 @@ const terminalVerification = async (
       'green',
       inert(`Connected ${sender.detail.phoneNumber} to WhatsApp Business.`)
     ),
-    inert(`Resource ID: ${sender.resourceId}`)
+    inert(`Resource ID: ${sender.id}`)
   ])
 }
 
@@ -439,7 +439,7 @@ const runInteractivePhoton = async (
     await provisionWithExistingWaba(photon, projectId, number, waba.wabaId, {
       retry: (idempotencyKey) => ({
         description: 'Retry the connection with its idempotency key',
-        run: `${CLI_NAME} project platform whatsapp-business number add --project ${projectId} --source photon --voip-resource-id ${number.resource.resourceId} --waba-id ${waba.wabaId} --idempotency-key ${idempotencyKey}`
+        run: `${CLI_NAME} project platform whatsapp-business number add --project ${projectId} --source photon --voip-resource-id ${number.resource.id} --waba-id ${waba.wabaId} --idempotency-key ${idempotencyKey}`
       })
     })
     return 'complete'
@@ -519,7 +519,7 @@ export const runWhatsappNumberAdd = async (
   const url = whatsappOnboardingUrl(projectId, {
     source: 'photon',
     verification: 'dashboard',
-    voipResourceId: number.resource.resourceId
+    voipResourceId: number.resource.id
   })
   const browser = await attemptBrowserHandoff(photon, url, mode.noBrowser)
   emitHandoff(

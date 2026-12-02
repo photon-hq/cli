@@ -47,7 +47,7 @@ const platforms = {
       description: 'Text messages over a project-owned phone number.',
       displayName: 'SMS',
       type: 'sms'
-    }),
+    } satisfies Declared<ListProjectPlatformsOutput>['platforms'][number]),
     {
       description: 'iMessage on a dedicated or shared line.',
       displayName: 'iMessage',
@@ -79,7 +79,7 @@ const cancelledOperation = {
     status: 402,
     title: 'Charge Refused',
     type: 'https://photon.codes/docs/problems/charge-refused'
-  }),
+  } satisfies NonNullable<Declared<CancelOperationOutput>['error']>),
   operationId: CANCELLED_OPERATION_ID,
   projectId: PROJECT_ID,
   reason: 'charge_refused',
@@ -146,8 +146,8 @@ const emailDomain = {
   abilities: ['email'],
   createdAt,
   detail: { domain: DOMAIN, healthy: true },
+  id: EMAIL_DOMAIN_ID,
   projectId: PROJECT_ID,
-  resourceId: EMAIL_DOMAIN_ID,
   state: 'active',
   type: 'email_domain',
   updatedAt
@@ -178,11 +178,11 @@ const imessagePlatform = {
 
 const assignment = {
   assignedPhoneNumber: '+14155550124',
-  assignmentId: ASSIGNMENT_ID,
   createdAt,
   email: 'ada@example.test',
   firstName: 'Ada',
   handle: '+14155550123',
+  id: ASSIGNMENT_ID,
   lastName: 'Lovelace',
   optIn: { state: 'pending' },
   platform: 'imessage',
@@ -195,9 +195,9 @@ const assignments = {
     withNewField(assignment),
     {
       assignedPhoneNumber: '+14155550124',
-      assignmentId: 'pho_asg_01h455vb4pex5vsknk084sn02r',
       createdAt,
       handle: '+14155550125',
+      id: 'pho_asg_01h455vb4pex5vsknk084sn02r',
       optIn: { state: 'pending' },
       platform: 'imessage',
       projectId: PROJECT_ID,
@@ -225,8 +225,8 @@ const telegramBot = {
     username: 'AlexSupportBot',
     ...NEW_API_FIELD
   },
+  id: TELEGRAM_BOT_ID,
   projectId: PROJECT_ID,
-  resourceId: TELEGRAM_BOT_ID,
   state: 'active',
   type: 'telegram_bot',
   updatedAt

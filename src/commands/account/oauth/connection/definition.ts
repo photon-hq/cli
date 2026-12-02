@@ -7,29 +7,18 @@ import type { PhotonCommandParams } from '../../../types.ts'
 
 const listArgs = {
   after: {
-    conflicts: 'before',
     description: 'Old name of --page-token',
     hidden: true,
     type: 'string'
   },
-  before: {
-    conflicts: 'pageToken',
-    description: 'List the page before this pagination token',
-    type: 'string'
-  },
   limit: paginationArgs.limit,
-  order: {
-    choices: ['normal', 'desc', 'asc'],
-    description: 'Connection sort order',
-    type: 'enum'
-  },
   pageToken: { ...paginationArgs.pageToken, conflicts: 'after' }
 } as const
 
 const revokeArgs = {
-  'application-id': {
-    description: 'Connected OAuth application ID',
-    parse: idArgument('oauthApplication', 'OAuth application ID'),
+  'grant-id': {
+    description: 'OAuth grant ID of the connected application',
+    parse: idArgument('oauthGrant', 'OAuth grant ID'),
     type: 'positional'
   },
   yes: yesArg

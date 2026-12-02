@@ -5,11 +5,13 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify, stripVTControlCharacters } from 'node:util'
+import type { GetProjectOutput } from '@photon-ai/api'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { resolveTarget } from '../scripts/build-config.mjs'
 import { BUILD_CONFIG } from '../src/build-config.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 
 const TERMINAL = join(import.meta.dirname, 'support', 'terminal.py')
@@ -60,13 +62,12 @@ beforeAll(async () => {
           },
           createdAt: '2026-07-31T18:00:00.000Z',
           deletedAt: null,
-          flags: [],
           name: PROJECT_NAME,
           organizationId: 'pho_org_00000000000000000000000001',
           projectId: PROJECT_ID,
           slug: 'alpha-project',
           updatedAt: '2026-07-31T18:00:00.000Z'
-        })
+        } satisfies Declared<GetProjectOutput>)
       )
       return
     }
@@ -234,12 +235,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
   test.each<[string, RunOptions, string]>([
     ['--json', { args: ['--json'] }, '--json is set'],
     ['--no-input', { args: ['--no-input'] }, '--no-input is set'],
-    ['CI', { env: { CI: 'true' } }, 'CI is set'],
-    [
-      'a standard output that is not a terminal',
-      { stdout: 'pipe' },
-      'standard output is not a terminal'
-    ]
+    ['CI', { env: { CI: 'true' } }, 'CI is set']
   ])(
     'with PHOTON_AGENT=no is still blocked by %s',
     async (_case, options, reason) => {
@@ -257,4 +253,31 @@ describe.runIf(supported)('project delete in a terminal', () => {
       expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
     }
   )
+
+  test('with standard output piped and PHOTON_AGENT=no asks on standard error, and a wrong answer cancels', async () => {
+    const run = await deleteInTerminal({
+      answer: 'no\n',
+      env: { AI_AGENT: 'codex', PHOTON_AGENT: 'no' },
+      stdout: 'pipe'
+    })
+
+    expect(run.timedOut).toBe(false)
+    expect(run.exitCode).toBe(1)
+    expect(run.stdout).toBe('')
+    expect(run.stderr).toBe(`${QUESTION}\n${TYPE_TO_CONFIRM}Cancelled.\n`)
+    expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+  })
+
+  test('with standard output piped and AI_AGENT=codex asks nothing and fails at once, naming codex', async () => {
+    const run = await deleteInTerminal({
+      env: { AI_AGENT: 'codex' },
+      stdout: 'pipe'
+    })
+
+    expect(run.timedOut).toBe(false)
+    expect(run.exitCode).toBe(2)
+    expect(run.stdout).toBe('')
+    expect(run.stderr).toBe(agentBlocked('codex'))
+    expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+  })
 })

@@ -8,9 +8,15 @@ import {
   writeFile
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { publicCommands } from './commands.ts'
+import {
+  checkDocsLinks,
+  linksMarkdown,
+  linksSummary,
+  productionDocsLinks
+} from './docs-links.ts'
 import { type VerifiedFile, verifyFiles } from './files.ts'
 import { latestReleaseSkip } from './latest.ts'
 import { planPass, planProblems } from './plan.ts'
@@ -29,11 +35,16 @@ import {
   passReport,
   summaryMarkdown
 } from './report.ts'
-import { type Pass, processExecutor, runScenarios } from './runner.ts'
+import {
+  childEnvironment,
+  PASSES,
+  type Pass,
+  processExecutor,
+  runScenarios
+} from './runner.ts'
 import { scenarios } from './scenarios.ts'
 
 const COMMAND_TIMEOUT_MS = 180_000
-const PASSES: readonly Pass[] = ['first', 'second']
 
 const fail = (message: string): never => {
   process.stderr.write(`${message}\n`)
@@ -147,18 +158,42 @@ const skew = async (args: string[]) => {
   process.stdout.write(`${markdown.join('\n')}\n`)
 }
 
-const childEnvironment = (home: string): NodeJS.ProcessEnv => ({
-  CI: 'true',
-  HOME: home,
-  LANG: 'C.UTF-8',
-  NO_COLOR: '1',
-  PATH: process.env.PATH,
-  TMPDIR: tmpdir(),
-  XDG_CACHE_HOME: join(home, '.cache'),
-  XDG_CONFIG_HOME: join(home, '.config'),
-  XDG_DATA_HOME: join(home, '.local', 'share'),
-  XDG_STATE_HOME: join(home, '.local', 'state')
-})
+// Requests every docs link a production build of the source in --source can
+// print, and fails when one doesn't end at 200. The workflow passes the
+// tested version's source: the release's tag for a published release, and
+// for a candidate the commit it was exported from. It needs no key.
+const docsLinksCheck = async (args: string[]) => {
+  const { values } = parseArgs({
+    args,
+    options: {
+      report: { type: 'string' },
+      source: { type: 'string' },
+      version: { type: 'string' }
+    }
+  })
+  const source = values.source ?? fail('--source <directory> is required')
+  const version = values.version ?? fail('--version <version> is required')
+  const reportDirectory =
+    values.report ?? fail('--report <directory> is required')
+  const results = await checkDocsLinks(
+    await productionDocsLinks(resolve(source))
+  )
+  await mkdir(reportDirectory, { recursive: true })
+  await writeFile(
+    join(reportDirectory, 'docs-links.json'),
+    `${JSON.stringify({ links: results, schemaVersion: 1, version }, null, 2)}\n`
+  )
+  const markdown = linksMarkdown(version, results)
+  await writeFile(
+    join(reportDirectory, 'docs-links.md'),
+    `${markdown.join('\n')}\n`
+  )
+  await writeSummary(linksSummary(version, results))
+  process.stdout.write(`${markdown.join('\n')}\n`)
+  if (results.some(({ status }) => status === 'failed')) {
+    process.exitCode = 1
+  }
+}
 
 const slug = (text: string): string =>
   text
@@ -170,6 +205,7 @@ const run = async (args: string[]) => {
   const { values } = parseArgs({
     args,
     options: {
+      'environment-key': { type: 'boolean' },
       'fail-after': { type: 'string' },
       files: { type: 'string' },
       organization: { type: 'string' },
@@ -205,11 +241,15 @@ const run = async (args: string[]) => {
     values.files === undefined
       ? []
       : JSON.parse(await readFile(values.files, 'utf8'))
+  // --environment-key: the job that signs in through the API token variable
+  // runs the environment pass; every other job runs the two login passes.
+  const jobPasses: readonly Pass[] =
+    values['environment-key'] === true ? ['environment'] : ['first', 'second']
   const startedAt = new Date().toISOString()
   const root = await mkdtemp(join(tmpdir(), 'photon-production-test-'))
   const passes: PassReport[] = []
   try {
-    for (const pass of PASSES) {
+    for (const pass of jobPasses) {
       const home = join(root, pass)
       // Short enough for a project slug (63 characters) with the longest
       // label a scenario adds, and different for every job and pass.
@@ -227,7 +267,7 @@ const run = async (args: string[]) => {
       const invocations = await runScenarios({
         commands,
         executor: processExecutor({
-          env: childEnvironment(home),
+          env: childEnvironment(home, pass, serviceKey),
           executable,
           timeoutMs: COMMAND_TIMEOUT_MS
         }),
@@ -279,6 +319,9 @@ switch (subcommand) {
   case 'check':
     await check()
     break
+  case 'docs-links':
+    await docsLinksCheck(rest)
+    break
   case 'files':
     await files(rest)
     break
@@ -299,6 +342,6 @@ switch (subcommand) {
     break
   default:
     fail(
-      'Usage: production-test check | plan | files <directory> | latest <version> | source-tag <version> | skew | run'
+      'Usage: production-test check | plan | files <directory> | latest <version> | source-tag <version> | skew | run | docs-links'
     )
 }

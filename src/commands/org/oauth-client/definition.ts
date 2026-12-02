@@ -24,7 +24,8 @@ const authorizeArgs = {
     type: 'boolean'
   },
   redirectUri: {
-    description: 'Registered redirect URI (defaults to the client default)',
+    description:
+      'Registered redirect URI (needed when the client has more than one)',
     toKebab: true,
     type: 'string'
   },
@@ -34,13 +35,17 @@ const authorizeArgs = {
     type: 'string'
   }
 } as const
+// Photon keeps no default redirect URI any more. Like a flag marked deprecated
+// in cobra, the option is hidden, still parses and only warns. An update that
+// passes nothing else fails and points to --redirect-uri.
+const defaultRedirectUriArg = {
+  description: 'Not used: Photon keeps no default redirect URI',
+  hidden: true,
+  toKebab: true,
+  type: 'string'
+} as const
 const createArgs = {
-  defaultRedirectUri: {
-    description: 'Redirect URI to mark as the default',
-    required: true,
-    toKebab: true,
-    type: 'string'
-  },
+  defaultRedirectUri: defaultRedirectUriArg,
   description: {
     description: 'OAuth client description',
     type: 'string'
@@ -80,11 +85,7 @@ const updateArgs = {
     type: 'boolean'
   },
   'client-id': clientIdArg,
-  defaultRedirectUri: {
-    description: 'Redirect URI to mark as the default',
-    toKebab: true,
-    type: 'string'
-  },
+  defaultRedirectUri: defaultRedirectUriArg,
   description: {
     conflicts: 'clearDescription',
     description: 'New OAuth client description',

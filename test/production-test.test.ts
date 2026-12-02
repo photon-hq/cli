@@ -36,7 +36,10 @@ import {
   summaryMarkdown
 } from '../scripts/production-test/report.ts'
 import {
+  API_TOKEN_VARIABLE,
   argvProblems,
+  childEnvironment,
+  commandOf,
   type ExecutionResult,
   type Executor,
   type Invocation,
@@ -49,12 +52,16 @@ import {
 } from '../scripts/production-test/runner.ts'
 import { scenarios } from '../scripts/production-test/scenarios.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
+import { generatedCommand } from '../src/commands/generated-command.ts'
 import {
   expectError,
+  productionTestOf,
   runs,
   skip,
   tested
 } from '../src/commands/production-test.ts'
+import { changePlan } from './generated/change-plan.gen.ts'
+import { listSpaces } from './generated/list-spaces.gen.ts'
 import { photonKey } from './key-support.ts'
 
 const ORGANIZATION = 'pho_org_test'
@@ -67,6 +74,7 @@ const PRODUCTION_TEST_COMMAND = join(
   'index.ts'
 )
 const execFileAsync = promisify(execFile)
+const RUN_TIMEOUT_MS = 60_000
 
 const option = (
   name: string,
@@ -325,9 +333,193 @@ describe('production test declarations', () => {
       expect(JSON.stringify(invocations)).not.toContain('<key>')
     }
   })
+
+  it('signs in through PHOTON_API_TOKEN in the environment pass, never with photon login', async () => {
+    const commands = await declaredCommands()
+    const invocations = await planPass(commands, scenarios, 'environment')
+    expect(
+      invocations.map(({ cleanup, command }) => [command, cleanup])
+    ).toEqual([
+      ['auth status', false],
+      ['whoami', false],
+      ['project create', false],
+      ['project view', false],
+      ['project delete', true],
+      ['project list', false],
+      ['org oauth-client list', false],
+      ['account service-key list', false]
+    ])
+    expect(JSON.stringify(invocations)).not.toContain('<key>')
+  })
+
+  it(
+    'runs only the environment pass with --environment-key, with the key in PHOTON_API_TOKEN',
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'photon-environment-key-'))
+      // Answers like Photon would, and reports the key as read from the
+      // environment only when PHOTON_API_TOKEN holds the test's key.
+      const photon = join(directory, 'photon')
+      await writeFile(
+        photon,
+        [
+          '#!/usr/bin/env node',
+          "const argv = process.argv.slice(2).join(' ')",
+          `const source = process.env.PHOTON_API_TOKEN === ${JSON.stringify(SERVICE_KEY)} ? 'environment' : 'none'`,
+          'const answers = [',
+          "  ['auth status', { credentialKind: 'account_service_key', source, state: 'authenticated', variable: 'PHOTON_API_TOKEN' }],",
+          "  ['whoami', { accountId: 'pho_acc_test' }],",
+          "  ['project create', { projectId: 'pho_prj_test' }],",
+          "  ['project view', { projectId: 'pho_prj_test' }]",
+          ']',
+          'const answer = answers.find(([prefix]) => argv.startsWith(prefix))',
+          'console.log(JSON.stringify(answer?.[1] ?? {}))',
+          ''
+        ].join('\n'),
+        { mode: 0o755 }
+      )
+      const report = join(directory, 'report')
+      await execFileAsync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          PRODUCTION_TEST_COMMAND,
+          'run',
+          '--environment-key',
+          '--photon',
+          photon,
+          '--organization',
+          ORGANIZATION,
+          '--target',
+          'Linux npm test PHOTON_API_TOKEN',
+          '--report',
+          report
+        ],
+        {
+          cwd: ROOT,
+          env: {
+            ...process.env,
+            GITHUB_STEP_SUMMARY: '',
+            PHOTON_TEST_SERVICE_KEY: SERVICE_KEY
+          }
+        }
+      )
+      const job = JSON.parse(
+        await readFile(
+          join(report, 'linux-npm-test-photon-api-token.json'),
+          'utf8'
+        )
+      ) as JobReport
+      expect(job.passes.map(({ pass }) => pass)).toEqual(['environment'])
+      expect(
+        job.passes
+          .flatMap(({ commands }) => commands)
+          .map(({ command, status }) => `${command}: ${status}`)
+          .sort((left, right) => left.localeCompare(right))
+      ).toEqual([
+        'account service-key list: passed',
+        'auth status: passed',
+        'org oauth-client list: passed',
+        'project create: passed',
+        'project delete: passed',
+        'project list: passed',
+        'project view: passed',
+        'whoami: passed'
+      ])
+    },
+    RUN_TIMEOUT_MS
+  )
+
+  it('lists the environment pass in the plan, which the workflow looks for', async () => {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ['--import', 'tsx', PRODUCTION_TEST_COMMAND, 'plan'],
+      { cwd: ROOT }
+    )
+    expect(
+      stdout.split('\n').filter((line) => line.endsWith(' pass:'))
+    ).toEqual(['first pass:', 'second pass:', 'environment pass:'])
+  })
+
+  it("declares a generated write skipped, with the reason, when it confirms, and one that doesn't confirm as run", () => {
+    expect(productionTestOf(changePlan)).toEqual(
+      skip(
+        'It asks before it runs: its risk marks say destructive or open-world, or the name table marks it confirm.'
+      )
+    )
+    expect(productionTestOf(listSpaces)).toEqual(runs)
+    const { write } = changePlan.generated
+    expect(
+      productionTestOf(
+        generatedCommand({
+          ...changePlan.generated,
+          ...(write === undefined
+            ? {}
+            : { write: { ...write, confirm: false } })
+        })
+      )
+    ).toEqual(runs)
+  })
 })
 
 describe('production test runner', () => {
+  it('puts the key in PHOTON_API_TOKEN for the environment pass only', () => {
+    const environment = (pass: Pass) =>
+      childEnvironment('/tmp/photon-test-home', pass, SERVICE_KEY)
+    expect(API_TOKEN_VARIABLE).toBe('PHOTON_API_TOKEN')
+    expect(environment('environment')).toMatchObject({
+      [API_TOKEN_VARIABLE]: SERVICE_KEY,
+      HOME: '/tmp/photon-test-home'
+    })
+    for (const pass of ['first', 'second'] as const) {
+      expect(environment(pass)).not.toHaveProperty(API_TOKEN_VARIABLE)
+      expect(Object.values(environment(pass))).not.toContain(SERVICE_KEY)
+    }
+  })
+
+  it('passes the environment pass only when auth status read the key from the environment', async () => {
+    const commands = await declaredCommands()
+    const answers = new Map<string | undefined, unknown>([
+      ['project create', { projectId: 'pho_prj_test' }],
+      ['project view', { projectId: 'pho_prj_test' }],
+      ['whoami', { accountId: 'pho_acc_test' }]
+    ])
+    const environmentStatus = {
+      credentialKind: 'account_service_key',
+      source: 'environment',
+      state: 'authenticated',
+      variable: API_TOKEN_VARIABLE
+    }
+    const runWith = async (status: Record<string, unknown>) =>
+      await runScenarios({
+        commands,
+        executor: {
+          dryRun: false,
+          run: async (argv) => {
+            const path = commandOf(commands, argv)?.path
+            return await Promise.resolve(
+              ok(path === 'auth status' ? status : (answers.get(path) ?? {}))
+            )
+          }
+        },
+        namePrefix: 'photon-cli-test-1',
+        organizationId: ORGANIZATION,
+        pass: 'environment',
+        scenarios,
+        serviceKey: SERVICE_KEY
+      })
+    const passed = await runWith(environmentStatus)
+    expect(passed).toHaveLength(8)
+    expect(passed.filter(({ outcome }) => outcome !== 'passed')).toEqual([])
+    const stored = await runWith({ ...environmentStatus, source: 'stored' })
+    expect(outcomes(stored)).toEqual([
+      { argv: 'auth status', cleanup: false, outcome: 'failed' }
+    ])
+    expect(stored[0]?.note).toBe(
+      `check failed: auth status checked the account service key in ${API_TOKEN_VARIABLE}`
+    )
+  })
+
   it('runs reads and writes, deferring each delete to the end of its scenario', async () => {
     const photon = fakePhoton()
     const invocations = await runFixture(photon.executor)

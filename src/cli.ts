@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { isTelemetrySend, runTelemetrySend } from '#telemetry-sender'
 import { CliError } from './core/errors.ts'
 import { listenForInterrupt } from './core/interrupt.ts'
 import {
@@ -9,6 +10,7 @@ import {
 } from './core/output.ts'
 import { isTerminal } from './core/terminal.ts'
 import { runCli } from './main.ts'
+import { buildTelemetry } from './telemetry/build.ts'
 import {
   prepareUpdateNotice,
   runUpdateCheck,
@@ -42,6 +44,13 @@ const main = async (): Promise<void> => {
     await runUpdateCheck().catch(() => undefined)
     return
   }
+  if (isTelemetrySend(process.argv.slice(2))) {
+    await runTelemetrySend().catch(() => undefined)
+    // The send is over, sent or timed out. Node would otherwise keep this
+    // copy running while a connection to a host that never answers waits
+    // out its own connect timeout.
+    process.exit()
+  }
   const args = process.argv.slice(2)
   const interrupt = listenForInterrupt(process)
   const showUpdateNotice = await prepareUpdateNotice({
@@ -52,7 +61,10 @@ const main = async (): Promise<void> => {
     stdout: process.stdout
   }).catch(() => () => Promise.resolve())
   try {
-    await runCli(args, { signal: interrupt.signal })
+    await runCli(args, {
+      signal: interrupt.signal,
+      telemetry: buildTelemetry(process.env)
+    })
   } finally {
     interrupt.dispose()
   }

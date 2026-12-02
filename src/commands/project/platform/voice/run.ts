@@ -210,20 +210,20 @@ const canonicalProfileId = (
   profile: VoiceProfile,
   reference: VoiceProfileReference
 ): string => {
-  if (!ID_FORMATS.voiceProfile.pattern.test(profile.profileId)) {
+  if (!ID_FORMATS.voiceProfile.pattern.test(profile.id)) {
     throw new CliError(
       'VOICE_PROTOCOL_ERROR',
       'Photon returned an invalid Voice response.',
       { detail: 'The Voice profile did not contain a canonical profile ID.' }
     )
   }
-  if (reference !== 'default' && profile.profileId !== reference) {
+  if (reference !== 'default' && profile.id !== reference) {
     throw new CliError(
       'VOICE_PROTOCOL_ERROR',
       `Photon returned another Voice profile for ${reference}. No change was made.`
     )
   }
-  return profile.profileId
+  return profile.id
 }
 
 const voiceProfileOutboundEnableIntent = async (
@@ -458,8 +458,8 @@ export const runVoiceProfileCreate: CommandRunner<
       'green',
       inert(
         input.isDefault
-          ? `Created default Voice profile ${profile.profileId}.`
-          : `Created Voice profile ${profile.profileId}.`
+          ? `Created default Voice profile ${profile.id}.`
+          : `Created Voice profile ${profile.id}.`
       )
     ),
     ...voiceProfileDetails(photon.output, profile)
@@ -490,15 +490,12 @@ export const runVoiceProfileEdit: CommandRunner<
       })
     : await photon.voice.updateProfile(
         projectId,
-        current.profileId,
+        current.id,
         current.version,
         changes
       )
   photon.output.success(profile, [
-    photon.output.style(
-      'green',
-      inert(`Updated Voice profile ${current.profileId}.`)
-    ),
+    photon.output.style('green', inert(`Updated Voice profile ${current.id}.`)),
     ...voiceProfileDetails(photon.output, profile)
   ])
 }
@@ -546,14 +543,14 @@ export const runVoiceProfileInboundSet: CommandRunner<
   }
   const result = await photon.voice.replaceProfileInbound(
     projectId,
-    current.profileId,
+    current.id,
     current.version,
     replacement
   )
   photon.output.success(result, [
     photon.output.style(
       'green',
-      inert(`Set inbound SIP delivery for Voice profile ${current.profileId}.`)
+      inert(`Set inbound SIP delivery for Voice profile ${current.id}.`)
     ),
     ...voiceProfileInboundDetails(photon.output, result)
   ])
@@ -604,16 +601,14 @@ export const runVoiceProfileInboundEdit: CommandRunner<
   }
   const result = await photon.voice.updateProfileInbound(
     projectId,
-    current.profileId,
+    current.id,
     current.version,
     changes
   )
   photon.output.success(result, [
     photon.output.style(
       'green',
-      inert(
-        `Updated inbound SIP delivery for Voice profile ${current.profileId}.`
-      )
+      inert(`Updated inbound SIP delivery for Voice profile ${current.id}.`)
     ),
     ...voiceProfileInboundDetails(photon.output, result)
   ])
@@ -641,15 +636,13 @@ export const runVoiceProfileInboundClear: CommandRunner<
   }
   const result = await photon.voice.clearProfileInbound(
     projectId,
-    current.profileId,
+    current.id,
     current.version
   )
   photon.output.success(result, [
     photon.output.style(
       'green',
-      inert(
-        `Disabled inbound SIP delivery for Voice profile ${current.profileId}.`
-      )
+      inert(`Disabled inbound SIP delivery for Voice profile ${current.id}.`)
     ),
     ...voiceProfileInboundDetails(photon.output, result)
   ])
@@ -710,7 +703,7 @@ export const runVoiceProfileOutboundEdit: CommandRunner<
       ? 'MD5 is the weaker legacy option; use it only for PBX compatibility.'
       : 'Selecting SHA-256 can stop an incompatible PBX from authenticating.'
   const confirmed = await confirmRiskyAction(context, {
-    action: `set the outbound SIP Digest algorithm to ${digestAlgorithm} for Voice profile ${current.profileId}`,
+    action: `set the outbound SIP Digest algorithm to ${digestAlgorithm} for Voice profile ${current.id}`,
     consequence: `The username and password are preserved. ${compatibility}`,
     scope: { project: projectId }
   })
@@ -720,7 +713,7 @@ export const runVoiceProfileOutboundEdit: CommandRunner<
   }
   const result = await photon.voice.updateProfileOutboundAuthentication(
     projectId,
-    current.profileId,
+    current.id,
     current.version,
     digestAlgorithm
   )
@@ -728,7 +721,7 @@ export const runVoiceProfileOutboundEdit: CommandRunner<
     photon.output.style(
       'green',
       inert(
-        `Updated outbound SIP authentication for Voice profile ${current.profileId}. Username and password are preserved.`
+        `Updated outbound SIP authentication for Voice profile ${current.id}. Username and password are preserved.`
       )
     ),
     ...voiceProfileOutboundAuthenticationDetails(photon.output, result)
@@ -792,7 +785,7 @@ export const runVoiceProfileOutboundRevoke: CommandRunner<
     profileReference
   )
   const confirmed = await confirmRiskyAction(context, {
-    action: `revoke outbound calling for Voice profile ${current.profileId}`,
+    action: `revoke outbound calling for Voice profile ${current.id}`,
     consequence: 'The active credential will stop working.',
     scope: { project: projectId }
   })
@@ -802,13 +795,13 @@ export const runVoiceProfileOutboundRevoke: CommandRunner<
   }
   const result = await photon.voice.revokeProfileOutbound(
     projectId,
-    current.profileId,
+    current.id,
     current.version
   )
   photon.output.success(result, [
     photon.output.style(
       'green',
-      inert(`Revoked outbound calling for Voice profile ${current.profileId}.`)
+      inert(`Revoked outbound calling for Voice profile ${current.id}.`)
     ),
     ...voiceProfileOutboundRevocationDetails(photon.output, result)
   ])

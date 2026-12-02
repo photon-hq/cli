@@ -1,15 +1,18 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import type { ListOrganizationsOutput } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import { createPhotonCommandServices } from '../src/app/services.ts'
 import {
   detectAgent,
   KNOWN_AGENTS,
+  photonProduct,
   photonUserAgent,
   withUserAgent
 } from '../src/core/user-agent.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_VERSION, SDK_VERSION } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -19,7 +22,8 @@ import {
 } from './project-test-support.ts'
 
 const AGENT_NAME_PATTERN = /^[a-z0-9-]{1,32}$/u
-const CLAUDE_CODE_SUFFIX = / agent\/claude-code$/u
+const CLAUDE_CODE_PRODUCT =
+  /^photon-cli\/\S+ agent\/claude-code photon-api-ts\//u
 const apiOrigin = 'https://api.example.test'
 const issuer = 'https://auth.example.test'
 const host = {
@@ -27,7 +31,8 @@ const host = {
   platform: 'darwin',
   versions: { node: '24.11.0' }
 }
-const prefix = `photon-cli/${CLI_VERSION} (darwin; arm64) node/24.11.0 photon-api-ts/${SDK_VERSION}`
+const cli = `photon-cli/${CLI_VERSION}`
+const sdk = `photon-api-ts/${SDK_VERSION} (darwin; arm64) node/24.11.0`
 
 const requestUrl = (input: Parameters<typeof globalThis.fetch>[0]): string =>
   input instanceof Request ? input.url : input.toString()
@@ -38,7 +43,9 @@ const recordingFetch = () => {
     const url = requestUrl(input)
     userAgents.set(
       new URL(url).pathname,
-      new Headers(init?.headers).get('user-agent')
+      new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined)
+      ).get('user-agent')
     )
     if (url === `${apiOrigin}/.well-known/oauth-protected-resource`) {
       return Promise.resolve(
@@ -60,7 +67,7 @@ const recordingFetch = () => {
           acquisitionQuestionnaireExempt: false,
           organizations: [organizationFixture()],
           ownedOrganizationIds: ['pho_org_00000000000000000000000001']
-        })
+        } satisfies Declared<ListOrganizationsOutput>)
       )
     }
     return Promise.resolve(new Response(null, { status: 404 }))
@@ -115,25 +122,26 @@ describe('agent detection', () => {
 })
 
 describe('User-Agent', () => {
-  test('names the CLI, platform, runtime and SDK, and the agent only when detected', () => {
-    expect(photonUserAgent({}, host)).toBe(prefix)
+  test('gives the SDK the CLI token, and the agent token only when one is detected', () => {
+    expect(photonProduct({})).toBe(cli)
+    expect(photonProduct({ CLAUDECODE: '1' })).toBe(`${cli} agent/claude-code`)
+    expect(photonProduct({ AI_AGENT: 'Acme Review Bot/1.2' })).toBe(
+      `${cli} agent/acmereviewbot12`
+    )
+    expect(photonProduct({ AI_AGENT: '???' })).toBe(`${cli} agent/unknown`)
+  })
+
+  test('puts the CLI and agent tokens in front of the SDK, platform and runtime', () => {
+    expect(photonUserAgent({}, host)).toBe(`${cli} ${sdk}`)
     expect(photonUserAgent({ CLAUDECODE: '1' }, host)).toBe(
-      `${prefix} agent/claude-code`
-    )
-    expect(photonUserAgent({ AI_AGENT: 'Acme Review Bot/1.2' }, host)).toBe(
-      `${prefix} agent/acmereviewbot12`
-    )
-    expect(photonUserAgent({ AI_AGENT: '???' }, host)).toBe(
-      `${prefix} agent/unknown`
+      `${cli} agent/claude-code ${sdk}`
     )
     expect(
       photonUserAgent(
         {},
         { ...host, versions: { bun: '1.4.4', node: '24.3.0' } }
       )
-    ).toBe(
-      `photon-cli/${CLI_VERSION} (darwin; arm64) bun/1.4.4 photon-api-ts/${SDK_VERSION}`
-    )
+    ).toBe(`${cli} photon-api-ts/${SDK_VERSION} (darwin; arm64) bun/1.4.4`)
   })
 
   test('keeps a request whose headers cannot be read unchanged', async () => {
@@ -169,7 +177,7 @@ describe('User-Agent', () => {
     await services.oauth.discoverAuthorizationServer()
 
     const expected = photonUserAgent({ CLAUDECODE: '1' })
-    expect(expected).toMatch(CLAUDE_CODE_SUFFIX)
+    expect(expected).toMatch(CLAUDE_CODE_PRODUCT)
     expect(Object.fromEntries(userAgents)).toEqual({
       '/.well-known/oauth-authorization-server': expected,
       '/.well-known/oauth-protected-resource': expected,

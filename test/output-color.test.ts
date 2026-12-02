@@ -172,6 +172,107 @@ describe('CLI color output', () => {
     expect(stderr.value()).toBe('')
   })
 
+  const runAtTerminal = async (
+    env: NodeJS.ProcessEnv,
+    options: { nonInteractive?: 'silent' } = {}
+  ): Promise<{
+    animated: boolean
+    result: string
+    stderr: string
+    timersAfter: number
+  }> => {
+    vi.useFakeTimers()
+    const stderr = collector(true)
+    const output = new CliOutput({
+      color: false,
+      env,
+      json: false,
+      stderr,
+      stdout: collector(true)
+    })
+    let finishAction: () => void = () => {
+      throw new Error('The loading action was not initialized.')
+    }
+    const action = new Promise<string>((resolve) => {
+      finishAction = () => resolve('done')
+    })
+    try {
+      const result = output.withLoading(
+        'Purchasing',
+        async () => await action,
+        options
+      )
+      const firstFrame = stderr.value()
+      await vi.advanceTimersByTimeAsync(100)
+      const animated = stderr.value() !== firstFrame
+      finishAction()
+      return {
+        animated,
+        result: await result,
+        stderr: stderr.value(),
+        timersAfter: vi.getTimerCount()
+      }
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  }
+
+  test.each([{ GEMINI_CLI: '1' }, { AI_AGENT: 'codex' }])(
+    'writes the message once, without animating, when an AI agent runs it at a terminal (%j)',
+    async (env) => {
+      const run = await runAtTerminal(env)
+
+      expect(run.result).toBe('done')
+      expect(run.animated).toBe(false)
+      expect(run.stderr).toBe('- Purchasing\n')
+      expect(run.timersAfter).toBe(0)
+    }
+  )
+
+  test.each([{ GEMINI_CLI: '1' }, { AI_AGENT: 'codex' }])(
+    'writes nothing with nonInteractive silent when an AI agent runs it at a terminal (%j)',
+    async (env) => {
+      const run = await runAtTerminal(env, { nonInteractive: 'silent' })
+
+      expect(run.result).toBe('done')
+      expect(run.animated).toBe(false)
+      expect(run.stderr).toBe('')
+      expect(run.timersAfter).toBe(0)
+    }
+  )
+
+  test.each(['no', '0', 'false', 'off'])(
+    'animates with an agent marker when PHOTON_AGENT=%j says a person runs it',
+    async (value) => {
+      const run = await runAtTerminal({
+        AI_AGENT: 'codex',
+        GEMINI_CLI: '1',
+        PHOTON_AGENT: value
+      })
+
+      expect(run.animated).toBe(true)
+      expect(run.stderr).toContain('Purchasing')
+      expect(run.timersAfter).toBe(0)
+    }
+  )
+
+  test.each([
+    { CLAUDECODE: '1' },
+    { CURSOR_TRACE_ID: 'trace_1' },
+    { REPL_ID: 'repl_1' },
+    { GOOSE_PROVIDER: 'openai' },
+    { TERM_PROGRAM: 'kiro' }
+  ])(
+    "animates with only %j, which people's own terminals carry too",
+    async (env) => {
+      const run = await runAtTerminal(env)
+
+      expect(run.animated).toBe(true)
+      expect(run.timersAfter).toBe(0)
+    }
+  )
+
   test('suppresses Ora loading output in JSON mode', async () => {
     const stderr = collector(true)
     const output = new CliOutput({ json: true, stderr })

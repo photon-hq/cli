@@ -4,9 +4,16 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type {
+  CreateOrganizationPaymentMethodCheckoutOutput,
+  DeviceTokenOutput,
+  GetAccountOutput,
+  GetOrganizationPaymentMethodOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   collector,
@@ -196,9 +203,14 @@ describe('CLI HTTP debug integration', () => {
   test('emits buffered diagnostics after successful JSON and human commands', async () => {
     const checkoutUrl = 'https://checkout.example.test/private-success-session'
     const baseUrl = await listen((_request, response) => {
-      writeJson(response, { checkoutUrl }, 200, {
-        'x-request-id': 'request_payment_success'
-      })
+      writeJson(
+        response,
+        {
+          checkoutUrl
+        } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>,
+        200,
+        { 'x-request-id': 'request_payment_success' }
+      )
     })
     const { configDirectory } = await createAuthenticatedConfig(
       'user_ada',
@@ -318,7 +330,7 @@ describe('CLI HTTP debug integration', () => {
           cardOnFile: false,
           paymentMethod: null,
           purchaseRefusal: 'payment_method_required'
-        },
+        } satisfies Declared<GetOrganizationPaymentMethodOutput>,
         200,
         { 'x-request-id': 'request_retry_3' }
       )
@@ -398,7 +410,7 @@ describe('CLI HTTP debug integration', () => {
             id: 'user_ada',
             last_name: 'Lovelace'
           }
-        })
+        } satisfies Declared<DeviceTokenOutput>)
         return
       }
       expect(request.headers.authorization).toBe(
@@ -411,12 +423,11 @@ describe('CLI HTTP debug integration', () => {
         email: 'ada@example.test',
         firstName: 'Ada',
         lastName: 'Lovelace',
-        onboarded: true,
         phoneNumber: null,
         phoneVerifiedAt: null,
         pictureUrl: 'https://images.example.test/ada.png',
         updatedAt: null
-      })
+      } satisfies Declared<GetAccountOutput>)
     })
     const { configDirectory } = await createAuthenticatedConfig(
       'user_ada',
@@ -488,11 +499,10 @@ describe('CLI HTTP debug integration', () => {
   })
 
   test.each([
-    ['OAuth Secret Already Configured', 'create', 'OAUTH_SECRET_CONFIGURED'],
-    ['OAuth Secret Not Configured', 'rotate', 'OAUTH_SECRET_NOT_CONFIGURED']
+    ['OAuth Secret Creation Conflict', 'OAUTH_SECRET_CREATION_CONFLICT']
   ] as const)(
     'prints the API problem title "%s" in full in the debug response body and cause chain',
-    async (title, command, code) => {
+    async (title, code) => {
       const problem = {
         code,
         requestId: 'request_oauth_secret',
@@ -514,11 +524,11 @@ describe('CLI HTTP debug integration', () => {
         'org',
         'oauth-client',
         'secret',
-        command,
+        'rotate',
         'client_123',
         '--org',
         'pho_org_00000000000000000000000001',
-        ...(command === 'rotate' ? ['--yes'] : []),
+        '--yes',
         '--debug'
       ]
       const run = async (asJson: boolean): Promise<string> => {
@@ -606,10 +616,10 @@ describe('CLI HTTP debug integration', () => {
     ].join(' ')
     const problem = {
       client_secret: secrets.field,
-      code: 'OAUTH_SECRET_CONFIGURED',
+      code: 'OAUTH_SECRET_CREATION_CONFLICT',
       detail,
       status: 409,
-      title: 'OAuth Secret Already Configured'
+      title: 'OAuth Secret Creation Conflict'
     }
     const baseUrl = await listen((_request, response) => {
       writeJson(response, problem, 409, {
@@ -624,10 +634,11 @@ describe('CLI HTTP debug integration', () => {
       'org',
       'oauth-client',
       'secret',
-      'create',
+      'rotate',
       'client_123',
       '--org',
       'pho_org_00000000000000000000000001',
+      '--yes',
       '--debug'
     ]
     const run = async (asJson: boolean): Promise<string> => {

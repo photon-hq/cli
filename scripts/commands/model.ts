@@ -1,0 +1,1227 @@
+import { PHOTON_GLOBAL_OPTIONS } from '../../src/app/global-options.ts'
+import type { ApiRoute } from '../../src/commands/api/route.ts'
+import {
+  fieldLabel,
+  type GeneratedAccepted,
+  type GeneratedArgument,
+  type GeneratedGroup,
+  type GeneratedOperation,
+  type GeneratedOption,
+  type GeneratedView,
+  type GeneratedWrite
+} from '../../src/commands/generated-command.ts'
+import { MAXIMUM_PAGINATION_LIMIT } from '../../src/core/pagination.ts'
+import {
+  type Contract,
+  type ContractOperation,
+  type ContractParameter,
+  isObject,
+  type JsonObject
+} from './contract.ts'
+import type { NameTable, NameTableEntry } from './name-table.ts'
+
+// Turns the contract and the name table into the commands to generate and
+// the gaps to report. Nothing here reads or writes files.
+
+/** A generated command as the generator writes it: the spec and its SDK calls. */
+export interface PlannedOperation
+  extends Omit<GeneratedOperation, 'call' | 'poll'> {
+  /** The SDK function a 202's poller calls. */
+  readonly pollSdk?: readonly string[]
+  /** The SDK function: its namespaces, then its name. */
+  readonly sdk: readonly string[]
+}
+
+export interface Plan {
+  /** Problems that stop generation, such as a command name collision. */
+  readonly errors: readonly string[]
+  /** Each operation that isn't generated, with why. */
+  readonly gaps: ReadonlyMap<string, readonly string[]>
+  readonly generated: readonly PlannedOperation[]
+  /** Groups the generated commands need that no hand-written command has. */
+  readonly groups: readonly GeneratedGroup[]
+  /** Every public operation in the contract. */
+  readonly operationIds: readonly string[]
+  /** Every write in the contract, for `photon api`. */
+  readonly routes: readonly ApiRoute[]
+  /** Writes that pass the check without all four risk marks. */
+  readonly unmarked: readonly UnmarkedWrite[]
+}
+
+/** A write whose x-photon-behavior lacks some of the four risk marks. */
+export interface UnmarkedWrite {
+  /** The marks it lacks, which take MCP's defaults. */
+  readonly missing: readonly string[]
+  readonly operationId: string
+}
+
+/** The hand-written commands, which generated commands must not collide with. */
+export interface HandWritten {
+  /** Whether the words name a hand-written command, a group, or nothing. */
+  readonly kind: (words: readonly string[]) => 'command' | 'group' | undefined
+  /** Where the words moved, when they are an old name that only points to it. */
+  readonly moved: (words: readonly string[]) => string | undefined
+}
+
+export interface PlanInput {
+  readonly contract: Contract
+  readonly handWritten: HandWritten
+  readonly nameTable: NameTable
+  /** The SDK function for each operationId: its namespaces, then its name. */
+  readonly sdk: ReadonlyMap<string, readonly string[]>
+}
+
+const VERSION_SEGMENT = /^v\d+$/u
+const PATH_PARAMETER = /^\{(.+)\}$/u
+const ID_PATTERN = /^\^pho_[a-z]+_/u
+// The path segment before the parameter the current organization or project
+// fills.
+const SCOPE_SEGMENTS: Readonly<Record<string, 'organization' | 'project'>> = {
+  organizations: 'organization',
+  projects: 'project'
+}
+const PAGING_STYLES = ['page', 'cursor', 'after', 'before', 'offset']
+const PAGE_TOKEN = 'pageToken'
+const PAGE_SIZE = 'pageSize'
+const DEFAULT_PAGE_SIZE_LIMIT = 100
+const DEFAULT_COLUMN_COUNT = 6
+const SHORT_WORD_LENGTH = 3
+const LATIN_SINGULAR = /(?:ss|us|is|ics)$/u
+const SIBILANT_PLURAL = /(?:sses|xes|ches|shes|uses)$/u
+const WORD_BOUNDARY = /([a-z0-9])([A-Z])/gu
+const ACRONYM_BOUNDARY = /([A-Z]+)([A-Z][a-z])/gu
+const SCALAR_TYPES = ['boolean', 'integer', 'null', 'number', 'string']
+const BACKTICK = '`'
+// The headers the CLI's transport sends: Photon-Version always, and
+// Idempotency-Key from --idempotency-key or the operation journal.
+const OWNED_HEADERS: ReadonlySet<string> = new Set([
+  'idempotency-key',
+  'photon-version'
+])
+const IDEMPOTENCY_KEY = 'idempotency-key'
+// A 202's body field that says whether the work runs, and its values while
+// it does, as Photon's operations use them.
+const STATUS_FIELDS = ['state', 'status']
+const RUNNING_VALUES = ['pending', 'running']
+
+/** The risk marks in x-photon-behavior, MCP's four tool annotations. */
+export interface RiskMarks {
+  readonly destructive: boolean
+  readonly idempotent: boolean
+  /** The marks the contract doesn't set, which take MCP's defaults. */
+  readonly missing: readonly string[]
+  readonly openWorld: boolean
+  readonly readOnly: boolean
+}
+
+// MCP's default for a missing annotation: not read-only, destructive, not
+// idempotent and open-world, so a write without marks confirms.
+const MARK_DEFAULTS = {
+  destructive: true,
+  idempotent: false,
+  openWorld: true,
+  readOnly: false
+} as const
+
+/** How many risk marks there are: a write that lacks them all has none. */
+export const RISK_MARK_COUNT = Object.keys(MARK_DEFAULTS).length
+
+export const riskMarks = (behavior: JsonObject | undefined): RiskMarks => {
+  const names = Object.keys(MARK_DEFAULTS) as (keyof typeof MARK_DEFAULTS)[]
+  const mark = (name: keyof typeof MARK_DEFAULTS): boolean => {
+    const value = behavior?.[name]
+    return typeof value === 'boolean' ? value : MARK_DEFAULTS[name]
+  }
+  return {
+    destructive: mark('destructive'),
+    idempotent: mark('idempotent'),
+    missing: names.filter((name) => typeof behavior?.[name] !== 'boolean'),
+    openWorld: mark('openWorld'),
+    readOnly: mark('readOnly')
+  }
+}
+
+// Top-level path segments whose command group has another name in the CLI.
+const TOP_LEVEL_GROUPS: Readonly<Record<string, string>> = {
+  organizations: 'org'
+}
+
+/** A contract field's flag name: firstName is first-name. */
+export const kebab = (name: string): string =>
+  name
+    .replace(WORD_BOUNDARY, '$1-$2')
+    .replace(ACRONYM_BOUNDARY, '$1-$2')
+    .replaceAll('_', '-')
+    .toLowerCase()
+
+/** Flags the CLI keeps for itself, which no contract field may take. */
+export const RESERVED_FLAGS: ReadonlySet<string> = new Set([
+  ...Object.entries(PHOTON_GLOBAL_OPTIONS).flatMap(([name, schema]) => {
+    const flag = kebab(name)
+    return 'negatable' in schema && schema.negatable === true
+      ? [flag, `no-${flag}`]
+      : [flag]
+  }),
+  'force',
+  'help',
+  'version',
+  'y',
+  'yes'
+])
+
+const LIST_FLAGS = ['limit', 'page-token']
+
+const singular = (word: string): string => {
+  const parts = word.split('-')
+  const last = parts.at(-1) ?? word
+  let one = last
+  if (last.length <= SHORT_WORD_LENGTH || LATIN_SINGULAR.test(last)) {
+    one = last
+  } else if (last.endsWith('ies')) {
+    one = `${last.slice(0, -3)}y`
+  } else if (SIBILANT_PLURAL.test(last)) {
+    one = last.slice(0, -2)
+  } else if (last.endsWith('s')) {
+    one = last.slice(0, -1)
+  }
+  return [...parts.slice(0, -1), one].join('-')
+}
+
+/**
+ * The rule: the path gives the group, the method and shape the verb. A GET
+ * is `list`, `view` or `count`; a POST on a collection `create`, and on an
+ * action (`…/leave`) the action's name; a PATCH `edit`; a DELETE `delete`.
+ * A PUT has no verb in the rule, so the name table gives its words.
+ */
+export const ruleCommand = (
+  operation: ContractOperation,
+  paged: boolean
+): string[] | undefined => {
+  const segments = operation.path
+    .split('/')
+    .filter((segment) => segment.length > 0 && !VERSION_SEGMENT.test(segment))
+  const literals = segments.filter((segment) => !PATH_PARAMETER.test(segment))
+  const last = segments.at(-1) ?? ''
+  const group = (words: readonly string[]) =>
+    words.map((word, index) =>
+      index === 0 ? (TOP_LEVEL_GROUPS[word] ?? singular(word)) : singular(word)
+    )
+  const onItem = PATH_PARAMETER.test(last)
+  switch (operation.method) {
+    case 'delete':
+      return [...group(literals), 'delete']
+    case 'patch':
+      return [...group(literals), 'edit']
+    case 'post':
+      if (onItem) {
+        return
+      }
+      return singular(last) === last
+        ? [...group(literals.slice(0, -1)), last]
+        : [...group(literals), 'create']
+    case 'put':
+      return
+    default:
+      break
+  }
+  if (last === 'count') {
+    return [...group(literals.slice(0, -1)), 'count']
+  }
+  if (onItem) {
+    return [...group(literals), 'view']
+  }
+  const plural = singular(last) !== last
+  return [...group(literals), paged || plural ? 'list' : 'view']
+}
+
+interface Scope {
+  readonly kind: 'organization' | 'project'
+  readonly name: string
+}
+
+// The operation's first path parameter, when it follows /organizations or
+// /projects: the organization or project the command acts in, which comes
+// from --org or --project, or the saved one.
+const scopeOf = (operation: ContractOperation): Scope | undefined => {
+  const segments = operation.path.split('/')
+  const index = segments.findIndex((segment) => PATH_PARAMETER.test(segment))
+  const kind = SCOPE_SEGMENTS[segments[index - 1] ?? '']
+  const name = PATH_PARAMETER.exec(segments[index] ?? '')?.[1]
+  return kind === undefined || name === undefined ? undefined : { kind, name }
+}
+
+interface OptionValue {
+  readonly choices?: readonly string[]
+  readonly multiple?: true
+  readonly type: GeneratedOption['type']
+}
+
+// The flag type a parameter's schema takes, or undefined when it has none.
+const optionValue = (
+  contract: Contract,
+  schema: JsonObject
+): OptionValue | undefined => {
+  if (
+    Array.isArray(schema.enum) &&
+    schema.enum.every((value) => typeof value === 'string')
+  ) {
+    return { choices: schema.enum as string[], type: 'enum' }
+  }
+  switch (schema.type) {
+    case 'string':
+      return { type: 'string' }
+    case 'integer':
+      return { type: 'integer' }
+    case 'number':
+      return { type: 'number' }
+    case 'boolean':
+      return { type: 'boolean' }
+    case 'array': {
+      const items = isObject(schema.items) ? contract.resolve(schema.items) : {}
+      const item = optionValue(contract, items)
+      return item === undefined ||
+        item.multiple === true ||
+        item.type === 'boolean'
+        ? undefined
+        : { ...item, multiple: true }
+    }
+    default:
+      return
+  }
+}
+
+const success = (operation: ContractOperation) =>
+  Object.entries(operation.responses).find(([status]) => status.startsWith('2'))
+
+const isPageParameter = (parameter: ContractParameter): boolean =>
+  parameter.in === 'query' &&
+  (parameter.name === PAGE_TOKEN || parameter.name === PAGE_SIZE)
+
+// The parameters that become flags: query parameters other than paging, and
+// path parameters that aren't the scope or a `pho_…` ID.
+const flagParameters = (operation: ContractOperation) => {
+  const scope = scopeOf(operation)
+  return operation.parameters.filter(
+    (parameter) =>
+      (parameter.in === 'query' && !isPageParameter(parameter)) ||
+      (parameter.in === 'path' &&
+        parameter.name !== scope?.name &&
+        !ID_PATTERN.test(String(parameter.schema.pattern ?? '')))
+  )
+}
+
+// The request body's top-level fields, which become flags of a write.
+// A read-only property is the server's, so it's never sent.
+const bodyFields = (
+  contract: Contract,
+  operation: ContractOperation
+): Readonly<Record<string, JsonObject>> => {
+  const schema = contract.jsonSchema(operation.requestBody)
+  return schema === undefined
+    ? {}
+    : Object.fromEntries(
+        Object.entries(contract.properties(schema)).filter(
+          ([, property]) => contract.resolve(property).readOnly !== true
+        )
+      )
+}
+
+// One JSON object at the top of the body, so its fields can be flags.
+const isOneObject = (contract: Contract, schema: JsonObject): boolean => {
+  const resolved = contract.resolve(schema)
+  return (
+    resolved.anyOf === undefined &&
+    resolved.oneOf === undefined &&
+    (resolved.type === 'object' ||
+      isObject(resolved.properties) ||
+      Array.isArray(resolved.allOf))
+  )
+}
+
+const runningValues = (
+  contract: Contract,
+  property: JsonObject | undefined
+): string[] => {
+  if (property === undefined) {
+    return []
+  }
+  const resolved = contract.resolve(property)
+  const values = [
+    ...(Array.isArray(resolved.enum) ? resolved.enum : []),
+    ...('const' in resolved ? [resolved.const] : [])
+  ]
+  return RUNNING_VALUES.filter((value) => values.includes(value))
+}
+
+interface Follow {
+  readonly accepted?: GeneratedAccepted
+  readonly monitor?: ContractOperation
+  readonly reason?: string
+}
+
+interface Monitor {
+  readonly holder?: string
+  readonly operation: ContractOperation
+}
+
+// The GETs that can be what a 202's Location names: the response is the
+// 202's schema, has it as a oneOf or anyOf variant, or holds it in one
+// top-level field, as GetOperationResponse holds an Operation.
+const monitorsOf = (contract: Contract, ref: string): Monitor[] =>
+  contract.operations().flatMap((operation): Monitor[] => {
+    const schema =
+      operation.method === 'get'
+        ? contract.jsonSchema(success(operation)?.[1])
+        : undefined
+    if (schema === undefined) {
+      return []
+    }
+    const resolved = contract.resolve(schema)
+    const variants = [resolved.oneOf, resolved.anyOf].flatMap((list) =>
+      Array.isArray(list) ? list : []
+    )
+    if (
+      schema.$ref === ref ||
+      variants.some((variant) => isObject(variant) && variant.$ref === ref)
+    ) {
+      return [{ operation }]
+    }
+    const holders = Object.entries(contract.properties(schema)).filter(
+      ([, property]) => property.$ref === ref
+    )
+    const [holder] = holders
+    return holder === undefined || holders.length > 1
+      ? []
+      : [{ holder: holder[0], operation }]
+  })
+
+// How a 202 is followed: its body's state or status, which its schema
+// requires, says whether the work still runs, and the one GET that returns
+// it is what its Location names. The values that say it runs come from the
+// 202's schema and from the GET's other variants, which can run as well.
+const followOf = (
+  contract: Contract,
+  operation: ContractOperation
+): Follow | undefined => {
+  const response: JsonObject | undefined = operation.responses['202']
+  if (response === undefined) {
+    return
+  }
+  const schema = contract.jsonSchema(response)
+  const properties = schema === undefined ? {} : contract.properties(schema)
+  const field = STATUS_FIELDS.find(
+    (name) => runningValues(contract, properties[name]).length > 0
+  )
+  if (field === undefined) {
+    return {
+      reason:
+        'its 202 response has no state or status that says the work is running'
+    }
+  }
+  if (!contract.required(schema).has(field)) {
+    return {
+      reason: `its 202 response doesn't require ${field}, so a response without it can't say whether the work is running`
+    }
+  }
+  const ref = schema?.$ref
+  const monitors = typeof ref === 'string' ? monitorsOf(contract, ref) : []
+  const [monitor] = monitors
+  if (monitor === undefined || monitors.length > 1) {
+    return {
+      reason:
+        "no one GET operation returns its 202 response, so its Location can't be followed"
+    }
+  }
+  const work = contract.resolve(
+    contract.jsonSchema(success(monitor.operation)?.[1]) ?? {}
+  )
+  const variants = [work.oneOf, work.anyOf].flatMap((list) =>
+    Array.isArray(list) ? list : []
+  )
+  const running = new Set(
+    [
+      properties[field],
+      ...variants.map((variant) => contract.properties(variant)[field])
+    ].flatMap((property) => runningValues(contract, property))
+  )
+  return {
+    accepted: {
+      field,
+      ...(monitor.holder === undefined ? {} : { holder: monitor.holder }),
+      path: monitor.operation.path,
+      pending: RUNNING_VALUES.filter((value) => running.has(value))
+    },
+    monitor: monitor.operation
+  }
+}
+
+interface Check {
+  readonly paged: boolean
+  readonly reasons: string[]
+}
+
+// Paging takes pageToken and pageSize together, and only a GET pages.
+const pagingReason = (
+  names: ReadonlySet<string>,
+  method: string
+): string | undefined => {
+  const otherStyles = PAGING_STYLES.filter((style) => names.has(style))
+  if (otherStyles.length > 0) {
+    return `paging: query parameter ${otherStyles.join(', ')} (use pageToken and pageSize)`
+  }
+  if (names.has(PAGE_TOKEN) !== names.has(PAGE_SIZE)) {
+    return 'paging: pageToken and pageSize go together'
+  }
+  if (names.has(PAGE_TOKEN) && method !== 'get') {
+    return `paging: pageToken and pageSize on a ${method.toUpperCase()}, and only a GET pages`
+  }
+}
+
+// The generator's check: every flag described, pageToken paging on a GET
+// only, a 202 the poller can follow, a JSON success response, a flag type
+// for every parameter, one JSON object as the request body, and no required
+// header the CLI doesn't send.
+export const check = (
+  contract: Contract,
+  operation: ContractOperation
+): Check => {
+  const reasons: string[] = []
+  const query = operation.parameters.filter(
+    ({ in: location }) => location === 'query'
+  )
+  const names = new Set(query.map(({ name }) => name))
+  const paging = pagingReason(names, operation.method)
+  if (paging !== undefined) {
+    reasons.push(paging)
+  }
+  const flags = flagParameters(operation)
+  const undescribed = [
+    ...flags
+      .filter(({ description }) => description === undefined)
+      .map(({ name }) => name),
+    ...Object.entries(bodyFields(contract, operation))
+      .filter(([, schema]) => contract.description(schema) === undefined)
+      .map(([name]) => name)
+  ]
+  if (undescribed.length > 0) {
+    reasons.push(`undescribed flags: ${undescribed.join(', ')}`)
+  }
+  const unsupported = flags
+    .filter(({ schema }) => optionValue(contract, schema) === undefined)
+    .map(({ name }) => name)
+  if (unsupported.length > 0) {
+    reasons.push(`no flag type for: ${unsupported.join(', ')}`)
+  }
+  const accepted = Object.entries(operation.responses).find(
+    ([status]) => status === '202'
+  )?.[1]
+  const headers = isObject(accepted?.headers) ? accepted.headers : {}
+  if (accepted !== undefined) {
+    const reason = Object.keys(headers).some(
+      (name) => name.toLowerCase() === 'location'
+    )
+      ? followOf(contract, operation)?.reason
+      : '202 without Location'
+    if (reason !== undefined) {
+      reasons.push(reason)
+    }
+  }
+  const unsent = operation.parameters
+    .filter(
+      (parameter) =>
+        parameter.in === 'header' &&
+        parameter.required &&
+        !OWNED_HEADERS.has(parameter.name.toLowerCase())
+    )
+    .map(({ name }) => name)
+  if (unsent.length > 0) {
+    reasons.push(
+      `needs the ${unsent.join(', ')} header, which the CLI doesn't send`
+    )
+  }
+  if (operation.requestBody !== undefined) {
+    const schema = contract.jsonSchema(operation.requestBody)
+    if (schema === undefined) {
+      reasons.push("the request body isn't JSON")
+    } else if (!isOneObject(contract, schema)) {
+      reasons.push("the request body isn't one JSON object")
+    }
+  }
+  const [successStatus, successResponse] = success(operation) ?? [
+    '2xx',
+    undefined
+  ]
+  if (
+    successStatus !== '204' &&
+    contract.jsonSchema(successResponse) === undefined
+  ) {
+    reasons.push(`${successStatus} response has no JSON body`)
+  }
+  return { paged: names.has(PAGE_TOKEN) && names.has(PAGE_SIZE), reasons }
+}
+
+const isScalar = (contract: Contract, schema: JsonObject): boolean => {
+  const types = [contract.resolve(schema).type].flat()
+  return (
+    types.every((type) => SCALAR_TYPES.includes(String(type))) &&
+    types.some((type) => type !== 'null')
+  )
+}
+
+interface Built {
+  readonly errors: string[]
+  readonly operation?: PlannedOperation
+}
+
+type Written =
+  | { readonly errors: string[] }
+  | { readonly pollSdk?: readonly string[]; readonly write?: GeneratedWrite }
+
+/**
+ * Whether a write asks first: destructive or open-world by its risk marks, or
+ * a charge the name table marks, and never when it's read-only. The generated
+ * writes and `photon api` both take it from here.
+ */
+const confirms = (
+  marks: RiskMarks,
+  entry: NameTableEntry | undefined
+): boolean =>
+  !marks.readOnly &&
+  (marks.destructive || marks.openWorld || entry?.confirm === true)
+
+// The contract's name for an operation's Idempotency-Key header.
+const idempotencyKeyOf = (operation: ContractOperation): string | undefined =>
+  operation.parameters.find(
+    (parameter) =>
+      parameter.in === 'header' &&
+      parameter.name.toLowerCase() === IDEMPOTENCY_KEY
+  )?.name
+
+// How a write may be replayed: with the same key when it takes one; without
+// one when it changes nothing, or changes it the same way every time; or not
+// at all.
+const journalOf = (
+  operation: ContractOperation,
+  marks: RiskMarks
+): GeneratedWrite['journal'] => {
+  if (idempotencyKeyOf(operation) !== undefined) {
+    return 'keyed'
+  }
+  return marks.idempotent || marks.readOnly ? 'natural' : 'none'
+}
+
+/** A write as `photon api` matches a request to it. */
+const routeOf = (
+  input: PlanInput,
+  operation: ContractOperation,
+  method: ApiRoute['method']
+): ApiRoute => {
+  const marks = riskMarks(operation.behavior)
+  return {
+    confirm: confirms(marks, input.nameTable.operations[operation.operationId]),
+    journal: journalOf(operation, marks),
+    method,
+    operationId: operation.operationId,
+    path: operation.path
+  }
+}
+
+// What a write needs: whether it asks first, its Idempotency-Key, its
+// journal record, its body, and how its 202 is followed. A read needs none.
+const writeOf = (
+  input: PlanInput,
+  operation: ContractOperation,
+  entry: NameTableEntry
+): Written => {
+  if (operation.method === 'get') {
+    return {}
+  }
+  const marks = riskMarks(operation.behavior)
+  if (marks.readOnly && entry.confirm === true) {
+    return {
+      errors: [
+        'the name table marks it confirm, but its risk marks say read-only, which never confirms.'
+      ]
+    }
+  }
+  const follow = followOf(input.contract, operation)
+  const monitor = follow?.monitor
+  const pollSdk =
+    monitor === undefined ? undefined : input.sdk.get(monitor.operationId)
+  if (monitor !== undefined && pollSdk === undefined) {
+    return {
+      errors: [
+        `the installed public SDK has no function for ${monitor.operationId}, which its 202 is followed through.`
+      ]
+    }
+  }
+  const idempotencyKey = idempotencyKeyOf(operation)
+  const { requestBody } = operation
+  return {
+    ...(pollSdk === undefined ? {} : { pollSdk }),
+    write: {
+      ...(follow?.accepted === undefined ? {} : { accepted: follow.accepted }),
+      ...(requestBody === undefined
+        ? {}
+        : { body: requestBody.required === true ? 'required' : 'optional' }),
+      confirm: confirms(marks, entry),
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      journal: journalOf(operation, marks)
+    }
+  }
+}
+
+interface Inputs {
+  readonly args: GeneratedArgument[]
+  readonly options: GeneratedOption[]
+}
+
+const optionOf = (
+  contract: Contract,
+  parameter: ContractParameter,
+  name: string
+): GeneratedOption => {
+  const pattern = String(parameter.schema.pattern ?? '')
+  const value = optionValue(contract, parameter.schema) ?? { type: 'string' }
+  return {
+    ...(value.choices === undefined ? {} : { choices: value.choices }),
+    description: parameter.description ?? '',
+    field: parameter.name,
+    in: parameter.in === 'path' ? 'path' : 'query',
+    ...(value.multiple === undefined ? {} : { multiple: true }),
+    name,
+    ...(ID_PATTERN.test(pattern) ? { pattern } : {}),
+    ...(parameter.required || parameter.in === 'path'
+      ? { required: true }
+      : {}),
+    type: value.type
+  }
+}
+
+const SCALAR_FLAG_TYPES = ['boolean', 'integer', 'number', 'string'] as const
+
+// A body field's flag type: a scalar's own, or JSON for anything nested.
+const bodyValue = (schema: JsonObject): OptionValue => {
+  if (
+    Array.isArray(schema.enum) &&
+    schema.enum.every((value) => typeof value === 'string')
+  ) {
+    return { choices: schema.enum as string[], type: 'enum' }
+  }
+  const types = [schema.type]
+    .flat()
+    .filter((name) => name !== undefined && name !== 'null')
+  const type = SCALAR_FLAG_TYPES.find((scalar) => scalar === types[0])
+  return type === undefined ||
+    types.length > 1 ||
+    schema.anyOf !== undefined ||
+    schema.oneOf !== undefined
+    ? { type: 'json' }
+    : { type }
+}
+
+const bodyOptions = (
+  contract: Contract,
+  operation: ContractOperation,
+  flagNames: Readonly<Record<string, string>>
+): GeneratedOption[] => {
+  const schema = contract.jsonSchema(operation.requestBody)
+  const required = schema === undefined ? new Set() : contract.required(schema)
+  return Object.entries(bodyFields(contract, operation)).map(
+    ([field, property]) => {
+      const resolved = contract.resolve(property)
+      const value = bodyValue(resolved)
+      const maxItems = Number(resolved.maxItems)
+      return {
+        ...(value.choices === undefined ? {} : { choices: value.choices }),
+        description: contract.description(property) ?? '',
+        field,
+        in: 'body',
+        ...(Number.isSafeInteger(maxItems) &&
+        [resolved.type].flat().includes('array')
+          ? { maxItems }
+          : {}),
+        name: flagNames[field] ?? kebab(field),
+        ...(required.has(field) ? { required: true } : {}),
+        type: value.type
+      }
+    }
+  )
+}
+
+// The positional arguments and options: `pho_…` path IDs are arguments, in
+// their order in the path, other path and query parameters and the request
+// body's top-level fields options. Headers, the scope and the paging
+// parameters never become flags.
+const inputsOf = (
+  contract: Contract,
+  operation: ContractOperation,
+  flagNames: Readonly<Record<string, string>>
+): Inputs => {
+  const scope = scopeOf(operation)
+  const args: GeneratedArgument[] = []
+  const options: GeneratedOption[] = []
+  for (const parameter of operation.parameters) {
+    const { description, name: field, schema } = parameter
+    const location = parameter.in
+    if (
+      location === 'header' ||
+      location === 'cookie' ||
+      isPageParameter(parameter) ||
+      (location === 'path' && field === scope?.name)
+    ) {
+      continue
+    }
+    const pattern = String(schema.pattern ?? '')
+    const name = flagNames[field] ?? kebab(field)
+    if (location === 'path' && ID_PATTERN.test(pattern)) {
+      const label = fieldLabel(field)
+      args.push({
+        description: description ?? label,
+        field,
+        label,
+        name,
+        pattern
+      })
+      continue
+    }
+    options.push(optionOf(contract, parameter, name))
+  }
+  const position = (field: string) => operation.path.indexOf(`{${field}}`)
+  return {
+    args: args.sort((a, b) => position(a.field) - position(b.field)),
+    options: [...options, ...bodyOptions(contract, operation, flagNames)]
+  }
+}
+
+// The flags a write keeps for itself, beside --yes, which every command
+// keeps. --input is kept on every write, body or not.
+const writeFlags = (write: GeneratedWrite | undefined): string[] => {
+  if (write === undefined) {
+    return []
+  }
+  return [
+    'input',
+    ...(write.idempotencyKey === undefined ? [] : ['idempotency-key']),
+    ...(write.accepted === undefined ? [] : ['wait', 'no-wait'])
+  ]
+}
+
+// A boolean option takes its --no- form too, so that form is taken as well.
+const flagErrors = (
+  inputs: Inputs,
+  paged: boolean,
+  write: GeneratedWrite | undefined
+): string[] => {
+  const taken = [
+    ...inputs.args.map(({ name }) => name),
+    ...inputs.options.flatMap(({ name, type }) =>
+      type === 'boolean' ? [name, `no-${name}`] : [name]
+    )
+  ]
+  return taken.flatMap((flag, index) => {
+    const reserved =
+      RESERVED_FLAGS.has(flag) ||
+      (paged && LIST_FLAGS.includes(flag)) ||
+      writeFlags(write).includes(flag)
+    return reserved || taken.indexOf(flag) !== index
+      ? [
+          `--${flag} is ${reserved ? 'reserved' : 'taken twice'}; give the field another flag name in the name table.`
+        ]
+      : []
+  })
+}
+
+interface Listing {
+  readonly error?: string
+  readonly itemProperties: Readonly<Record<string, JsonObject>>
+  readonly paging?: NonNullable<PlannedOperation['paging']>
+}
+
+// A list's items: the one array in its response, and the largest page the
+// API serves.
+const listingOf = (
+  contract: Contract,
+  operation: ContractOperation,
+  paged: boolean
+): Listing => {
+  const schema = contract.jsonSchema(success(operation)?.[1])
+  const properties = schema === undefined ? {} : contract.properties(schema)
+  if (!paged) {
+    return { itemProperties: properties }
+  }
+  const [list, ...others] = Object.entries(properties).filter(
+    ([, property]) => contract.resolve(property).type === 'array'
+  )
+  if (list === undefined || others.length > 0) {
+    return {
+      error: 'a list needs exactly one array in its response, for its items.',
+      itemProperties: {}
+    }
+  }
+  if (!('nextPageToken' in properties)) {
+    return {
+      error: 'a list needs nextPageToken in its response.',
+      itemProperties: {}
+    }
+  }
+  const pageSize = operation.parameters.find(
+    (parameter) => isPageParameter(parameter) && parameter.name === PAGE_SIZE
+  )
+  const maximum = Number(pageSize?.schema.maximum)
+  const { items } = contract.resolve(list[1])
+  return {
+    itemProperties: isObject(items) ? contract.properties(items) : {},
+    paging: {
+      items: list[0],
+      maximumPageSize:
+        Number.isSafeInteger(maximum) && maximum > 0
+          ? Math.min(maximum, MAXIMUM_PAGINATION_LIMIT)
+          : DEFAULT_PAGE_SIZE_LIMIT
+    }
+  }
+}
+
+const defaultColumns = (
+  contract: Contract,
+  itemProperties: Readonly<Record<string, JsonObject>>
+): string[] =>
+  Object.entries(itemProperties)
+    .filter(([, property]) => isScalar(contract, property))
+    .map(([name]) => name)
+    .slice(0, DEFAULT_COLUMN_COUNT)
+
+// One command from an operation that passed the check.
+const build = (
+  input: PlanInput,
+  operation: ContractOperation,
+  entry: NameTableEntry,
+  paged: boolean
+): Built => {
+  const { contract } = input
+  const { operationId } = operation
+  const prefixed = (messages: readonly string[]) =>
+    messages.map((message) => `${operationId}: ${message}`)
+  const sdk = input.sdk.get(operationId)
+  if (sdk === undefined) {
+    return {
+      errors: prefixed(['the installed public SDK has no function for it.'])
+    }
+  }
+  const listing = listingOf(contract, operation, paged)
+  if (listing.error !== undefined) {
+    return { errors: prefixed([listing.error]) }
+  }
+  const command = entry.command ?? ruleCommand(operation, paged)
+  if (command === undefined) {
+    return {
+      errors: prefixed([
+        `the naming rule has no verb for ${operation.method.toUpperCase()} ${operation.path}; give it its words in the name table.`
+      ])
+    }
+  }
+  const written = writeOf(input, operation, entry)
+  if ('errors' in written) {
+    return { errors: prefixed(written.errors) }
+  }
+  const { pollSdk, write } = written
+  const flagNames = entry.flags ?? {}
+  const inputs = inputsOf(contract, operation, flagNames)
+  const columns =
+    entry.columns ??
+    (paged ? defaultColumns(contract, listing.itemProperties) : [])
+  const scope = scopeOf(operation)
+  const fields = new Set([
+    ...operation.parameters.map(({ name }) => name),
+    ...Object.keys(bodyFields(contract, operation))
+  ])
+  return {
+    errors: prefixed([
+      ...Object.keys(flagNames)
+        .filter((field) => !fields.has(field))
+        .map(
+          (field) =>
+            `the name table names a flag for ${field}, which the operation doesn't have.`
+        ),
+      ...flagErrors(inputs, paged, write),
+      ...columns
+        .filter((column) => !(column in listing.itemProperties))
+        .map(
+          (column) =>
+            `the name table's column ${column} isn't a field of its items.`
+        )
+    ]),
+    operation: {
+      arguments: inputs.args,
+      columns,
+      command: [...command],
+      description: operation.summary ?? operationId,
+      operationId,
+      options: inputs.options,
+      ...(listing.paging === undefined ? {} : { paging: listing.paging }),
+      ...(pollSdk === undefined ? {} : { pollSdk }),
+      ...(scope === undefined
+        ? {}
+        : { scope: { field: scope.name, kind: scope.kind } }),
+      sdk,
+      ...(write === undefined ? {} : { write })
+    }
+  }
+}
+
+const isPrefix = (prefix: readonly string[], words: readonly string[]) =>
+  prefix.length < words.length &&
+  prefix.every((word, index) => words[index] === word)
+
+const quoted = (words: readonly string[]) =>
+  `${BACKTICK}${words.join(' ')}${BACKTICK}`
+
+// Why a generated command can't take its words: a hand-written command or
+// group has them, they are a moved name, a hand-written command is in their
+// way, or another generated command has them or is in their way.
+const collisions = (
+  input: PlanInput,
+  operation: PlannedOperation,
+  generated: readonly PlannedOperation[]
+): string[] => {
+  const words = operation.command
+  const held = input.handWritten.kind(words)
+  const movedTo = input.handWritten.moved(words)
+  const blocking = words
+    .map((_, length) => words.slice(0, length))
+    .filter(
+      (prefix) =>
+        prefix.length > 0 && input.handWritten.kind(prefix) === 'command'
+    )
+  const other = generated.find(
+    (candidate) =>
+      candidate !== operation &&
+      (candidate.command.join(' ') === words.join(' ') ||
+        isPrefix(candidate.command, words))
+  )
+  return [
+    ...(held === undefined
+      ? []
+      : [`${quoted(words)} is a hand-written ${held}`]),
+    ...(movedTo === undefined
+      ? []
+      : [`${quoted(words)} is an old name: ${movedTo}`]),
+    ...blocking.map(
+      (prefix) => `${quoted(prefix)} is a hand-written command, not a group`
+    ),
+    ...(other === undefined
+      ? []
+      : [`its command ${quoted(words)} collides with ${other.operationId}'s`])
+  ].map(
+    (message) =>
+      `${operation.operationId}: ${message}; give it other words in the name table.`
+  )
+}
+
+// The groups the generated commands need where no hand-written group exists,
+// each with its description from the name table.
+const placement = (
+  input: PlanInput,
+  generated: readonly PlannedOperation[]
+): { errors: string[]; groups: GeneratedGroup[] } => {
+  const errors: string[] = []
+  const needed = new Map<string, readonly string[]>()
+  // Groups a command that collides needs are left out of the missing
+  // descriptions: its collision is the error to fix first.
+  const placeable = new Set<string>()
+  for (const operation of generated) {
+    const collided = collisions(input, operation, generated)
+    errors.push(...collided)
+    const { command } = operation
+    for (let length = 1; length < command.length; length += 1) {
+      const prefix = command.slice(0, length)
+      if (input.handWritten.kind(prefix) === undefined) {
+        needed.set(prefix.join(' '), prefix)
+        if (collided.length === 0) {
+          placeable.add(prefix.join(' '))
+        }
+      }
+    }
+  }
+  const groups: GeneratedGroup[] = []
+  for (const [key, command] of needed) {
+    const description = input.nameTable.groups[key]
+    if (description !== undefined) {
+      groups.push({ command, description })
+    } else if (placeable.has(key)) {
+      errors.push(
+        `${quoted(command)}: a new command group needs a description in the name table's groups.`
+      )
+    }
+  }
+  for (const key of Object.keys(input.nameTable.groups)) {
+    if (!needed.has(key)) {
+      errors.push(
+        `${quoted([key])}: the name table describes a group that no generated command needs.`
+      )
+    }
+  }
+  return {
+    errors,
+    groups: groups.sort((a, b) =>
+      a.command.join(' ').localeCompare(b.command.join(' '), 'en')
+    )
+  }
+}
+
+// Whether an operation is generated, and if not, why, and whether it
+// passed the check.
+const planned = (
+  input: PlanInput,
+  operation: ContractOperation
+): { built: Built } | { gap: string[]; passed: boolean } => {
+  const { paged, reasons } = check(input.contract, operation)
+  const entry = input.nameTable.operations[operation.operationId]
+  if (reasons.length > 0) {
+    return { gap: reasons, passed: false }
+  }
+  if (entry === undefined) {
+    return { gap: ['not in the name table'], passed: true }
+  }
+  if (entry.kind === undefined) {
+    return { gap: ['the name table gives it no kind'], passed: true }
+  }
+  if (entry.kind === 'hand-written') {
+    return { gap: ['hand-written, not written yet'], passed: true }
+  }
+  return { built: build(input, operation, entry, paged) }
+}
+
+const viewOf = (read: PlannedOperation): GeneratedView => {
+  const flags = Object.fromEntries(
+    read.options
+      .filter((option) => option.in === 'path')
+      .map(({ field, name }) => [name, field])
+  )
+  return {
+    arguments: read.arguments.map(({ field }) => field),
+    command: read.command,
+    ...(Object.keys(flags).length === 0 ? {} : { flags })
+  }
+}
+
+// Where the read that shows what a write changes can be: at the write's
+// path, or a level up for an action (`…/{id}/revoke`), a part of a resource
+// (`…/{id}/inbound`) or an item without a GET of its own. What a create adds
+// to a collection only that collection's list shows. A POST is a create when
+// its last segment is plural or its command, from the naming rule or the name
+// table, ends in `create`, as an irregular collection's (`…/children`) must.
+const viewPaths = (
+  { method, path }: ContractOperation,
+  command: readonly string[]
+): string[] => {
+  const segments = path.split('/')
+  const last = segments.at(-1) ?? ''
+  const creates =
+    method === 'post' &&
+    !PATH_PARAMETER.test(last) &&
+    (singular(last) !== last || command.at(-1) === 'create')
+  return creates ? [path] : [path, segments.slice(0, -1).join('/')]
+}
+
+// Each write that can never be replayed, the only kind whose failure names
+// a read to check with, gets the generated read that shows what it changes:
+// one that needs only the IDs the write sends and acts in the same
+// organization or project.
+const withViews = (
+  operations: readonly ContractOperation[],
+  generated: readonly PlannedOperation[]
+): PlannedOperation[] => {
+  const contract = new Map(
+    operations.map((operation) => [operation.operationId, operation])
+  )
+  const reads = new Map(
+    generated
+      .filter(
+        ({ options, write }) =>
+          write === undefined &&
+          options.every(
+            (option) => option.in === 'path' || option.required !== true
+          )
+      )
+      .map((read) => [contract.get(read.operationId)?.path, read])
+  )
+  return generated.map((operation) => {
+    const { write } = operation
+    const written = contract.get(operation.operationId)
+    if (write?.journal !== 'none' || written === undefined) {
+      return operation
+    }
+    const read = viewPaths(written, operation.command)
+      .map((path) => reads.get(path))
+      .find(
+        (candidate) =>
+          candidate !== undefined &&
+          candidate.scope?.kind === operation.scope?.kind
+      )
+    return read === undefined
+      ? operation
+      : { ...operation, write: { ...write, view: viewOf(read) } }
+  })
+}
+
+const byCommand = (a: PlannedOperation, b: PlannedOperation) =>
+  a.command.join(' ').localeCompare(b.command.join(' '), 'en')
+
+export const plan = (input: PlanInput): Plan => {
+  const operations = input.contract.operations()
+  const known = new Set(operations.map(({ operationId }) => operationId))
+  const errors = Object.keys(input.nameTable.operations)
+    .filter((operationId) => !known.has(operationId))
+    .map(
+      (operationId) =>
+        `${operationId}: the name table lists it, but the contract has no such operation.`
+    )
+  errors.push(
+    ...operations
+      .filter(
+        ({ method, operationId }) =>
+          method === 'get' &&
+          input.nameTable.operations[operationId]?.confirm === true
+      )
+      .map(
+        ({ operationId }) =>
+          `${operationId}: the name table marks a read confirm; only writes confirm.`
+      )
+  )
+  const gaps = new Map<string, string[]>()
+  const generated: PlannedOperation[] = []
+  const unmarked: UnmarkedWrite[] = []
+  for (const operation of operations) {
+    const step = planned(input, operation)
+    const { missing } = riskMarks(operation.behavior)
+    if (
+      operation.method !== 'get' &&
+      ('built' in step || step.passed) &&
+      missing.length > 0
+    ) {
+      unmarked.push({ missing, operationId: operation.operationId })
+    }
+    if ('gap' in step) {
+      gaps.set(operation.operationId, step.gap)
+      continue
+    }
+    errors.push(...step.built.errors)
+    if (step.built.operation !== undefined) {
+      generated.push(step.built.operation)
+    }
+  }
+  const placed = placement(input, generated)
+  return {
+    errors: [...errors, ...placed.errors],
+    gaps,
+    generated: withViews(operations, generated).sort(byCommand),
+    groups: placed.groups,
+    operationIds: operations.map(({ operationId }) => operationId),
+    routes: operations.flatMap((operation) => {
+      const { method } = operation
+      return method === 'get' ? [] : [routeOf(input, operation, method)]
+    }),
+    unmarked
+  }
+}

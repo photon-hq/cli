@@ -66,8 +66,8 @@ export const printed = async (
     await runCli(args, {
       ...options,
       stdout: {
-        write: (chunk: string) => {
-          text += chunk
+        write: (chunk: string | Uint8Array) => {
+          text += chunk.toString()
         }
       }
     })

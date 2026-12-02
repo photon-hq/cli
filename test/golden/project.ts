@@ -29,12 +29,15 @@ import {
 } from '@photon-ai/api-public'
 import { z } from 'zod'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
+import { CLI_NAME } from '../../src/meta.ts'
 import { photonKey } from '../key-support.ts'
 import {
   API,
   CWD,
   type Declared,
+  type FakeRoute,
   type GoldenCase,
+  PLANTED,
   printsResponse,
   STORAGE_ORIGIN,
   withNewField
@@ -92,40 +95,105 @@ const projects = {
 const createdProject = withNewField({
   ...project,
   createdAt: updatedAt
-}) satisfies Declared<CreateProjectOutput>
+} satisfies Declared<CreateProjectOutput>)
+
+// A create Photon answered 202 for: the project exists, and its billing is
+// still being set up. The project's Location and Retry-After say what to read
+// and when.
+const settingUpProject = withNewField({
+  ...project,
+  billingInitialization: 'pending',
+  createdAt: updatedAt
+} satisfies Declared<CreateProjectOutput>)
+
+const setupAccepted = {
+  headers: { location: PROJECT_PATH, 'retry-after': '2' },
+  method: 'POST',
+  path: PROJECTS,
+  requestBody: { name: project.name, slug: project.slug },
+  status: 202
+} as const
+
+const settingUpRead = (
+  billingInitialization: 'pending' | 'retry_required'
+): FakeRoute => ({
+  body: withNewField({
+    ...settingUpProject,
+    billingInitialization
+  } satisfies Declared<GetProjectOutput>),
+  method: 'GET',
+  path: PROJECT_PATH,
+  unshown: true
+})
+
+const settledProject = (billingInitialization: 'completed' | 'unknown') =>
+  withNewField({
+    ...settingUpProject,
+    billingInitialization
+  } satisfies Declared<GetProjectOutput>)
+
+const waitedCreate = (
+  idempotencyKey: string,
+  reads: readonly FakeRoute[],
+  settled: ReturnType<typeof settledProject>
+): GoldenCase => ({
+  args: [
+    '--name',
+    project.name,
+    '--slug',
+    project.slug,
+    ...ORGANIZATION,
+    '--idempotency-key',
+    idempotencyKey
+  ],
+  command: 'project create',
+  document: settled,
+  routes: [
+    {
+      ...setupAccepted,
+      body: settingUpProject,
+      // The command names the project on stderr while it waits.
+      planted: { ...settingUpProject, name: `${PLANTED}${project.name}` }
+    },
+    ...reads,
+    { body: settled, method: 'GET', path: PROJECT_PATH }
+  ],
+  schema: GetProjectOutputSchema,
+  shows: `Billing       ${settled.billingInitialization}`
+})
 
 const updatedProject = withNewField({
   ...project,
   name: 'Acme Helpdesk'
-}) satisfies Declared<UpdateProjectOutput>
+} satisfies Declared<UpdateProjectOutput>)
 
 const deletedProject = withNewField({
   ...project,
   deletedAt: updatedAt
-}) satisfies Declared<DeleteProjectOutput>
+} satisfies Declared<DeleteProjectOutput>)
 
 const editedProfile = withNewField({
   ...agentProfile,
   firstName: 'Grace',
   lastName: 'Hopper'
-}) satisfies Declared<UpdateAgentProfileOutput>
+} satisfies Declared<UpdateAgentProfileOutput>)
 
 const resetProfile = withNewField({
   ...agentProfile,
   avatarUrl: 'https://images.example.test/agents/default.png'
-}) satisfies Declared<ResetAgentProfileAvatarOutput>
+} satisfies Declared<ResetAgentProfileAvatarOutput>)
 
 const uploadedProfile = withNewField({
   ...agentProfile,
   avatarUrl: 'https://images.example.test/agents/ada-2.png'
-}) satisfies Declared<CommitAgentProfileAvatarOutput>
+} satisfies Declared<CommitAgentProfileAvatarOutput>)
 
 const avatarUpload = withNewField({
   expiresAt: updatedAt,
   formFields: { key: `avatars/${UPLOAD_ID}`, policy: 'golden-policy' },
   uploadId: UPLOAD_ID,
   uploadUrl: `${STORAGE_ORIGIN}/avatar-uploads`
-}) satisfies Declared<CreateAgentProfileAvatarUploadOutput>
+} satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
 
 const apiKey = {
   apiKeyId: API_KEY_ID,
@@ -157,7 +225,10 @@ const createdApiKey = {
 } satisfies Declared<CreateProjectApiKeyOutput>
 
 const revokedApiKey = {
-  apiKey: withNewField({ ...apiKey, revokedAt: updatedAt })
+  apiKey: withNewField({
+    ...apiKey,
+    revokedAt: updatedAt
+  } satisfies Declared<RevokeProjectApiKeyOutput>['apiKey'])
 } satisfies Declared<RevokeProjectApiKeyOutput>
 
 // The first bytes of a PNG file, which are what the CLI checks before it
@@ -237,7 +308,7 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     args: ORGANIZATION,
     command: 'project count',
     route: {
-      body: withNewField({ count: 2 }) satisfies Declared<CountProjectsOutput>,
+      body: withNewField({ count: 2 } satisfies Declared<CountProjectsOutput>),
       method: 'GET',
       path: `${PROJECTS}/count`
     },
@@ -297,6 +368,35 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     schema: LinkedProjectSchema,
     shows: `Saved to ${LINK_FILE}.`
   },
+  // A 202 makes the command read the project until its billing is set up,
+  // and print the project as that last read returns it.
+  waitedCreate(
+    'golden-project-create-wait',
+    [settingUpRead('pending')],
+    settledProject('completed')
+  ),
+  waitedCreate(
+    'golden-project-create-retried',
+    [settingUpRead('retry_required')],
+    settledProject('completed')
+  ),
+  waitedCreate('golden-project-create-unknown', [], settledProject('unknown')),
+  printsResponse({
+    args: [
+      '--name',
+      project.name,
+      '--slug',
+      project.slug,
+      ...ORGANIZATION,
+      '--no-wait',
+      '--idempotency-key',
+      'golden-project-create-no-wait'
+    ],
+    command: 'project create',
+    route: { ...setupAccepted, body: settingUpProject },
+    schema: CreateProjectOutputSchema,
+    shows: `Photon is still setting up billing for this project. To check it, run "${CLI_NAME} project view --project ${PROJECT_ID}".`
+  }),
   printsResponse({
     args: PROJECT,
     command: 'project view',

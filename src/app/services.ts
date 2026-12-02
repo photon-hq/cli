@@ -6,6 +6,7 @@ import {
   type InternalServiceOptions
 } from '#internal'
 import { type AccountScope, AccountService } from '../account/service.ts'
+import { ApiService } from '../api/service.ts'
 import { AccountServiceKeyInput } from '../auth/account-service-key.ts'
 import { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import {
@@ -60,11 +61,14 @@ import {
 import { ProjectContextService } from '../project/context-service.ts'
 import { ProjectFolderRepository } from '../project/folder-repository.ts'
 import {
+  type ProjectOrganizationRawScope,
   type ProjectRawScope,
   type ProjectScope,
   ProjectService
 } from '../project/service.ts'
 import { type VoiceScope, VoiceService } from '../project/voice-service.ts'
+import { TelemetryControl } from '../telemetry/control.ts'
+import type { TelemetryOptions } from '../telemetry/run.ts'
 import { type UpdateDependencies, UpdateService } from '../update/service.ts'
 import {
   createPhotonTransport,
@@ -95,6 +99,7 @@ export interface PhotonServiceOptions
   oauthRawScope?: OauthRawScope
   oauthScope?: OauthScope
   organizationId?: string
+  organizationRawScope?: ProjectOrganizationRawScope
   organizationScope?: OrganizationScope
   projectId?: string
   projectRawScope?: ProjectRawScope
@@ -108,12 +113,16 @@ export interface PhotonServiceOptions
   stderr?: WritableOutput
   stdin?: ReadableInput
   stdout?: WritableOutput
+  /** How this build sends usage events; none sends nothing. */
+  telemetry?: TelemetryOptions
   updateDependencies?: UpdateDependencies
   voiceScope?: VoiceScope
 }
 
 export interface PhotonCommandServices {
   account: AccountService
+  /** The signed-in SDK client that generated commands call. */
+  api: ApiService
   auth: AuthLifecycleService
   browser: {
     countdown: (tick: (secondsRemaining: number) => void) => Promise<void>
@@ -133,6 +142,7 @@ export interface PhotonCommandServices {
   projects: ProjectService
   randomBytes: (size: number) => Buffer
   setExitCode: (exitCode: number) => void
+  telemetry: TelemetryControl
   update: UpdateService
   voice: VoiceService
 }
@@ -335,6 +345,7 @@ const createProjectService = (
   options: PhotonServiceOptions,
   request: AuthenticatedRequest,
   defaultRawScope: ProjectRawScope,
+  defaultOrganizationRawScope: ProjectOrganizationRawScope,
   scope: ProjectScope,
   organizationScope: OrganizationScope,
   fetch: typeof globalThis.fetch | undefined
@@ -342,6 +353,8 @@ const createProjectService = (
   new ProjectService({
     clock: effectivePollClock(options.clock),
     ...(fetch === undefined ? {} : { fetch }),
+    organizationRawScope:
+      options.organizationRawScope ?? defaultOrganizationRawScope,
     organizationScope,
     ...(options.random === undefined ? {} : { random: options.random }),
     rawScope: options.projectRawScope ?? defaultRawScope,
@@ -419,15 +432,31 @@ const createOperationJournal = (
       })
     : new MemoryOperationRepository({ apiOrigin, key: apiKey })
 
+const createTelemetryControl = (
+  options: PhotonServiceOptions
+): TelemetryControl =>
+  new TelemetryControl({
+    canSend: options.telemetry?.destination !== undefined,
+    configDirectory: options.configDirectory,
+    env: options.env ?? process.env
+  })
+
 export const createPhotonCommandServices = (
   options: PhotonServiceOptions
 ): PhotonCommandServices => {
-  const { apiOrigin, createApiClient, unversionedDevice, fetch, httpTrace } =
-    createPhotonTransport(options)
+  const {
+    apiOrigin,
+    createApiClient,
+    createApiFetch,
+    fetch,
+    httpTrace,
+    oauthScopeCatalog
+  } = createPhotonTransport(options)
   const output = createOutput(options, httpTrace)
   const warning = (message: string): void => output.warning(message)
   const repository = createRepository(options, apiOrigin)
-  const device = options.deviceScope ?? unversionedDevice
+  const device =
+    options.deviceScope ?? createApiClient({ retry: false }).auth.device
   const apiKey = environmentKey(options.env ?? process.env)
   const credentialProvider = createCredentialProvider(options, {
     apiKey,
@@ -481,7 +510,7 @@ export const createPhotonCommandServices = (
   const oauth = createOauthService(
     options,
     authenticatedRequest,
-    createApiClient({ retry: false }).auth,
+    oauthScopeCatalog,
     authenticatedPhoton.raw.organizations,
     { ...authenticatedPhoton.account, ...organizationScope },
     apiOrigin,
@@ -515,6 +544,7 @@ export const createPhotonCommandServices = (
     options,
     authenticatedRequest,
     authenticatedPhoton.raw.projects,
+    authenticatedPhoton.raw.organizations,
     projectScope,
     organizationScope,
     fetch
@@ -542,9 +572,31 @@ export const createPhotonCommandServices = (
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     scope: options.voiceScope ?? authenticatedPhoton.projects.platforms
   })
+  const api = new ApiService({
+    api: authenticatedPhoton,
+    clock: effectivePollClock(options.clock),
+    fetch: createApiFetch({
+      getBearer: () => credentialProvider.getBearer()
+    }),
+    request: authenticatedRequest,
+    ...(options.signal === undefined ? {} : { signal: options.signal })
+  })
   const operations = new OperationService({
     account: accountService,
+    api: async (intent, idempotencyKey) =>
+      await (await import('../commands/api/run.ts')).replayApi(
+        api,
+        intent,
+        idempotencyKey
+      ),
     beforeWrite: (intent) => targetNotice.beforeWrite(intent),
+    generated: async (intent, idempotencyKey, updateRemoteOperationId) =>
+      await (await import('../commands/generated-run.ts')).replayGenerated(
+        api,
+        intent,
+        idempotencyKey,
+        updateRemoteOperationId
+      ),
     internal,
     ...(options.now === undefined ? {} : { now: options.now }),
     organizationContext,
@@ -563,6 +615,7 @@ export const createPhotonCommandServices = (
 
   return {
     account: accountService,
+    api,
     auth,
     browser: {
       countdown: async (tick) =>
@@ -590,6 +643,7 @@ export const createPhotonCommandServices = (
       ((exitCode) => {
         process.exitCode = exitCode
       }),
+    telemetry: createTelemetryControl(options),
     update: createUpdateService(options, fetch, output),
     voice
   }

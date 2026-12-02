@@ -1,20 +1,12 @@
 import {
   type CreateOrganizationOauthClientOutput,
   CreateOrganizationOauthClientOutputSchema,
-  type DeleteOrganizationOauthClientOutput,
-  DeleteOrganizationOauthClientOutputSchema,
   type GetOrganizationOauthClientOutput,
   GetOrganizationOauthClientOutputSchema,
-  type GetOrganizationOauthClientSecretOutput,
-  GetOrganizationOauthClientSecretOutputSchema,
-  type ListOauthScopesOutput,
-  ListOauthScopesOutputSchema,
   type ListOrganizationOauthClientsOutput,
   ListOrganizationOauthClientsOutputSchema,
   type RotateOrganizationOauthClientSecretOutput,
   RotateOrganizationOauthClientSecretOutputSchema,
-  type SetupOrganizationOauthClientSecretOutput,
-  SetupOrganizationOauthClientSecretOutputSchema,
   type UpdateOrganizationOauthClientOutput,
   UpdateOrganizationOauthClientOutputSchema
 } from '@photon-ai/api-public'
@@ -27,64 +19,68 @@ import {
   type GoldenCase,
   goldenRandomBytes,
   NEW_API_FIELD,
-  printsResponse
+  printsResponse,
+  withNewField
 } from './support.ts'
 
 const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const CLIENT_ID = 'client_01k9yq3m7d2c8x4v6b5n0p1r2s'
-const APPLICATION_ID = 'connect_app_01k9yq3m7d2c8x4v6b5n0p1r2s'
 const CLIENTS = `/v1/organizations/${ORGANIZATION_ID}/oauth/clients`
 const CLIENT = `${CLIENTS}/${CLIENT_ID}`
-const SECRET = `${CLIENT}/secret`
+const GRANT_ID = 'pho_grt_01k9yq3m7d2c8x4v6b5n0p1r2s'
+const REDIRECT_URI = 'https://acme.example.test/callback'
+const LOOPBACK_REDIRECT_URI = 'http://localhost:3000/callback'
 const PLAINTEXT_SECRET = Buffer.alloc(32, 7).toString('base64url')
 const ROTATED_SECRET = Buffer.alloc(32, 9).toString('base64url')
 const timestamp = '2026-07-31T18:00:00.000Z'
 
-const defaultRedirect = {
-  default: true,
-  uri: 'https://acme.example.test/callback'
-}
-const loopbackRedirect = {
-  default: false,
-  uri: 'http://localhost:3000/callback'
-}
-
 const client = {
-  clientId: CLIENT_ID,
   createdAt: timestamp,
   description: 'Connects Acme to Photon',
+  id: CLIENT_ID,
   name: 'Acme Integration',
-  redirectUris: [defaultRedirect, loopbackRedirect],
+  previousSecret: {
+    expiresAt: '2026-08-01T19:00:00.000Z',
+    hint: '…beef00'
+  },
+  redirectUris: [REDIRECT_URI, LOOPBACK_REDIRECT_URI],
   scopes: ['account:read', 'project:read'],
+  secretHint: '…c0ffee',
   updatedAt: timestamp
 } satisfies Declared<GetOrganizationOauthClientOutput>
 
 // The client as a newer API sends it, with a field this SDK doesn't declare on
-// the client and on one of its redirect URIs.
-const newerClient = {
+// the client and on its previous secret.
+const newerClient = withNewField({
   ...client,
-  ...NEW_API_FIELD,
-  redirectUris: [{ ...defaultRedirect, ...NEW_API_FIELD }, loopbackRedirect]
-}
+  previousSecret: withNewField(client.previousSecret)
+} satisfies Declared<GetOrganizationOauthClientOutput>)
 
 const listed = {
   oauthClients: [
     newerClient,
     {
       ...client,
-      clientId: 'client_01k9yq3m7d2c8x4v6b5n0p1r2t',
       description: null,
+      id: 'client_01k9yq3m7d2c8x4v6b5n0p1r2t',
       name: 'Globex Sync',
-      redirectUris: [defaultRedirect],
-      scopes: []
+      previousSecret: null,
+      redirectUris: [REDIRECT_URI],
+      scopes: [],
+      secretHint: null
     }
   ],
   ...NEW_API_FIELD
 } satisfies Declared<ListOrganizationOauthClientsOutput>
 
-const created =
-  newerClient satisfies Declared<CreateOrganizationOauthClientOutput>
+// Photon issues the client's secret with the client, and only the request
+// that created it carries the plaintext.
+const created = withNewField({
+  ...client,
+  previousSecret: null,
+  secret: PLAINTEXT_SECRET
+} satisfies Declared<CreateOrganizationOauthClientOutput>)
 
 const updated = {
   ...newerClient,
@@ -92,53 +88,49 @@ const updated = {
   updatedAt: '2026-08-01T18:00:00.000Z'
 } satisfies Declared<UpdateOrganizationOauthClientOutput>
 
-const deleted = {
-  operationId: '1f0c2e3d-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
-  status: 'deleted',
-  ...NEW_API_FIELD
-} satisfies Declared<DeleteOrganizationOauthClientOutput>
-
-const clientSecret = {
-  current: {
-    createdAt: '2026-08-01T18:00:00.000Z',
-    hint: '…c0ffee',
-    lastUsedAt: null,
-    ...NEW_API_FIELD
-  },
-  previous: {
-    createdAt: timestamp,
-    hint: '…beef00',
-    lastUsedAt: '2026-08-01T17:00:00.000Z',
-    validUntil: '2026-08-01T19:00:00.000Z'
-  },
-  ...NEW_API_FIELD
-} satisfies Declared<GetOrganizationOauthClientSecretOutput>
-
-const setUp = {
-  value: PLAINTEXT_SECRET,
-  ...NEW_API_FIELD
-} satisfies Declared<SetupOrganizationOauthClientSecretOutput>
-
 const rotated = {
-  previousSecretValidUntil: '2026-08-01T19:00:00.000Z',
-  value: ROTATED_SECRET,
+  secret: ROTATED_SECRET,
   ...NEW_API_FIELD
 } satisfies Declared<RotateOrganizationOauthClientSecretOutput>
 
+// The CLI reads the scope list itself (src/oauth/scope-catalog.ts) and takes
+// each scope as a string or as an object with its name and description, so
+// the schemas are beside the cases.
 const scopes = {
   scopes: ['openid', 'profile', 'email', 'account:read', 'project:read'],
   ...NEW_API_FIELD
-} satisfies Declared<ListOauthScopesOutput>
+}
 
-// What secret revoke prints. The API answers 204 with no body.
-const RevokedSecretSchema = z.strictObject({
+const ScopeNamesSchema = z.looseObject({ scopes: z.array(z.string()) })
+
+const describedScopes = {
+  scopes: [
+    { description: 'View account profile.', name: 'account:read' },
+    { description: null, name: 'profile' },
+    {
+      description: 'View non-sensitive project settings.',
+      name: 'project:read',
+      ...NEW_API_FIELD
+    }
+  ],
+  ...NEW_API_FIELD
+}
+
+const DescribedScopesSchema = z.looseObject({
+  scopes: z.array(
+    z.looseObject({ description: z.string().nullable(), name: z.string() })
+  )
+})
+
+// What delete prints. The API answers 204 with no body.
+const DeletedClientSchema = z.strictObject({
   clientId: z.string(),
-  revoked: z.literal(true)
+  deleted: z.literal(true)
 })
 
 // What connection revoke prints. The API answers 204 with no body.
 const RevokedConnectionSchema = z.strictObject({
-  applicationId: z.string(),
+  grantId: z.string(),
   revoked: z.literal(true)
 })
 
@@ -164,9 +156,14 @@ const authorizationServer = {
 const NONCE = goldenRandomBytes(1, 32).toString('base64url')
 const STATE = goldenRandomBytes(2, 32).toString('base64url')
 
-// authorize reads the client, the discovery and the scope catalogue at once.
+// authorize uses the client's redirect URI when it has only one, and reads
+// the client, the discovery and the scope catalogue at once.
+const authorizedClient = withNewField({
+  ...client,
+  redirectUris: [REDIRECT_URI]
+} satisfies Declared<GetOrganizationOauthClientOutput>)
 const clientRoute = {
-  body: newerClient,
+  body: authorizedClient,
   method: 'GET',
   path: CLIENT
 } satisfies FakeRoute
@@ -193,20 +190,17 @@ const AUTHORIZE_ROUTES: readonly FakeRoute[] = [
 const authorization =
   (opened: boolean) =>
   (
-    oauthClient: typeof newerClient,
+    oauthClient: typeof authorizedClient,
     resource: typeof protectedResource,
     server: typeof authorizationServer
   ) => {
-    const redirect = oauthClient.redirectUris.find(
-      ({ default: isDefault }) => isDefault
-    )
-    if (redirect === undefined) {
-      throw new Error('The client has no default redirect URI.')
+    const [redirectUri] = oauthClient.redirectUris
+    if (redirectUri === undefined) {
+      throw new Error('The client has no redirect URI.')
     }
-    const redirectUri = redirect.uri
     const requested = ['openid', ...oauthClient.scopes]
     const query = new URLSearchParams({
-      client_id: oauthClient.clientId,
+      client_id: oauthClient.id,
       nonce: NONCE,
       redirect_uri: redirectUri,
       response_type: 'code',
@@ -216,7 +210,7 @@ const authorization =
     return {
       authorization: {
         authorizationUrl: `${server.authorization_endpoint}?${query.toString()}`,
-        clientId: oauthClient.clientId,
+        clientId: oauthClient.id,
         issuer: resource.authorization_servers[0],
         nonce: NONCE,
         opened,
@@ -236,13 +230,12 @@ const RandomValueSchema = z.string().regex(/^[\w-]{43}$/u)
 const AuthorizationSchema = z.strictObject({
   authorization: z.strictObject({
     authorizationUrl: z.string().startsWith(`${API}/`),
-    clientId: GetOrganizationOauthClientOutputSchema.shape.clientId,
+    clientId: GetOrganizationOauthClientOutputSchema.shape.id,
     issuer: z.literal(API),
     nonce: RandomValueSchema,
     opened: z.boolean(),
     redirectUri:
-      GetOrganizationOauthClientOutputSchema.shape.redirectUris.element.shape
-        .uri,
+      GetOrganizationOauthClientOutputSchema.shape.redirectUris.element,
     scopes: z
       .array(
         z
@@ -279,11 +272,9 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
       '--description',
       client.description,
       '--redirect-uri',
-      defaultRedirect.uri,
+      REDIRECT_URI,
       '--redirect-uri',
-      loopbackRedirect.uri,
-      '--default-redirect-uri',
-      defaultRedirect.uri,
+      LOOPBACK_REDIRECT_URI,
       '--scope',
       'account:read',
       '--scope',
@@ -291,6 +282,7 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
       '--idempotency-key',
       'golden-oauth-client-create'
     ],
+    checkedSecret: 'secret',
     command: 'org oauth-client create',
     route: {
       body: created,
@@ -299,13 +291,13 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
       requestBody: {
         description: client.description,
         name: client.name,
-        redirectUris: [defaultRedirect, loopbackRedirect],
+        redirectUris: [REDIRECT_URI, LOOPBACK_REDIRECT_URI],
         scopes: client.scopes
       },
       status: 201
     },
     schema: CreateOrganizationOauthClientOutputSchema,
-    shows: 'Created OAuth client'
+    shows: PLAINTEXT_SECRET
   }),
   // A workflow: it reads the client for its ETag, then updates it, and prints
   // the update's response.
@@ -330,34 +322,15 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
     schema: UpdateOrganizationOauthClientOutputSchema,
     shows: updated.name
   },
-  printsResponse({
+  {
     args: [CLIENT_ID, ...ORGANIZATION, '--yes'],
     command: 'org oauth-client delete',
-    route: { body: deleted, method: 'DELETE', path: CLIENT },
-    schema: DeleteOrganizationOauthClientOutputSchema,
-    shows: `Deleted OAuth client ${CLIENT_ID}.`
-  }),
-  printsResponse({
-    args: [CLIENT_ID, ...ORGANIZATION],
-    command: 'org oauth-client secret view',
-    route: { body: clientSecret, method: 'GET', path: SECRET },
-    schema: GetOrganizationOauthClientSecretOutputSchema,
-    shows: clientSecret.current.hint
-  }),
-  printsResponse({
-    args: [
-      CLIENT_ID,
-      ...ORGANIZATION,
-      '--idempotency-key',
-      'golden-oauth-secret-create'
-    ],
-    checkedSecret: 'value',
-    command: 'org oauth-client secret create',
-    route: { body: setUp, method: 'PUT', path: SECRET, status: 201 },
-    schema: SetupOrganizationOauthClientSecretOutputSchema,
-    shows: PLAINTEXT_SECRET,
+    document: { clientId: CLIENT_ID, deleted: true },
+    routes: [{ method: 'DELETE', path: CLIENT, status: 204 }],
+    schema: DeletedClientSchema,
+    shows: `Deleted OAuth client ${CLIENT_ID}.`,
     showsNoApiText: true
-  }),
+  },
   printsResponse({
     args: [
       CLIENT_ID,
@@ -366,47 +339,50 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
       'golden-oauth-secret-rotate',
       '--yes'
     ],
-    checkedSecret: 'value',
+    checkedSecret: 'secret',
     command: 'org oauth-client secret rotate',
     route: {
       body: rotated,
       method: 'POST',
-      path: `${SECRET}/rotate`,
-      requestBody: { mode: 'normal' }
+      path: `${CLIENT}/rotate-secret`,
+      requestBody: { expirePreviousSecretIn: 3600 }
     },
     schema: RotateOrganizationOauthClientSecretOutputSchema,
-    shows: ROTATED_SECRET
+    shows: ROTATED_SECRET,
+    showsNoApiText: true
   }),
   {
-    args: [CLIENT_ID, ...ORGANIZATION, '--yes'],
-    command: 'org oauth-client secret revoke',
-    document: { clientId: CLIENT_ID, revoked: true },
-    routes: [{ method: 'DELETE', path: SECRET, status: 204 }],
-    schema: RevokedSecretSchema,
-    shows: `Revoked the secret of OAuth client ${CLIENT_ID}.`,
-    showsNoApiText: true
-  },
-  {
-    args: [APPLICATION_ID, '--yes'],
+    args: [GRANT_ID, '--yes'],
     command: 'account oauth connection revoke',
-    document: { applicationId: APPLICATION_ID, revoked: true },
+    document: { grantId: GRANT_ID, revoked: true },
     routes: [
       {
         method: 'DELETE',
-        path: `/v1/account/oauth/authorized-applications/${APPLICATION_ID}`,
+        path: `/v1/account/oauth/grants/${GRANT_ID}`,
         status: 204
       }
     ],
     schema: RevokedConnectionSchema,
-    shows: `Revoked OAuth connection ${APPLICATION_ID}.`,
+    shows: `Revoked OAuth connection ${GRANT_ID}.`,
     showsNoApiText: true
   },
   printsResponse({
     args: [],
     command: 'account oauth scope list',
     route: { body: scopes, method: 'GET', path: '/v1/auth/oauth/scopes' },
-    schema: ListOauthScopesOutputSchema,
+    schema: ScopeNamesSchema,
     shows: 'project:read'
+  }),
+  printsResponse({
+    args: [],
+    command: 'account oauth scope list',
+    route: {
+      body: describedScopes,
+      method: 'GET',
+      path: '/v1/auth/oauth/scopes'
+    },
+    schema: DescribedScopesSchema,
+    shows: 'View non-sensitive project settings.'
   }),
   // A workflow: it prints the authorization request it builds, from four
   // requests sent at once. With --no-browser, text shows only the

@@ -29,8 +29,8 @@ import { z } from 'zod'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { identifier } from '../../src/operation/intent-fields.ts'
 import {
-  OPERATION_DEFINITIONS,
   type OperationIntent,
+  operationDefinition,
   requestFingerprint
 } from '../../src/operation/types.ts'
 import { selectEmailDomainOperationDetail } from '../../src/project/email-domain.ts'
@@ -103,7 +103,7 @@ const failed = (
     intent,
     operationId: OPERATION_ID,
     replayable: true,
-    replayPolicy: OPERATION_DEFINITIONS[intent.kind].replayPolicy,
+    replayPolicy: operationDefinition(intent).replayPolicy,
     requestFingerprint: requestFingerprint(intent),
     status: 'failed',
     updatedAt: createdAt,
@@ -247,8 +247,8 @@ const retiredNumber = {
   abilities: ['sms', 'pstn_voice'],
   createdAt,
   detail: { phoneNumber: '+14155550125' },
+  id: SMS_NUMBER_ID,
   projectId: PROJECT_ID,
-  resourceId: SMS_NUMBER_ID,
   retiredAt: updatedAt,
   state: 'retired',
   type: 'voip_line',
@@ -260,7 +260,7 @@ type Operation = Declared<GetOperationOutput['operation']>
 const setup = (
   operationId: string,
   resourceType: string,
-  state: string,
+  state: Operation['state'],
   detail: Operation['detail']
 ) =>
   ({
@@ -313,8 +313,8 @@ const connectedDomain = {
   abilities: ['email'],
   createdAt,
   detail: { domain: DOMAIN, healthy: true },
+  id: EMAIL_DOMAIN_ID,
   projectId: PROJECT_ID,
-  resourceId: EMAIL_DOMAIN_ID,
   state: 'active',
   type: 'email_domain',
   updatedAt
@@ -352,7 +352,7 @@ const finishedEmailSetupRoute = {
   body: withNewField({
     operation: withNewField(finishedEmailRead.operation),
     resource: withNewField(finishedEmailRead.resource)
-  }),
+  } satisfies Declared<GetOperationOutput>),
   method: 'GET',
   path: `${PLATFORMS}/operations/${EMAIL_CONNECT_ID}`
 } as const satisfies FakeRoute
@@ -391,8 +391,8 @@ const retiredSender = {
     qualityRating: 'GREEN',
     qualityRatingObservedAt: createdAt
   },
+  id: SENDER_ID,
   projectId: PROJECT_ID,
-  resourceId: SENDER_ID,
   retiredAt: updatedAt,
   state: 'retired',
   type: 'whatsapp_sender',
@@ -618,7 +618,9 @@ const outboundRotation = (key: string) =>
     keyed(key)
   )
 
-const outboundRotationRoute = (body: object) => ({
+const outboundRotationRoute = (
+  body: Declared<RotateVoiceProfileOutboundCredentialOutput>
+) => ({
   body: withNewField(body),
   method: 'POST' as const,
   path: `${PLATFORMS}/voice/profiles/${VOICE_PROFILE_ID}/outbound/rotate`,
@@ -1082,7 +1084,7 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     ),
     route: {
       body: withNewField(enabledOutbound),
-      method: 'PUT',
+      method: 'POST',
       path: `${PLATFORMS}/voice/profiles/${VOICE_PROFILE_ID}/outbound`,
       requestBody: {
         authentication: { algorithm: 'sha-256' },

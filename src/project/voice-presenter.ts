@@ -81,7 +81,7 @@ export const voiceProfileDetails = (
 ): string[] =>
   detail(output, heading, [
     { label: 'Name', value: profile.name },
-    { label: 'Profile ID', value: profile.profileId },
+    { label: 'Profile ID', value: profile.id },
     { label: 'Project', value: profile.projectId },
     { label: 'Default', value: profile.isDefault },
     { label: 'Protocol', value: profile.protocol },
@@ -146,7 +146,7 @@ export const voiceProfileTable = (
     ],
     profiles.map((profile) => [
       profile.name,
-      { style: 'cyan', text: profile.profileId },
+      { style: 'cyan', text: profile.id },
       profile.isDefault ? 'yes' : 'no',
       profile.configuration.inbound?.destinationUri ?? 'not configured',
       profile.configuration.outbound?.authentication.username ??

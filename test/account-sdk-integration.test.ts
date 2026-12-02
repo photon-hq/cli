@@ -6,9 +6,16 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import type {
+  CreateAccountProfilePictureUploadOutput,
+  CreateOrganizationPaymentMethodCheckoutOutput,
+  GetAccountOutput,
+  GetOrganizationPaymentMethodOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -33,12 +40,25 @@ const accountResponse = {
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: '2026-07-03T00:00:00.000Z'
-}
+} satisfies Declared<GetAccountOutput>
+
+const paymentMethodStatus = {
+  agreement: { kind: 'self_serve' },
+  cardOnFile: true,
+  paymentMethod: withNewField({
+    brand: 'visa',
+    expiresMonth: 12,
+    expiresYear: 2028,
+    last4: '4242'
+  } satisfies NonNullable<
+    NonNullable<Declared<GetOrganizationPaymentMethodOutput>>['paymentMethod']
+  >),
+  purchaseRefusal: null
+} satisfies Declared<GetOrganizationPaymentMethodOutput>
 
 const readJsonBody = async (request: IncomingMessage): Promise<unknown> => {
   const chunks: Buffer[] = []
@@ -106,7 +126,7 @@ describe('generated account SDK integration', () => {
               },
               uploadId: 'pho_upl_00000000000000000000000000',
               uploadUrl: 'https://uploads.example.test/account-avatar'
-            },
+            } satisfies Declared<CreateAccountProfilePictureUploadOutput>,
             201
           )
           return
@@ -120,19 +140,7 @@ describe('generated account SDK integration', () => {
             '/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method' &&
           request.method === 'GET'
         ) {
-          writeJson(response, {
-            addedByNewerApi: 'from-a-newer-api',
-            agreement: { kind: 'self_serve' },
-            cardOnFile: true,
-            paymentMethod: {
-              addedByNewerApi: 'from-a-newer-api',
-              brand: 'visa',
-              expiresMonth: 12,
-              expiresYear: 2028,
-              last4: '4242'
-            },
-            purchaseRefusal: null
-          })
+          writeJson(response, withNewField(paymentMethodStatus))
           return
         }
         if (
@@ -142,7 +150,7 @@ describe('generated account SDK integration', () => {
         ) {
           writeJson(response, {
             checkoutUrl: 'https://checkout.example.test/session_sdk'
-          })
+          } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
           return
         }
         writeJson(response, { error: 'not_found' })
@@ -237,11 +245,11 @@ describe('generated account SDK integration', () => {
     ])
 
     expect(paymentStatus).toEqual({
-      addedByNewerApi: 'from-a-newer-api',
+      addedByNewerApi: 'not in this SDK yet',
       agreement: { kind: 'self_serve' },
       cardOnFile: true,
       paymentMethod: {
-        addedByNewerApi: 'from-a-newer-api',
+        addedByNewerApi: 'not in this SDK yet',
         brand: 'visa',
         expiresMonth: 12,
         expiresYear: 2028,

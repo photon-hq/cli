@@ -18,6 +18,7 @@ import { CliError } from '../src/core/errors.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { createAuthenticatedConfig } from './project-test-support.ts'
 
 const temporaryDirectories: string[] = []
@@ -45,7 +46,7 @@ const clock = (): PollClock => {
   }
 }
 
-const authorizationFixture: DeviceAuthorizeOutput = {
+const authorizationFixture = {
   device_code: 'device-secret-never-print',
   expires_in: 600,
   interval: 5,
@@ -53,9 +54,9 @@ const authorizationFixture: DeviceAuthorizeOutput = {
   verification_uri: 'https://auth.example.test/device',
   verification_uri_complete:
     'https://auth.example.test/device?user_code=ABCD-EFGH'
-}
+} satisfies Declared<DeviceAuthorizeOutput>
 
-const tokenFixture: DeviceTokenOutput = {
+const tokenFixture = {
   access_token: 'access-secret-never-print',
   expires_in: 300,
   refresh_token: 'refresh-secret-never-print',
@@ -65,21 +66,20 @@ const tokenFixture: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
-const identityFixture: GetAccountOutput = {
+const identityFixture = {
   accountId: 'account_123',
   createdAt: null,
   deletedAt: null,
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: null
-}
+} satisfies Declared<GetAccountOutput>
 
 const deviceScope = (): DeviceAuthScope => ({
   authorize: vi.fn(() => Promise.resolve(authorizationFixture)),
@@ -270,12 +270,17 @@ describe('authentication CLI contract', () => {
           Promise.resolve({
             ...tokenFixture,
             user: { ...tokenFixture.user, email }
-          })
+          } satisfies Declared<DeviceTokenOutput>)
         )
       }
       const account: AccountScope = {
         ...accountScope(),
-        get: vi.fn(() => Promise.resolve({ ...identityFixture, email }))
+        get: vi.fn(() =>
+          Promise.resolve({
+            ...identityFixture,
+            email
+          } satisfies Declared<GetAccountOutput>)
+        )
       }
       const run = async (args: string[]) => {
         const stdout = collector()
@@ -342,7 +347,7 @@ describe('authentication CLI contract', () => {
             Promise.resolve({
               ...tokenFixture,
               user: { ...tokenFixture.user, email }
-            })
+            } satisfies Declared<DeviceTokenOutput>)
           )
         },
         now: () => wallClock,

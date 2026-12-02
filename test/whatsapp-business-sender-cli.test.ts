@@ -1,7 +1,18 @@
 import { Readable } from 'node:stream'
+import type {
+  CreateWhatsappVoipSenderOutput,
+  GetOperationOutput,
+  GetResourceOutput,
+  GetWhatsappBusinessAccountOutput,
+  GetWhatsappBusinessVerificationCodeOutput,
+  ListOperationsOutput,
+  ListResourcesOutput,
+  ReleaseResourceOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { ReadableInput, SelectionHandler } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectRawScope,
@@ -26,6 +37,9 @@ const PHONE_NUMBER = '+14155550199'
 const createdAt = '2026-08-19T21:04:31.000Z'
 const updatedAt = '2026-08-19T21:05:00.000Z'
 
+type Operation = Declared<NonNullable<GetOperationOutput>['operation']>
+type Resource = Declared<NonNullable<GetResourceOutput>>
+
 // A sender's detail in the shape Platforms sends it: the WABA under
 // `account`, the number in `phoneNumber` and the Photon SMS number the sender
 // came from in `voipResourceId`. The number has formatting here, so the tests
@@ -42,29 +56,30 @@ const senderDetail = {
 }
 
 const sender = (
-  detail: Record<string, unknown> = senderDetail,
+  detail: Resource['detail'] = senderDetail,
   resourceId = SENDER_ID
-) => ({
-  abilities: ['whatsapp_business'],
-  createdAt,
-  detail,
-  projectId: PROJECT_ID,
-  resourceId,
-  state: 'active',
-  type: 'whatsapp_sender',
-  updatedAt
-})
+) =>
+  ({
+    abilities: ['whatsapp_business'],
+    createdAt,
+    detail,
+    id: resourceId,
+    projectId: PROJECT_ID,
+    state: 'active',
+    type: 'whatsapp_sender',
+    updatedAt
+  }) satisfies Resource
 
 const smsNumber = {
   abilities: ['sms', 'pstn_voice'],
   createdAt,
   detail: { phoneNumber: PHONE_NUMBER },
+  id: SMS_NUMBER_ID,
   projectId: PROJECT_ID,
-  resourceId: SMS_NUMBER_ID,
   state: 'active',
   type: 'voip_line',
   updatedAt
-}
+} satisfies Declared<GetResourceOutput>
 
 const account = {
   accountName: 'Acme Support',
@@ -78,21 +93,26 @@ const account = {
   senderCount: 1,
   subscribedAt: updatedAt,
   wabaId: WABA_ID
-}
+} satisfies Declared<GetWhatsappBusinessAccountOutput>
 
-const operation = (operationId: string, type: string, state: string) => ({
-  cancellable: false,
-  createdAt,
-  operationId,
-  projectId: PROJECT_ID,
-  resourceId: SENDER_ID,
-  resourceType: 'whatsapp_sender',
-  startedAt: createdAt,
-  state,
-  type,
-  updatedAt,
-  ...(state === 'succeeded' ? { endedAt: updatedAt } : {})
-})
+const operation = (
+  operationId: string,
+  type: Operation['type'],
+  state: Operation['state']
+) =>
+  ({
+    cancellable: false,
+    createdAt,
+    operationId,
+    projectId: PROJECT_ID,
+    resourceId: SENDER_ID,
+    resourceType: 'whatsapp_sender',
+    startedAt: createdAt,
+    state,
+    type,
+    updatedAt,
+    ...(state === 'succeeded' ? { endedAt: updatedAt } : {})
+  }) satisfies Operation
 
 const rawResponse = <Result>(data: Result, status: number) => ({
   data,
@@ -170,23 +190,31 @@ const runJson = async (
   return result
 }
 
-const addScope = (listed: unknown[] = []) => ({
+const addScope = (listed: Resource[] = []) => ({
   platforms: {
     getOperation: vi.fn(() =>
       Promise.resolve({
         operation: operation(PROVISION_ID, 'resource.provision', 'succeeded'),
         resource: sender()
-      })
+      } satisfies Declared<GetOperationOutput>)
     ),
     getResource: vi.fn(() => Promise.resolve(smsNumber)),
     getWhatsappBusinessAccount: vi.fn(() => Promise.resolve(account)),
-    listResources: vi.fn(() => Promise.resolve({ resources: listed }))
+    listResources: vi.fn(() =>
+      Promise.resolve({
+        resources: listed
+      } satisfies Declared<ListResourcesOutput>)
+    )
   },
   raw: {
     createWhatsappVoipSender: vi.fn(() =>
       Promise.resolve(
         rawResponse(
-          operation(PROVISION_ID, 'resource.provision', 'pending'),
+          operation(
+            PROVISION_ID,
+            'resource.provision',
+            'pending'
+          ) satisfies Declared<CreateWhatsappVoipSenderOutput>,
           202
         )
       )
@@ -206,12 +234,14 @@ const runWizard = async (connected: ReturnType<typeof sender>) => {
   const listResources = vi.fn(
     (input: { query?: { ability?: string | undefined } | undefined }) => {
       if (input.query?.ability === 'sms') {
-        return Promise.resolve({ resources: [smsNumber] })
+        return Promise.resolve({
+          resources: [smsNumber]
+        } satisfies Declared<ListResourcesOutput>)
       }
       senderReads += 1
       return Promise.resolve({
         resources: senderReads >= 3 ? [connected] : []
-      })
+      } satisfies Declared<ListResourcesOutput>)
     }
   )
   const stderr = collector(true)
@@ -231,8 +261,11 @@ const runWizard = async (connected: ReturnType<typeof sender>) => {
           Promise.resolve({
             code: '864209',
             receivedAt: '2026-08-19T21:04:35.000Z'
-          }),
-        listOperations: () => Promise.resolve({ operations: [] }),
+          } satisfies Declared<GetWhatsappBusinessVerificationCodeOutput>),
+        listOperations: () =>
+          Promise.resolve({
+            operations: []
+          } satisfies Declared<ListOperationsOutput>),
         listResources
       }
     }),
@@ -265,7 +298,9 @@ afterEach(() => {
 describe('a WhatsApp Business sender in the shape Platforms sends', () => {
   test('number list shows its phone number and Photon source', async () => {
     const listResources = vi.fn(() =>
-      Promise.resolve({ resources: [sender()] })
+      Promise.resolve({
+        resources: [sender()]
+      } satisfies Declared<ListResourcesOutput>)
     )
 
     const text = await runText([...NUMBER, 'list', ...PROJECT], {
@@ -342,7 +377,14 @@ describe('a WhatsApp Business sender in the shape Platforms sends', () => {
     const authenticated = await createAuthenticatedConfig()
     const releaseResource = vi.fn(() =>
       Promise.resolve(
-        rawResponse(operation(RELEASE_ID, 'resource.release', 'succeeded'), 200)
+        rawResponse(
+          operation(
+            RELEASE_ID,
+            'resource.release',
+            'succeeded'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          200
+        )
       )
     )
     const invoke = terminalInvoker(
@@ -368,7 +410,7 @@ describe('a WhatsApp Business sender in the shape Platforms sends', () => {
       `Deleted WhatsApp Business number ${PHONE_NUMBER} (${SENDER_ID}).\n`
     )
     expect(releaseResource).toHaveBeenCalledWith(
-      { path: { id: PROJECT_ID, resourceId: SENDER_ID } },
+      { path: { projectId: PROJECT_ID, resourceId: SENDER_ID } },
       undefined
     )
   })
@@ -376,7 +418,14 @@ describe('a WhatsApp Business sender in the shape Platforms sends', () => {
   test('number delete --yes names its phone number', async () => {
     const releaseResource = vi.fn(() =>
       Promise.resolve(
-        rawResponse(operation(RELEASE_ID, 'resource.release', 'succeeded'), 200)
+        rawResponse(
+          operation(
+            RELEASE_ID,
+            'resource.release',
+            'succeeded'
+          ) satisfies Declared<ReleaseResourceOutput>,
+          200
+        )
       )
     )
 
@@ -421,7 +470,7 @@ describe('a WhatsApp Business sender in the shape Platforms sends', () => {
         {
           body: { displayName: 'Acme Support', voipResourceId: SMS_NUMBER_ID },
           headers: { idempotencyKey: 'customer-123-photon-wa-1' },
-          path: { id: PROJECT_ID }
+          path: { projectId: PROJECT_ID }
         },
         undefined
       )
@@ -491,7 +540,10 @@ describe('a WhatsApp Business sender in the shape Platforms sends', () => {
   ])('a sender with %s gets the protocol error', async (_case, detail) => {
     const platforms = {
       getResource: () => Promise.resolve(sender(detail)),
-      listResources: () => Promise.resolve({ resources: [sender(detail)] })
+      listResources: () =>
+        Promise.resolve({
+          resources: [sender(detail)]
+        } satisfies Declared<ListResourcesOutput>)
     }
 
     const viewed = await runJson(

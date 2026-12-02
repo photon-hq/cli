@@ -2,6 +2,7 @@ import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
 import { z } from 'zod'
 import { argumentValidationError } from '../core/errors.ts'
+import { MAXIMUM_PAGINATION_LIMIT } from '../core/pagination.ts'
 import { API_KEY_CREDENTIAL_PATTERN, validateId } from '../core/photon-id.ts'
 import { shellArgument } from '../core/presenter.ts'
 import {
@@ -15,15 +16,14 @@ import {
   type ApiKeyPermission,
   validateApiKeyPermissions
 } from './api-contract.ts'
-import {
-  type AgentProfileChanges,
-  MAXIMUM_PAGINATION_LIMIT,
-  type ProjectFilters,
-  type SharedLineAssignmentInput,
-  type WebhookDestinationChanges,
-  type WebhookDestinationCreateInput,
-  type WebhookDestinationStatus,
-  type WebhookEnabledEvents
+import type {
+  AgentProfileChanges,
+  ProjectFilters,
+  SharedLineAssignmentInput,
+  WebhookDestinationChanges,
+  WebhookDestinationCreateInput,
+  WebhookDestinationStatus,
+  WebhookEnabledEvents
 } from './service.ts'
 
 const BILLING_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u

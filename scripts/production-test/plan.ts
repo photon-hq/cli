@@ -5,6 +5,7 @@ import {
   commandOf,
   dryRunExecutor,
   type Invocation,
+  PASSES,
   type Pass,
   runScenarios,
   type Scenario
@@ -37,7 +38,7 @@ export const planProblems = async (
   const problems = undeclaredCommands(commands).map(
     (path) => `${path} declares no production test`
   )
-  for (const pass of ['first', 'second'] as const) {
+  for (const pass of PASSES) {
     for (const invocation of await planPass(commands, scenarios, pass)) {
       const command = commandOf(commands, invocation.argv)
       if (command === undefined || invocation.outcome === 'failed') {

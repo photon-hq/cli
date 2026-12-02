@@ -117,11 +117,11 @@ const COMMAND_AGENT_MARKERS: readonly Required<KnownAgent>[] = [
 ]
 
 /**
- * The AI agent running this command, which may not be asked anything, or
- * `undefined` when none is. `AI_AGENT` names it unless it is `0`, `false`,
- * `no` or `off`; otherwise a marker in `COMMAND_AGENT_MARKERS` does.
- * `PHOTON_AGENT` set to `0`, `false`, `no` or `off` says a person is running
- * it, whatever the markers say.
+ * The AI agent running this command, which may not be asked anything and
+ * gets no spinner, or `undefined` when none is. `AI_AGENT` names it unless
+ * it is `0`, `false`, `no` or `off`; otherwise a marker in
+ * `COMMAND_AGENT_MARKERS` does. `PHOTON_AGENT` set to `0`, `false`, `no`
+ * or `off` says a person is running it, whatever the markers say.
  */
 export const commandAgent = (env: Environment): string | undefined => {
   if (NOT_AN_AGENT.has((env.PHOTON_AGENT ?? '').trim().toLowerCase())) {
@@ -137,24 +137,33 @@ export const commandAgent = (env: Environment): string | undefined => {
 const runtime = (versions: UserAgentHost['versions']): string =>
   versions.bun === undefined ? `node/${versions.node}` : `bun/${versions.bun}`
 
-export const photonUserAgent = (
-  env: Environment,
-  host: UserAgentHost = process
-): string => {
+/**
+ * The CLI's product tokens, which the SDK puts in front of its own in the
+ * User-Agent: `photon-cli/<version>`, then `agent/<name>` when an agent is
+ * detected.
+ */
+export const photonProduct = (env: Environment): string => {
   let agent: string | undefined
   try {
     agent = detectAgent(env)
   } catch {
     agent = undefined
   }
-  return [
-    `photon-cli/${CLI_VERSION}`,
-    `(${host.platform}; ${host.arch})`,
-    runtime(host.versions),
-    `photon-api-ts/${SDK_VERSION}`,
-    ...(agent === undefined ? [] : [`agent/${agent}`])
-  ].join(' ')
+  return agent === undefined
+    ? `photon-cli/${CLI_VERSION}`
+    : `photon-cli/${CLI_VERSION} agent/${agent}`
 }
+
+/**
+ * The User-Agent the SDK sends for the CLI, for the requests that don't go
+ * through the SDK: the CLI's product tokens, then the SDK's
+ * `photon-api-ts/<version> (<os>; <arch>) <runtime>/<version>`.
+ */
+export const photonUserAgent = (
+  env: Environment,
+  host: UserAgentHost = process
+): string =>
+  `${photonProduct(env)} photon-api-ts/${SDK_VERSION} (${host.platform}; ${host.arch}) ${runtime(host.versions)}`
 
 export const withUserAgent =
   (

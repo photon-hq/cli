@@ -4,7 +4,11 @@ import { select as clackSelect, isCancel } from '@clack/prompts'
 import { argumentValidationError, CliError } from './errors.ts'
 import type { WritableOutput } from './output.ts'
 import { inert } from './presenter.ts'
-import { promptBlocker, terminalBlocker } from './terminal.ts'
+import {
+  canShowPersonOutput,
+  promptBlocker,
+  terminalBlocker
+} from './terminal.ts'
 
 const DEFAULT_MAXIMUM_TEXT_INPUT_BYTES = 4096
 const BRACKETED_PASTE_SEQUENCES = ['\x1b[200~', '\x1b[201~'] as const
@@ -319,7 +323,7 @@ export class CliInput {
   /** Why Photon may not ask a question, or `undefined` when it may. */
   get blocker(): string | undefined {
     return promptBlocker(
-      { stderr: this.#stderr, stdin: this.#stdin, stdout: this.#stdout },
+      { stderr: this.#stderr, stdin: this.#stdin },
       { env: this.#env, json: this.#json, noInput: this.#noInput }
     )
   }
@@ -330,17 +334,27 @@ export class CliInput {
 
   /**
    * `interactive` without the AI agent rule (`terminalBlocker`), since a
-   * person can watch the terminal an agent runs a command in. Output for a
-   * person, such as a QR code, follows it. While it holds, a question Photon
-   * can't ask was stopped by the agent rule alone, so a confirmation's error
-   * tells the agent to ask the user first.
+   * person can watch the terminal an agent runs a command in. While it holds,
+   * a question Photon can't ask was stopped by the agent rule alone, so a
+   * confirmation's error tells the agent to ask the user first.
    */
   get atTerminal(): boolean {
     return (
       terminalBlocker(
-        { stderr: this.#stderr, stdin: this.#stdin, stdout: this.#stdout },
+        { stderr: this.#stderr, stdin: this.#stdin },
         { env: this.#env, json: this.#json, noInput: this.#noInput }
       ) === undefined
+    )
+  }
+
+  /**
+   * `atTerminal`, with standard output a terminal too. Output meant only for
+   * a person, such as a QR code, follows it.
+   */
+  get personSeesOutput(): boolean {
+    return canShowPersonOutput(
+      { stderr: this.#stderr, stdin: this.#stdin, stdout: this.#stdout },
+      { env: this.#env, json: this.#json, noInput: this.#noInput }
     )
   }
 

@@ -2,14 +2,20 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   ApiError,
+  type CreateWebhookDestinationOutput,
   type GetWebhookDestinationOutput,
-  ResponseValidationError
+  type ListWebhookApiVersionsOutput,
+  type ListWebhookDestinationsOutput,
+  type ListWebhookEventTypesOutput,
+  ResponseValidationError,
+  type RotateWebhookSigningSecretOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { ProjectScope } from '../src/project/service.ts'
+import type { Declared } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   asProjectScope,
@@ -28,28 +34,60 @@ const destinationId = 'pho_whd_01h455vb4pex5vsknk084sn02q'
 const signingSecret = `whsec_${Buffer.alloc(32, 7).toString('base64')}`
 const rotatedSigningSecret = `whsec_${Buffer.alloc(32, 9).toString('base64')}`
 
-const webhookDestination = (
-  overrides: Partial<NonNullable<GetWebhookDestinationOutput>> = {}
-): NonNullable<GetWebhookDestinationOutput> => ({
-  apiVersion: '2026-07-01',
-  createdAt: timestamp,
-  deletedAt: null,
-  description: 'Production messages',
-  destinationId,
-  enabledEvents: ['message.created'],
-  futureField: 'from-a-newer-api',
-  name: 'Production hook',
-  projectId: 'pho_prj_00000000000000000000000001',
-  status: 'enabled',
-  updatedAt: timestamp,
-  url: 'https://hooks.example.test/deliver',
-  ...overrides
+type WebhookDestination = Declared<NonNullable<GetWebhookDestinationOutput>>
+
+const webhookDestination = (overrides: Partial<WebhookDestination> = {}) => ({
+  ...({
+    apiVersion: '2026-07-01',
+    createdAt: timestamp,
+    deletedAt: null,
+    description: 'Production messages',
+    destinationId,
+    enabledEvents: ['message.created'],
+    name: 'Production hook',
+    projectId: 'pho_prj_00000000000000000000000001',
+    status: 'enabled',
+    updatedAt: timestamp,
+    url: 'https://hooks.example.test/deliver',
+    ...overrides
+  } satisfies Declared<NonNullable<GetWebhookDestinationOutput>>),
+  futureField: 'from-a-newer-api'
 })
+
+const apiVersion = {
+  ...({
+    retirement: null,
+    selectable: true,
+    status: 'latest',
+    successor: null,
+    version: '2026-07-01'
+  } satisfies Declared<
+    NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
+  >),
+  futureField: 'from-a-newer-api'
+}
+
+const eventType = {
+  ...({
+    audience: 'agent',
+    description: 'A message was created.',
+    schemaProfile: 'reader',
+    schemaUrl: 'https://schemas.example.test/message-created.json',
+    type: 'message.created'
+  } satisfies Declared<
+    NonNullable<ListWebhookEventTypesOutput>['events'][number]
+  >),
+  futureField: 'from-a-newer-api'
+}
 
 const webhookScope = () => {
   const listWebhookDestinations = vi.fn<
     ProjectScope['listWebhookDestinations']
-  >(() => Promise.resolve({ destinations: [webhookDestination()] }))
+  >(() =>
+    Promise.resolve({
+      destinations: [webhookDestination()]
+    } satisfies Declared<ListWebhookDestinationsOutput>)
+  )
   const getWebhookDestination = vi.fn<ProjectScope['getWebhookDestination']>(
     () => Promise.resolve(webhookDestination())
   )
@@ -66,7 +104,7 @@ const webhookScope = () => {
         url: input.body.url
       }),
       signingSecret
-    })
+    } satisfies Declared<CreateWebhookDestinationOutput>)
   )
   const updateWebhookDestination = vi.fn<
     ProjectScope['updateWebhookDestination']
@@ -93,46 +131,28 @@ const webhookScope = () => {
     Promise.resolve({
       previousSecretExpiresAt: '2026-08-01T18:00:00.000Z',
       signingSecret: rotatedSigningSecret
-    })
+    } satisfies Declared<RotateWebhookSigningSecretOutput>)
   )
   const listWebhookApiVersions = vi.fn<ProjectScope['listWebhookApiVersions']>(
     () =>
       Promise.resolve({
-        apiVersions: [
-          {
-            futureField: 'from-a-newer-api',
-            retirement: null,
-            selectable: true,
-            status: 'latest',
-            successor: null,
-            version: '2026-07-01'
-          }
-        ],
+        apiVersions: [apiVersion],
         contractNamespace: '@photon-hq/contracts',
         packageVersion: '1.0.0'
-      })
+      } satisfies Declared<ListWebhookApiVersionsOutput>)
   )
   const listWebhookEventTypes = vi.fn<ProjectScope['listWebhookEventTypes']>(
     () =>
       Promise.resolve({
         apiVersion: '2026-07-01',
         contractNamespace: '@photon-hq/contracts',
-        events: [
-          {
-            audience: 'agent',
-            description: 'A message was created.',
-            futureField: 'from-a-newer-api',
-            schemaProfile: 'reader',
-            schemaUrl: 'https://schemas.example.test/message-created.json',
-            type: 'message.created'
-          }
-        ],
+        events: [eventType],
         packageVersion: '1.0.0',
         retirement: null,
         selectable: true,
         status: 'latest',
         successor: null
-      })
+      } satisfies Declared<ListWebhookEventTypesOutput>)
   )
   return {
     scope: asProjectScope({
@@ -392,7 +412,7 @@ describe('project webhook CLI', () => {
       Promise.resolve({
         destination: webhookDestination(),
         signingSecret: unsafeSecret
-      })
+      } satisfies Declared<CreateWebhookDestinationOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,

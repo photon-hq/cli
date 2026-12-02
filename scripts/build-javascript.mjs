@@ -8,7 +8,8 @@ import {
   buildConfigPlugin,
   isEntryPoint,
   readBuildConfig,
-  resolveTarget
+  resolveTarget,
+  telemetryDefines
 } from './build-config.mjs'
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -98,6 +99,7 @@ export const buildJavaScript = async ({ config, outputDirectory }) => {
     },
     bundle: true,
     conditions,
+    define: telemetryDefines(config),
     entryPoints: [join(projectRoot, 'src', 'cli.ts')],
     external: ['@napi-rs/keyring'],
     format: 'esm',

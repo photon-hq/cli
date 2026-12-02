@@ -522,7 +522,56 @@ const telegramBotDisconnectIntentSchema = z.strictObject({
   resourceId: identifier
 })
 
+const GENERATED_OPERATION_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,127}$/u
+const GENERATED_COMMAND_PATTERN =
+  /^[a-z0-9][a-z0-9-]*(?: [a-z0-9][a-z0-9-]*){0,15}$/u
+const generatedFieldsSchema = z.record(z.string().max(128), z.json())
+
+// A write from a command generated from the API contract: the operation,
+// the command that sent it, how it may be replayed, and the request as it
+// was sent, so a replay sends the same one.
+const generatedIntentSchema = z.strictObject({
+  apiOperation: z.string().regex(GENERATED_OPERATION_PATTERN),
+  command: z.string().max(256).regex(GENERATED_COMMAND_PATTERN),
+  kind: z.literal('generated'),
+  organizationId: identifier.optional(),
+  projectId: identifier.optional(),
+  replayPolicy: z.enum(['keyed', 'natural', 'none']),
+  request: z.strictObject({
+    body: z.json().optional(),
+    path: generatedFieldsSchema.optional(),
+    query: generatedFieldsSchema.optional()
+  })
+})
+
+export type GeneratedIntent = z.infer<typeof generatedIntentSchema>
+
+const API_PATH_PATTERN = /^\/v1\/[^\s#]*$/u
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u
+
+// A write sent with `photon api`: its method, its path with any query, the
+// headers given with --header, the body, the operation the path matched, and
+// how it may be replayed, so a replay sends the same request.
+const apiIntentSchema = z.strictObject({
+  apiOperation: z.string().regex(GENERATED_OPERATION_PATTERN).optional(),
+  body: z.json().optional(),
+  headers: z
+    .record(
+      z.string().max(128).regex(HEADER_NAME_PATTERN),
+      z.string().max(8192)
+    )
+    .optional(),
+  kind: z.literal('api'),
+  method: z.enum(['DELETE', 'PATCH', 'POST', 'PUT']),
+  path: z.string().max(8192).regex(API_PATH_PATTERN),
+  replayPolicy: z.enum(['keyed', 'natural', 'none'])
+})
+
+export type ApiIntent = z.infer<typeof apiIntentSchema>
+
 export const operationIntentSchema = z.discriminatedUnion('kind', [
+  apiIntentSchema,
+  generatedIntentSchema,
   accountServiceKeyCreateIntentSchema,
   accountServiceKeyRevokeIntentSchema,
   accountUpdateIntentSchema,
@@ -768,7 +817,28 @@ export const OPERATION_DEFINITIONS = {
     replayPolicy: 'keyed'
   },
   ...INTERNAL_OPERATION_DEFINITIONS
-} as const satisfies Record<OperationKind, OperationDefinition>
+} as const satisfies Record<
+  Exclude<OperationKind, 'api' | 'generated'>,
+  OperationDefinition
+>
+
+/**
+ * A record's command and replay policy: a generated write and a write sent
+ * with `photon api` carry their own.
+ */
+export const operationDefinition = (
+  intent: OperationIntent
+): OperationDefinition => {
+  if (intent.kind === 'api') {
+    return {
+      command: `api ${intent.method} ${intent.path}`,
+      replayPolicy: intent.replayPolicy
+    }
+  }
+  return intent.kind === 'generated'
+    ? { command: intent.command, replayPolicy: intent.replayPolicy }
+    : OPERATION_DEFINITIONS[intent.kind]
+}
 
 const canonicalJsonValue = (value: unknown): unknown => {
   if (Array.isArray(value)) {
@@ -854,8 +924,7 @@ export const operationRecordSchema = z
     updatedAt: z.iso.datetime()
   })
   .superRefine((record, context) => {
-    const expectedPolicy =
-      OPERATION_DEFINITIONS[record.intent.kind].replayPolicy
+    const expectedPolicy = operationDefinition(record.intent).replayPolicy
     if (record.replayPolicy !== expectedPolicy) {
       context.addIssue({
         code: 'custom',

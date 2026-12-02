@@ -49,7 +49,7 @@ const telegramBotDetails = (
       value: bot === undefined ? undefined : `@${bot.username}`
     },
     { label: 'Link', value: bot?.url },
-    { label: 'Resource ID', value: resource.resourceId },
+    { label: 'Resource ID', value: resource.id },
     { label: 'State', value: resource.state },
     { label: 'Health', value: telegramBotHealth(resource) },
     { label: 'Abilities', value: resource.abilities },
@@ -94,7 +94,7 @@ const telegramSetupQr = async (
   photon: PhotonCommandServices,
   setupUrl: string
 ): Promise<string[]> => {
-  if (!photon.input.atTerminal) {
+  if (!photon.input.personSeesOutput) {
     return []
   }
   try {

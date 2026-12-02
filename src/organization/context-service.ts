@@ -138,6 +138,26 @@ export class OrganizationContextService {
     return this.#selection
   }
 
+  // The organization this run already holds, with no request: the one the
+  // command resolved, or else --org, PHOTON_ORGANIZATION_ID, the folder's
+  // project or "org use". Telemetry reads it, so one that can't be read is
+  // none.
+  async held(): Promise<string | undefined> {
+    return await this.#held().catch(() => undefined)
+  }
+
+  async #held(): Promise<string | undefined> {
+    const selected =
+      this.#selection ?? this.fromFlag() ?? (await this.outranking())
+    if (selected !== undefined) {
+      return selected.organizationId
+    }
+    const identityId = await this.#optionalIdentityId()
+    return identityId === undefined
+      ? undefined
+      : (await this.#repository.load(identityId))?.organizationId
+  }
+
   // For "org list": the listed organizations supply the default, and a
   // selection that cannot be resolved (none, several, or a corrupt stored
   // context) leaves nothing marked active instead of failing the listing.

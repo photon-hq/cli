@@ -4,6 +4,7 @@ USAGE:
 
 COMMANDS:
   account             Inspect and manage the Photon account
+  api                 Make an authenticated request to the Photon API
   auth                Inspect and manage Photon authentication
   completion          Generate shell completion script
   link                Save a project for this folder in .photon/project.json
@@ -12,6 +13,7 @@ COMMANDS:
   operation           Inspect and recover local operations
   org                 Manage Photon organizations
   project             Manage Photon projects
+  telemetry           Show or change whether the CLI sends usage data
   unlink              Remove the nearest .photon/project.json
   update              Update the Photon CLI to the newest version
   whoami              Show the canonical authenticated Photon account
@@ -377,10 +379,7 @@ USAGE:
   photon org oauth-client secret <COMMAND> [OPTIONS]
 
 COMMANDS:
-  create          Create the OAuth client's first secret
-  revoke          Revoke the OAuth client's secret
   rotate          Replace the OAuth client's secret with a new one
-  view            View the OAuth client's secret metadata
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1043,6 +1042,30 @@ USAGE:
 
 COMMANDS:
   list          List webhook event types for an API version
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon telemetry --help
+Show or change whether the CLI sends usage data
+
+USAGE:
+  photon telemetry <COMMAND> [OPTIONS]
+
+COMMANDS:
+  disable          Stop sending usage data from this machine
+  enable           Allow sending usage data from this machine
+  status           Show whether usage data is sent, and which setting decided it
 
 OPTIONS:
   -h, --help                   Display this help message

@@ -9,5 +9,6 @@
   "keychainService": "photon-cli-v3-production",
   "apiTokenVariable": "PHOTON_API_TOKEN",
   "releaseRepository": "photon-hq/cli",
-  "packageRegistry": "https://registry.npmjs.org"
+  "packageRegistry": "https://registry.npmjs.org",
+  "telemetryHost": "https://n.photon.codes"
 }

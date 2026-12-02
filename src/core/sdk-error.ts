@@ -118,6 +118,44 @@ const sdkCliError = (
   }
 }
 
+const problemBody = (text: string): unknown => {
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return text
+  }
+}
+
+/**
+ * The SDK's ApiError for a response the CLI read itself, built the way the
+ * SDK builds one: the problem's detail as the message, or the status. It maps
+ * to the same CLI error as an SDK call's.
+ */
+export const responseApiError = (
+  response: Response,
+  text: string,
+  operationId?: string
+): ApiError => {
+  const body = problemBody(text)
+  const requestId = response.headers.get('x-request-id')
+  return new ApiError(
+    typeof body === 'object' &&
+      body !== null &&
+      'detail' in body &&
+      typeof body.detail === 'string'
+      ? body.detail
+      : `Photon API returned HTTP ${response.status.toString()}`,
+    {
+      body,
+      headers: response.headers,
+      ...(operationId === undefined ? {} : { operationId }),
+      rawBody: text,
+      ...(requestId === null ? {} : { requestId }),
+      status: response.status
+    }
+  )
+}
+
 /**
  * The body of a successful response. The SDK types the data of an operation
  * that also declares 304 Not Modified as possibly undefined, but the CLI

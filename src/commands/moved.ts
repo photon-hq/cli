@@ -9,9 +9,10 @@ interface MovedCommand {
 }
 
 // Commands that moved when project membership, OAuth clients and the payment
-// method became organization resources, and when an OAuth client went to one
-// secret. The old names stay for one release and only point to the
-// replacement; they never run it.
+// method became organization resources, when an OAuth client went to one
+// secret, and when Photon began to issue that secret with the client and show
+// its hint on the client. The old names stay for one release and only point
+// to the replacement; they never run it.
 const MOVED_COMMANDS: readonly MovedCommand[] = [
   {
     from: ['account', 'billing', 'payment'],
@@ -20,16 +21,32 @@ const MOVED_COMMANDS: readonly MovedCommand[] = [
   { from: ['account', 'billing'], to: ['org', 'billing'] },
   { from: ['account', 'oauth', 'client'], to: ['org', 'oauth-client'] },
   {
+    from: ['account', 'oauth', 'secret', 'create'],
+    to: ['org', 'oauth-client', 'secret', 'rotate']
+  },
+  {
     from: ['account', 'oauth', 'secret', 'list'],
-    to: ['org', 'oauth-client', 'secret', 'view']
+    to: ['org', 'oauth-client', 'view']
+  },
+  {
+    from: ['account', 'oauth', 'secret', 'view'],
+    to: ['org', 'oauth-client', 'view']
   },
   {
     from: ['account', 'oauth', 'secret'],
     to: ['org', 'oauth-client', 'secret']
   },
   {
+    from: ['org', 'oauth-client', 'secret', 'create'],
+    to: ['org', 'oauth-client', 'secret', 'rotate']
+  },
+  {
     from: ['org', 'oauth-client', 'secret', 'list'],
-    to: ['org', 'oauth-client', 'secret', 'view']
+    to: ['org', 'oauth-client', 'view']
+  },
+  {
+    from: ['org', 'oauth-client', 'secret', 'view'],
+    to: ['org', 'oauth-client', 'view']
   },
   { from: ['project', 'invitation'], to: ['org', 'invitation'] },
   { from: ['project', 'leave'], to: ['org', 'leave'] },

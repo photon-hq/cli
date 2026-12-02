@@ -5,9 +5,20 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type {
+  ConfigureVoiceProfileOutboundOutput,
+  DeleteVoiceProfileInboundOutput,
+  DeleteVoiceProfileOutboundOutput,
+  GetVoiceProfileOutput,
+  ReplaceVoiceProfileInboundOutput,
+  RotateVoiceProfileOutboundCredentialOutput,
+  UpdateVoiceProfileOutboundAuthenticationOutput,
+  UpdateVoiceProfileOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -31,42 +42,43 @@ const timestamp = '2026-08-28T03:00:00.000Z'
 const firstPassword = 'first-wire-password'
 const rotatedPassword = 'rotated-wire-password'
 
-const profile = (isDefault: boolean, version = 9) => ({
-  configuration: {
-    inbound: {
-      credentials: { username: 'inbound-user' },
-      destinationUri: 'sips:agent@example.test:5061'
-    },
-    outbound: {
-      authentication: {
-        algorithm: 'sha-256' as const,
-        previousPasswordValidUntil: null,
-        username: 'outbound-user',
-        validFrom: timestamp
+const profile = (isDefault: boolean, version = 9) =>
+  ({
+    configuration: {
+      inbound: {
+        credentials: { username: 'inbound-user' },
+        destinationUri: 'sips:agent@example.test:5061'
       },
-      connection: {
-        endpoints: [
-          {
-            host: 'sip.example.test',
-            port: 5071,
-            transport: 'tls' as const
-          }
-        ],
-        realm: 'sip.example.test'
+      outbound: {
+        authentication: {
+          algorithm: 'sha-256',
+          previousPasswordValidUntil: null,
+          username: 'outbound-user',
+          validFrom: timestamp
+        },
+        connection: {
+          endpoints: [
+            {
+              host: 'sip.example.test',
+              port: 5071,
+              transport: 'tls'
+            }
+          ],
+          realm: 'sip.example.test'
+        }
       }
-    }
-  },
-  createdAt: timestamp,
-  isDefault,
-  lineCount: 2,
-  mediaEncryption: 'auto' as const,
-  name: 'Production agent',
-  profileId,
-  projectId,
-  protocol: 'sip' as const,
-  updatedAt: timestamp,
-  version
-})
+    },
+    createdAt: timestamp,
+    id: profileId,
+    isDefault,
+    lineCount: 2,
+    mediaEncryption: 'auto',
+    name: 'Production agent',
+    projectId,
+    protocol: 'sip',
+    updatedAt: timestamp,
+    version
+  }) satisfies Declared<GetVoiceProfileOutput>
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   const chunks: Buffer[] = []
@@ -158,7 +170,9 @@ describe('generated Voice SDK integration', () => {
           ],
           realm: 'sip.example.test'
         }
-      }
+      } satisfies Declared<
+        UpdateVoiceProfileOutboundAuthenticationOutput['outbound']
+      >
       const profileVersion = before === algorithm ? 21 : 22
       const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? '/', 'http://127.0.0.1')
@@ -186,7 +200,7 @@ describe('generated Voice SDK integration', () => {
                 }
               }
             }
-          })
+          } satisfies Declared<GetVoiceProfileOutput>)
           return
         }
         if (
@@ -201,7 +215,10 @@ describe('generated Voice SDK integration', () => {
             )
             return
           }
-          writeJson(response, { outbound: updatedOutbound, profileVersion })
+          writeJson(response, {
+            outbound: updatedOutbound,
+            profileVersion
+          } satisfies Declared<UpdateVoiceProfileOutboundAuthenticationOutput>)
           return
         }
         writeJson(response, { code: 'NOT_FOUND' }, 404)
@@ -317,22 +334,25 @@ describe('generated Voice SDK integration', () => {
           searchParams: url.searchParams
         })
         if (request.method === 'GET') {
-          writeJson(response, { ...profile(false), profileId: answered })
+          writeJson(response, {
+            ...profile(false),
+            id: answered
+          } satisfies Declared<GetVoiceProfileOutput>)
           return
         }
-        if (request.method === 'PUT') {
+        if (url.pathname.endsWith('/outbound')) {
           writeJson(response, {
             outbound: profile(false).configuration.outbound,
             password: firstPassword,
             profileVersion: 10
-          })
+          } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
           return
         }
         writeJson(response, {
           password: rotatedPassword,
           previousPasswordValidUntil: null,
           profileVersion: 10
-        })
+        } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
       })
       servers.push(server)
       expectPinnedApiRequests(server)
@@ -374,7 +394,10 @@ describe('generated Voice SDK integration', () => {
 
       const change =
         command === 'enable'
-          ? { method: 'PUT', pathname: `${profilesPath}/${profileId}/outbound` }
+          ? {
+              method: 'POST',
+              pathname: `${profilesPath}/${profileId}/outbound`
+            }
           : {
               method: 'POST',
               pathname: `${profilesPath}/${profileId}/outbound/rotate`
@@ -435,7 +458,10 @@ describe('generated Voice SDK integration', () => {
         request.method === 'PATCH' &&
         url.pathname === `${profilesPath}/${profileId}`
       ) {
-        writeJson(response, { ...profile(false, 10), name: 'Renamed agent' })
+        writeJson(response, {
+          ...profile(false, 10),
+          name: 'Renamed agent'
+        } satisfies Declared<UpdateVoiceProfileOutput>)
         return
       }
       if (
@@ -445,19 +471,22 @@ describe('generated Voice SDK integration', () => {
         writeJson(response, {
           inbound: profile(true).configuration.inbound,
           profileVersion: 10
-        })
+        } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
         return
       }
       if (request.method === 'DELETE' && url.pathname.endsWith('/inbound')) {
-        writeJson(response, { inbound: null, profileVersion: 10 })
+        writeJson(response, {
+          inbound: null,
+          profileVersion: 10
+        } satisfies Declared<DeleteVoiceProfileInboundOutput>)
         return
       }
-      if (request.method === 'PUT' && url.pathname.endsWith('/outbound')) {
+      if (request.method === 'POST' && url.pathname.endsWith('/outbound')) {
         writeJson(response, {
           outbound: profile(true).configuration.outbound,
           password: firstPassword,
           profileVersion: 10
-        })
+        } satisfies Declared<ConfigureVoiceProfileOutboundOutput>)
         return
       }
       if (
@@ -468,11 +497,14 @@ describe('generated Voice SDK integration', () => {
           password: rotatedPassword,
           previousPasswordValidUntil: null,
           profileVersion: 10
-        })
+        } satisfies Declared<RotateVoiceProfileOutboundCredentialOutput>)
         return
       }
       if (request.method === 'DELETE' && url.pathname.endsWith('/outbound')) {
-        writeJson(response, { outbound: null, profileVersion: 10 })
+        writeJson(response, {
+          outbound: null,
+          profileVersion: 10
+        } satisfies Declared<DeleteVoiceProfileOutboundOutput>)
         return
       }
       writeJson(response, { code: 'NOT_FOUND' }, 404)
@@ -654,7 +686,7 @@ describe('generated Voice SDK integration', () => {
           expectedVersion: 9
         },
         idempotencyKey: 'enable-wire-1',
-        method: 'PUT',
+        method: 'POST',
         pathname: `${profilesPath}/${profileId}/outbound`,
         query: {}
       },

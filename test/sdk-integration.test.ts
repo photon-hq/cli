@@ -7,12 +7,21 @@ import {
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Photon } from '@photon-ai/api'
+import {
+  DEFAULT_API_VERSION,
+  type DeviceAuthorizeOutput,
+  type DeviceTokenOutput,
+  type GetAccountOutput,
+  type GetProjectOutput,
+  Photon
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
+import { CLI_VERSION, SDK_VERSION } from '../src/meta.ts'
 import { captureApiVersions } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import { createAuthenticatedConfig, TEST_NOW } from './project-test-support.ts'
 
 interface CapturedRequest {
@@ -23,6 +32,8 @@ interface CapturedRequest {
   versions: string[]
 }
 
+const sdkDefaultVersion: string = DEFAULT_API_VERSION
+const SDK_DEFAULT_VERSIONS = sdkDefaultVersion === '' ? [] : [sdkDefaultVersion]
 const servers: ReturnType<typeof createServer>[] = []
 const temporaryDirectories: string[] = []
 const wallClock = Date.parse('2026-07-30T20:00:00.000Z')
@@ -34,12 +45,11 @@ const account = {
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: null
-}
+} satisfies Declared<GetAccountOutput>
 
 const collector = (): WritableOutput & { value: () => string } => {
   let contents = ''
@@ -145,13 +155,12 @@ describe('generated Photon SDK integration', () => {
           },
           createdAt: '2026-08-08T18:00:00.000Z',
           deletedAt: null,
-          flags: [],
           name: 'Redirected Project',
           organizationId: 'pho_org_00000000000000000000000001',
           projectId: 'pho_prj_00000000000000000000000109',
           slug: 'redirected-project',
           updatedAt: '2026-08-08T18:00:00.000Z'
-        })
+        } satisfies Declared<GetProjectOutput>)
         return
       }
 
@@ -176,14 +185,14 @@ describe('generated Photon SDK integration', () => {
         body: undefined,
         method: 'GET',
         url: '/v1/projects/pho_prj_00000000000000000000000109',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       },
       {
         authorization: 'Bearer redirect-token',
         body: undefined,
         method: 'GET',
         url: '/redirected/project',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       }
     ])
   })
@@ -215,7 +224,7 @@ describe('generated Photon SDK integration', () => {
             verification_uri: 'https://auth.example.test/device',
             verification_uri_complete:
               'https://auth.example.test/device?user_code=ABCD-EFGH'
-          })
+          } satisfies Declared<DeviceAuthorizeOutput>)
           return
         }
 
@@ -245,7 +254,7 @@ describe('generated Photon SDK integration', () => {
               id: 'user_ada',
               last_name: 'Lovelace'
             }
-          })
+          } satisfies Declared<DeviceTokenOutput>)
           return
         }
 
@@ -330,7 +339,7 @@ describe('generated Photon SDK integration', () => {
         body: undefined,
         method: 'POST',
         url: '/v1/auth/device/code',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       },
       {
         body: {
@@ -339,7 +348,7 @@ describe('generated Photon SDK integration', () => {
         },
         method: 'POST',
         url: '/v1/auth/device/token',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       },
       {
         authorization: 'Bearer initial-access',
@@ -355,7 +364,7 @@ describe('generated Photon SDK integration', () => {
         },
         method: 'POST',
         url: '/v1/auth/device/token',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       },
       {
         authorization: 'Bearer rotated-access',
@@ -368,7 +377,7 @@ describe('generated Photon SDK integration', () => {
         body: undefined,
         method: 'POST',
         url: '/v1/auth/device/code',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       },
       {
         body: {
@@ -377,7 +386,7 @@ describe('generated Photon SDK integration', () => {
         },
         method: 'POST',
         url: '/v1/auth/device/token',
-        versions: []
+        versions: SDK_DEFAULT_VERSIONS
       }
     ])
   })
@@ -387,12 +396,20 @@ describe('generated Photon SDK integration', () => {
       env: {},
       exitCodes: [],
       expectedOutput: { accountId: account.accountId },
-      name: 'sends the default once on each SDK attempt',
+      name: 'sends the SDK date once on each attempt',
       responses: [
         { body: { code: 'UPSTREAM_UNAVAILABLE' }, status: 503 },
         { body: account, status: 200 }
       ],
       versions: [['2026-07-01'], ['2026-07-01']]
+    },
+    {
+      env: { PHOTON_API_VERSION: '2026-10-28' },
+      exitCodes: [],
+      expectedOutput: { accountId: account.accountId },
+      name: 'sends the environment override once in place of the SDK date',
+      responses: [{ body: account, status: 200 }],
+      versions: [['2026-10-28']]
     },
     {
       env: { PHOTON_API_VERSION: '1999-01-01' },
@@ -461,6 +478,42 @@ describe('generated Photon SDK integration', () => {
       )
       expect(actualExitCodes).toEqual(exitCodes)
       expect(JSON.parse(stdout.value())).toMatchObject(expectedOutput)
+    }
+  )
+
+  test.each([
+    { env: {}, product: `photon-cli/${CLI_VERSION}` },
+    {
+      env: { AI_AGENT: 'claude-code' },
+      product: `photon-cli/${CLI_VERSION} agent/claude-code`
+    }
+  ])(
+    'sends $product in front of the SDK User-Agent',
+    async ({ env, product }) => {
+      const userAgents: (string[] | undefined)[] = []
+      const server = createServer((request, response) => {
+        userAgents.push(request.headersDistinct['user-agent'])
+        writeJson(response, account)
+      })
+      const baseUrl = await listen(server)
+      const { configDirectory } = await createAuthenticatedConfig(
+        'user_ada',
+        baseUrl
+      )
+      await runCli(['whoami', '--json'], {
+        baseUrl,
+        configDirectory,
+        env,
+        now: () => TEST_NOW,
+        platform: 'linux',
+        stderr: collector(),
+        stdout: collector()
+      })
+      expect(userAgents).toEqual([
+        [
+          `${product} photon-api-ts/${SDK_VERSION} (${process.platform}; ${process.arch}) node/${process.versions.node}`
+        ]
+      ])
     }
   )
 })

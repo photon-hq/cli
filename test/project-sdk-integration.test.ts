@@ -7,11 +7,31 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import type { DeviceTokenOutput } from '@photon-ai/api'
+import type {
+  CreateAgentProfileAvatarUploadOutput,
+  DeleteProjectOutput,
+  DeviceTokenOutput,
+  GetBillingOperationOutput,
+  GetBillingOverviewOutput,
+  GetEffectiveTermsOutput,
+  GetOperationOutput,
+  GetProjectOutput,
+  GetResourceOutput,
+  ListBillingPlansOutput,
+  ListInvoicesOutput,
+  ListOperationsOutput,
+  ListOrganizationsOutput,
+  ListProjectPlatformsOutput,
+  ListProjectsOutput,
+  ListResourcesOutput,
+  PreviewProjectChangeOutput,
+  ReleaseResourceOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -38,25 +58,46 @@ const imessageOperationId = 'pho_opr_00000000000000000000000003'
 const releaseOperationId = 'pho_opr_00000000000000000000000002'
 const periodEnd = '2026-08-31T18:00:00.000Z'
 
-const billingPlan = (planCode: string, isDefault: boolean) => ({
-  baseAmountCents: isDefault ? 0 : 25_000,
-  currency: 'USD',
-  description: null,
-  entitlements: [],
-  fixedCharges: [],
-  interval: 'monthly',
-  isDefault,
-  minimumCommitment: null,
-  name: planCode === 'free' ? 'Free' : 'Business',
-  payInAdvance: true,
-  planCode,
-  tier: null,
-  tierDisplayName: null,
-  usageCharges: [],
-  usageThresholds: []
-})
+const billingPlan = (planCode: string, isDefault: boolean) =>
+  ({
+    baseAmountCents: isDefault ? 0 : 25_000,
+    currency: 'USD',
+    description: null,
+    entitlements: [],
+    fixedCharges: [],
+    interval: 'monthly',
+    isDefault,
+    minimumCommitment: null,
+    name: planCode === 'free' ? 'Free' : 'Business',
+    payInAdvance: true,
+    planCode,
+    tier: null,
+    tierDisplayName: null,
+    usageCharges: [],
+    usageThresholds: []
+  }) satisfies Declared<
+    NonNullable<ListBillingPlansOutput>['plans'][string][number]
+  >
 
-const refreshedGrant: DeviceTokenOutput = {
+const pendingBillingOperation = {
+  failure: null,
+  kind: 'change_plan',
+  operationId: billingOperationId,
+  paymentAction: null,
+  resolvedAt: null,
+  result: null,
+  status: 'pending',
+  submittedAt: timestamp
+} satisfies Declared<GetBillingOperationOutput>
+
+const succeededBillingOperation = {
+  ...pendingBillingOperation,
+  resolvedAt: timestamp,
+  result: { effectiveAt: periodEnd, type: 'version', version: 'version_1' },
+  status: 'succeeded'
+} satisfies Declared<GetBillingOperationOutput>
+
+const refreshedGrant = {
   access_token: 'rotated-project-access-token',
   expires_in: 3600,
   refresh_token: 'rotated-project-refresh-token',
@@ -66,75 +107,86 @@ const refreshedGrant: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const refreshingDeviceScope: DeviceAuthScope = {
   authorize: () => Promise.reject(new Error('authorize should not be called')),
   token: () => Promise.resolve(refreshedGrant)
 }
 
+const declaredProject = (projectId: string, name = projectId) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/avatar.png',
+      firstName: 'Photon',
+      lastName: null
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name,
+    organizationId: 'pho_org_00000000000000000000000001',
+    projectId,
+    slug: name.toLowerCase().replaceAll(' ', '-'),
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
+
 const project = (projectId: string, name = projectId) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/avatar.png',
-    firstName: 'Photon',
-    lastName: null
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  flags: [],
-  futureField: 'from-a-newer-api',
-  name,
-  organizationId: 'pho_org_00000000000000000000000001',
-  projectId,
-  slug: name.toLowerCase().replaceAll(' ', '-'),
-  updatedAt: timestamp
+  ...declaredProject(projectId, name),
+  futureField: 'from-a-newer-api'
 })
 
-const smsResource = {
+const declaredSmsResource = {
   abilities: ['sms', 'pstn_voice'],
   createdAt: timestamp,
   detail: { phoneNumber: '+14155550125' },
-  futureField: 'from-a-newer-api',
+  id: 'pho_res_00000000000000000000000001',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000001',
   state: 'active',
   type: 'voip_line',
   updatedAt: timestamp
+} satisfies Declared<GetResourceOutput>
+
+const smsResource = {
+  ...declaredSmsResource,
+  futureField: 'from-a-newer-api'
 }
 
 const imessageResource = {
   abilities: ['imessage', 'pstn_voice'],
   createdAt: timestamp,
   detail: { healthy: true, phoneNumber: '+14155550126' },
+  id: 'pho_res_00000000000000000000000011',
   projectId: 'pho_prj_00000000000000000000000001',
-  resourceId: 'pho_res_00000000000000000000000011',
   state: 'active',
   type: 'cosmos_line',
   updatedAt: timestamp
-}
+} satisfies Declared<GetResourceOutput>
 
 const resourceOperation = (
   operationId: string,
   resourceType: string,
-  state: string,
+  state: Declared<NonNullable<GetOperationOutput>>['operation']['state'],
   type: 'resource.provision' | 'resource.release' = 'resource.provision'
-) => ({
-  cancellable: resourceType === 'cosmos_line',
-  createdAt: timestamp,
-  operationId,
-  projectId: 'pho_prj_00000000000000000000000001',
-  resourceType,
-  startedAt: timestamp,
-  state,
-  type,
-  updatedAt: timestamp
-})
+) =>
+  ({
+    cancellable: resourceType === 'cosmos_line',
+    createdAt: timestamp,
+    operationId,
+    projectId: 'pho_prj_00000000000000000000000001',
+    resourceType,
+    startedAt: timestamp,
+    state,
+    type,
+    updatedAt: timestamp
+  }) satisfies Declared<NonNullable<GetOperationOutput>['operation']>
 
 const platform = {
   description: 'Text messages over a project-owned phone number.',
   displayName: 'SMS',
   type: 'sms'
-}
+} satisfies Declared<
+  NonNullable<ListProjectPlatformsOutput>['platforms'][number]
+>
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   const chunks: Buffer[] = []
@@ -208,7 +260,9 @@ describe('generated project SDK integration', () => {
           '/v1/projects/pho_prj_00000000000000000000000001/platforms' &&
         method === 'GET'
       ) {
-        writeJson(response, { platforms: [platform] })
+        writeJson(response, {
+          platforms: [platform]
+        } satisfies Declared<ListProjectPlatformsOutput>)
         return
       }
       if (url.pathname === '/v1/organizations' && method === 'GET') {
@@ -225,7 +279,7 @@ describe('generated project SDK integration', () => {
             }
           ],
           ownedOrganizationIds: ['pho_org_00000000000000000000000001']
-        })
+        } satisfies Declared<ListOrganizationsOutput>)
         return
       }
       if (
@@ -236,7 +290,7 @@ describe('generated project SDK integration', () => {
         if (url.searchParams.get('pageToken') === 'page_2') {
           writeJson(response, {
             projects: [project('pho_prj_00000000000000000000000003')]
-          })
+          } satisfies Declared<ListProjectsOutput>)
           return
         }
         writeJson(response, {
@@ -245,7 +299,7 @@ describe('generated project SDK integration', () => {
             project('pho_prj_00000000000000000000000001'),
             project('pho_prj_00000000000000000000000002')
           ]
-        })
+        } satisfies Declared<ListProjectsOutput>)
         return
       }
       if (
@@ -283,7 +337,7 @@ describe('generated project SDK integration', () => {
         writeJson(response, {
           ...project('pho_prj_00000000000000000000000001'),
           deletedAt: timestamp
-        })
+        } satisfies Declared<DeleteProjectOutput>)
         return
       }
       if (
@@ -334,7 +388,7 @@ describe('generated project SDK integration', () => {
               units: 10
             }
           ]
-        })
+        } satisfies Declared<GetBillingOverviewOutput>)
         return
       }
       if (
@@ -364,7 +418,7 @@ describe('generated project SDK integration', () => {
             }
           ],
           nextCursor: null
-        })
+        } satisfies Declared<ListInvoicesOutput>)
         return
       }
       if (
@@ -379,7 +433,7 @@ describe('generated project SDK integration', () => {
               billingPlan('business', false)
             ]
           }
-        })
+        } satisfies Declared<ListBillingPlansOutput>)
         return
       }
       if (
@@ -403,7 +457,7 @@ describe('generated project SDK integration', () => {
             }
           ],
           timeZone: 'UTC'
-        })
+        } satisfies Declared<GetEffectiveTermsOutput>)
         return
       }
       if (
@@ -413,20 +467,11 @@ describe('generated project SDK integration', () => {
       ) {
         billingOperationPolls += 1
         const pending = billingOperationPolls === 1
-        const status = pending ? 'pending' : 'succeeded'
-        billingOperationStatuses.push(status)
-        writeJson(response, {
-          failure: null,
-          kind: 'change_plan',
-          operationId: billingOperationId,
-          paymentAction: null,
-          resolvedAt: pending ? null : timestamp,
-          result: pending
-            ? null
-            : { effectiveAt: periodEnd, type: 'version', version: 'version_1' },
-          status,
-          submittedAt: timestamp
-        })
+        const operation = pending
+          ? pendingBillingOperation
+          : succeededBillingOperation
+        billingOperationStatuses.push(operation.status)
+        writeJson(response, operation)
         return
       }
       if (
@@ -435,20 +480,7 @@ describe('generated project SDK integration', () => {
         method === 'POST'
       ) {
         billingOperationStatuses.push('pending')
-        writeJson(
-          response,
-          {
-            failure: null,
-            kind: 'change_plan',
-            operationId: billingOperationId,
-            paymentAction: null,
-            resolvedAt: null,
-            result: null,
-            status: 'pending',
-            submittedAt: timestamp
-          },
-          202
-        )
+        writeJson(response, pendingBillingOperation, 202)
         return
       }
       if (
@@ -461,7 +493,7 @@ describe('generated project SDK integration', () => {
             url.searchParams.get('ability') === 'imessage'
               ? [imessageResource]
               : [smsResource]
-        })
+        } satisfies Declared<ListResourcesOutput>)
         return
       }
       if (
@@ -474,7 +506,7 @@ describe('generated project SDK integration', () => {
             resourceOperation(smsOperationId, 'voip_line', 'running'),
             resourceOperation(imessageOperationId, 'cosmos_line', 'pending')
           ]
-        })
+        } satisfies Declared<ListOperationsOutput>)
         return
       }
       if (
@@ -542,8 +574,8 @@ describe('generated project SDK integration', () => {
               'pending',
               'resource.release'
             ),
-            resourceId: smsResource.resourceId
-          },
+            resourceId: smsResource.id
+          } satisfies Declared<ReleaseResourceOutput>,
           202,
           {
             location: `/v1/projects/pho_prj_00000000000000000000000001/platforms/operations/${releaseOperationId}`,
@@ -567,7 +599,7 @@ describe('generated project SDK integration', () => {
               'succeeded'
             ),
             resource: smsResource
-          })
+          } satisfies Declared<GetOperationOutput>)
           return
         }
         if (operationId === imessageOperationId) {
@@ -578,7 +610,7 @@ describe('generated project SDK integration', () => {
               'succeeded'
             ),
             resource: imessageResource
-          })
+          } satisfies Declared<GetOperationOutput>)
           return
         }
         if (operationId === releaseOperationId) {
@@ -590,9 +622,9 @@ describe('generated project SDK integration', () => {
                 'succeeded',
                 'resource.release'
               ),
-              resourceId: smsResource.resourceId
+              resourceId: smsResource.id
             }
-          })
+          } satisfies Declared<GetOperationOutput>)
           return
         }
         return
@@ -609,7 +641,7 @@ describe('generated project SDK integration', () => {
             formFields: { key: 'avatar/key', policy: 'signed-policy' },
             uploadId: 'upload_1',
             uploadUrl: 'https://storage.example.test/storage/avatar'
-          },
+          } satisfies Declared<CreateAgentProfileAvatarUploadOutput>,
           201
         )
         return
@@ -864,7 +896,7 @@ describe('generated project SDK integration', () => {
         { operationId: smsOperationId, resourceType: 'voip_line' }
       ],
       resources: [
-        { resourceId: 'pho_res_00000000000000000000000001', type: 'voip_line' }
+        { id: 'pho_res_00000000000000000000000001', type: 'voip_line' }
       ]
     })
     expect(JSON.stringify(listedSmsResources)).toContain('from-a-newer-api')
@@ -882,7 +914,7 @@ describe('generated project SDK integration', () => {
       ],
       resources: [
         {
-          resourceId: 'pho_res_00000000000000000000000011',
+          id: 'pho_res_00000000000000000000000011',
           type: 'cosmos_line'
         }
       ]
@@ -897,7 +929,7 @@ describe('generated project SDK integration', () => {
         'pho_prj_00000000000000000000000001'
       ])
     ).resolves.toMatchObject({
-      resources: [{ resourceId: 'pho_res_00000000000000000000000001' }]
+      resources: [{ id: 'pho_res_00000000000000000000000001' }]
     })
     const purchasedSmsResource = await invoke([
       'project',
@@ -912,7 +944,7 @@ describe('generated project SDK integration', () => {
     ])
     expect(purchasedSmsResource).toMatchObject({
       operation: { state: 'succeeded' },
-      resource: { resourceId: 'pho_res_00000000000000000000000001' }
+      resource: { id: 'pho_res_00000000000000000000000001' }
     })
     expect(JSON.stringify(purchasedSmsResource)).toContain('from-a-newer-api')
     const purchasedImessageResource = await invoke([
@@ -927,7 +959,7 @@ describe('generated project SDK integration', () => {
       'pho_prj_00000000000000000000000001'
     ])
     expect(purchasedImessageResource).toMatchObject({
-      resource: { resourceId: 'pho_res_00000000000000000000000011' }
+      resource: { id: 'pho_res_00000000000000000000000011' }
     })
     const deletedSmsResource = await invoke([
       'project',
@@ -1255,12 +1287,12 @@ describe('generated project SDK integration', () => {
           }
         ],
         usage: []
-      },
+      } satisfies Declared<GetBillingOverviewOutput>,
       [`GET ${PROJECT_PATH}/billing/plans`]: {
         plans: {
           platforms: [billingPlan('free', true), billingPlan('business', false)]
         }
-      },
+      } satisfies Declared<ListBillingPlansOutput>,
       [`POST ${PREVIEW_PATH}`]: {
         balanceAfterCents: null,
         change: {
@@ -1287,7 +1319,7 @@ describe('generated project SDK integration', () => {
         nextInvoiceAt: null,
         timeZone: 'UTC',
         upcomingInvoices: []
-      }
+      } satisfies Declared<PreviewProjectChangeOutput>
     }
     const server = createServer(async (request, response) => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')

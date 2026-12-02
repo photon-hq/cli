@@ -4,7 +4,7 @@ export interface PollingClock {
   sleep: (durationMs: number, signal?: AbortSignal) => Promise<void>
 }
 
-interface PollUntilSettledOptions<Result, Pending extends Result> {
+export interface PollUntilSettledOptions<Result, Pending extends Result> {
   clock: PollingClock
   initial: Result
   isPending: (result: Result) => result is Pending

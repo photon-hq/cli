@@ -27,6 +27,7 @@ import type { ReadableInput } from '../src/core/input.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 
 const serviceKeyId = photonKey('ask', '01h455vb4pex5vsknk084sn02s')
@@ -37,7 +38,7 @@ const replacementServiceKey = `${replacementServiceKeyId}_UmVwbGFjZW1lbnQ`
 const concurrentServiceKey = `${concurrentServiceKeyId}_Q29uY3VycmVudA`
 const deviceAccessToken = 'device-access-token'
 
-const authorization: DeviceAuthorizeOutput = {
+const authorization = {
   device_code: 'device-code',
   expires_in: 600,
   interval: 1,
@@ -45,9 +46,9 @@ const authorization: DeviceAuthorizeOutput = {
   verification_uri: 'https://auth.example.test/device',
   verification_uri_complete:
     'https://auth.example.test/device?user_code=ABCD-EFGH'
-}
+} satisfies Declared<DeviceAuthorizeOutput>
 
-const grant: DeviceTokenOutput = {
+const grant = {
   access_token: 'device-access-token',
   expires_in: 300,
   refresh_token: 'device-refresh-token',
@@ -57,28 +58,27 @@ const grant: DeviceTokenOutput = {
     id: 'user_ada',
     last_name: 'Lovelace'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
-const account: GetAccountOutput = {
+const account = {
   accountId: 'pho_acc_01h455vb4pex5vsknk084sn02q',
   createdAt: null,
   deletedAt: null,
   email: 'ada@example.test',
   firstName: 'Ada',
   lastName: 'Lovelace',
-  onboarded: true,
   phoneNumber: null,
   phoneVerifiedAt: null,
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: null
-}
+} satisfies Declared<GetAccountOutput>
 
-const replacementAccount: GetAccountOutput = {
+const replacementAccount = {
   ...account,
   email: 'replacement@example.test',
   firstName: 'Replacement',
   lastName: 'Session'
-}
+} satisfies Declared<GetAccountOutput>
 
 const temporaryDirectories: string[] = []
 
@@ -382,7 +382,10 @@ describe('Account Service Key login and storage', () => {
     await runCli(['login', '--service-key', '--insecure-storage', '--json'], {
       accountScope: accountScope(),
       accountServiceKeyVerifier: () =>
-        Promise.resolve({ ...account, accountId: 'account_not_canonical' }),
+        Promise.resolve({
+          ...account,
+          accountId: 'account_not_canonical'
+        } satisfies Declared<GetAccountOutput>),
       configDirectory,
       deviceScope: deviceScope(),
       platform: 'linux',
@@ -414,7 +417,10 @@ describe('Account Service Key login and storage', () => {
         {
           accountScope: accountScope(),
           accountServiceKeyVerifier: () =>
-            Promise.resolve({ ...account, email: invalidEmail }),
+            Promise.resolve({
+              ...account,
+              email: invalidEmail
+            } satisfies Declared<GetAccountOutput>),
           configDirectory,
           deviceScope: deviceScope(),
           platform: 'linux',
@@ -468,7 +474,7 @@ describe('Account Service Key login and storage', () => {
         Promise.resolve({
           ...replacementAccount,
           email: 'replacement.example.test'
-        }),
+        } satisfies Declared<GetAccountOutput>),
       configDirectory,
       deviceScope: deviceScope(),
       platform: 'linux',
@@ -500,7 +506,11 @@ describe('Account Service Key login and storage', () => {
 
       await runCli(['login', '--service-key', '--insecure-storage', '--json'], {
         accountScope: accountScope(),
-        accountServiceKeyVerifier: () => Promise.resolve({ ...account, email }),
+        accountServiceKeyVerifier: () =>
+          Promise.resolve({
+            ...account,
+            email
+          } satisfies Declared<GetAccountOutput>),
         configDirectory,
         deviceScope: deviceScope(),
         platform: 'linux',
@@ -530,7 +540,11 @@ describe('Account Service Key login and storage', () => {
 
       await runCli(['login', '--service-key', '--insecure-storage', '--json'], {
         accountScope: accountScope(),
-        accountServiceKeyVerifier: () => Promise.resolve({ ...account, email }),
+        accountServiceKeyVerifier: () =>
+          Promise.resolve({
+            ...account,
+            email
+          } satisfies Declared<GetAccountOutput>),
         configDirectory,
         deviceScope: deviceScope(),
         platform: 'linux',

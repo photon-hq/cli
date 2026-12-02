@@ -8,8 +8,8 @@ import {
   GetAccountOutputSchema,
   type ListAccountServiceKeysOutput,
   ListAccountServiceKeysOutputSchema,
-  type ListAuthorizedApplicationsOutput,
-  ListAuthorizedApplicationsOutputSchema,
+  type ListOAuthGrantsOutput,
+  ListOAuthGrantsOutputSchema,
   type ResetAccountProfilePictureOutput,
   ResetAccountProfilePictureOutputSchema,
   type RevokeAccountServiceKeyOutput,
@@ -39,49 +39,6 @@ const SERVICE_KEY_ID = photonKey('ask', '01h455vb4pex5vsknk084sn02s')
 const SECRET = `${SERVICE_KEY_ID}_golden-secret`
 const UPLOAD_ID = 'pho_upl_01h455vb4pex5vsknk084sn02q'
 
-const connection = {
-  application: {
-    applicationType: 'web',
-    clientId: 'client_01k9yq3m7d2c8x4v6b5n0p1r2s',
-    createdAt: timestamp,
-    description: 'Connects Acme to Photon',
-    id: 'connect_app_01k9yq3m7d2c8x4v6b5n0p1r2s',
-    isFirstParty: false,
-    name: 'Acme Integration',
-    redirectUris: [
-      { default: true, uri: 'https://acme.example.test/callback' }
-    ],
-    scopes: ['account:read', 'project:read'],
-    updatedAt: timestamp,
-    usesPkce: true
-  },
-  authorizationId: 'authorization_01k9yq3m7d2c8x4v6b5n0p1r2s',
-  grantedScopes: ['account:read'],
-  oauthResource: 'https://api.photon.codes'
-} satisfies Declared<
-  ListAuthorizedApplicationsOutput['authorizedApplications'][number]
->
-
-const connections = {
-  authorizedApplications: [
-    { ...connection, ...NEW_API_FIELD },
-    {
-      ...connection,
-      application: {
-        ...connection.application,
-        clientId: 'client_01k9yq3m7d2c8x4v6b5n0p1r2t',
-        description: null,
-        id: 'connect_app_01k9yq3m7d2c8x4v6b5n0p1r2t',
-        name: 'Globex Sync'
-      },
-      authorizationId: 'authorization_01k9yq3m7d2c8x4v6b5n0p1r2t',
-      oauthResource: null
-    }
-  ],
-  listMetadata: { after: 'connect_cursor_2', before: null },
-  ...NEW_API_FIELD
-} satisfies Declared<ListAuthorizedApplicationsOutput>
-
 const account = {
   accountId: ACCOUNT_ID,
   createdAt: timestamp,
@@ -99,24 +56,69 @@ const editedAccount = withNewField({
   ...account,
   firstName: 'Grace',
   lastName: 'Hopper'
-}) satisfies Declared<UpdateAccountOutput>
+} satisfies Declared<UpdateAccountOutput>)
 
 const resetAccount = withNewField({
   ...account,
   pictureUrl: 'https://images.example.test/accounts/default.png'
-}) satisfies Declared<ResetAccountProfilePictureOutput>
+} satisfies Declared<ResetAccountProfilePictureOutput>)
 
 const uploadedAccount = withNewField({
   ...account,
   pictureUrl: 'https://images.example.test/accounts/ada-2.png'
-}) satisfies Declared<CommitAccountProfilePictureOutput>
+} satisfies Declared<CommitAccountProfilePictureOutput>)
 
 const avatarUpload = withNewField({
   expiresAt: updatedAt,
   formFields: { key: `avatars/${UPLOAD_ID}`, policy: 'golden-policy' },
   uploadId: UPLOAD_ID,
   uploadUrl: `${STORAGE_ORIGIN}/avatar-uploads`
-}) satisfies Declared<CreateAccountProfilePictureUploadOutput>
+} satisfies Declared<CreateAccountProfilePictureUploadOutput>)
+
+const grant = {
+  client: {
+    id: 'client_01k9yq3m7d2c8x4v6b5n0p1r2s',
+    idHost: 'globex.example.test',
+    name: 'Globex Sync',
+    privacyPolicyUrl: 'https://globex.example.test/privacy',
+    redirectHost: 'globex.example.test',
+    source: 'developer_app',
+    termsOfServiceUrl: 'https://globex.example.test/terms',
+    verified: true,
+    websiteUrl: 'https://globex.example.test'
+  },
+  createdAt: timestamp,
+  id: 'pho_grt_01k9yq3m7d2c8x4v6b5n0p1r2s',
+  organizationId: 'pho_org_00000000000000000000000001',
+  projectScope: { mode: 'all' },
+  scopes: ['account:read']
+} satisfies Declared<ListOAuthGrantsOutput['grants'][number]>
+
+const grants = {
+  grants: [
+    { ...grant, ...NEW_API_FIELD },
+    {
+      ...grant,
+      client: {
+        ...grant.client,
+        id: 'client_01k9yq3m7d2c8x4v6b5n0p1r2t',
+        idHost: null,
+        name: null,
+        privacyPolicyUrl: null,
+        termsOfServiceUrl: null,
+        verified: false,
+        websiteUrl: null
+      },
+      id: 'pho_grt_01k9yq3m7d2c8x4v6b5n0p1r2t',
+      projectScope: {
+        mode: 'selected',
+        projectIds: ['pho_prj_00000000000000000000000001']
+      }
+    }
+  ],
+  nextPageToken: 'grant_page_2',
+  ...NEW_API_FIELD
+} satisfies Declared<ListOAuthGrantsOutput>
 
 const serviceKey = {
   accountId: ACCOUNT_ID,
@@ -145,7 +147,10 @@ const serviceKeys = {
 } satisfies Declared<ListAccountServiceKeysOutput>
 
 const revokedServiceKey = {
-  serviceKey: withNewField({ ...serviceKey, revokedAt: updatedAt })
+  serviceKey: withNewField({
+    ...serviceKey,
+    revokedAt: updatedAt
+  } satisfies Declared<RevokeAccountServiceKeyOutput>['serviceKey'])
 } satisfies Declared<RevokeAccountServiceKeyOutput>
 
 // The API's service key. Before it prints one, the CLI checks its IDs and
@@ -254,11 +259,11 @@ export const ACCOUNT_GOLDENS: readonly GoldenCase[] = [
     args: [],
     command: 'account oauth connection list',
     route: {
-      body: connections,
+      body: grants,
       method: 'GET',
-      path: '/v1/account/oauth/authorized-applications?limit=30'
+      path: '/v1/account/oauth/grants?pageSize=30'
     },
-    schema: ListAuthorizedApplicationsOutputSchema,
+    schema: ListOAuthGrantsOutputSchema,
     shows: 'Globex Sync'
   }),
   printsResponse({

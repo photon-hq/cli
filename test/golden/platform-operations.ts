@@ -1,4 +1,5 @@
 import {
+  type ConnectEmailDomainOutput,
   type GetOperationOutput,
   GetOperationOutputSchema,
   type ListOperationsOutput,
@@ -53,7 +54,7 @@ type Resource = Declared<ListResourcesOutput['resources'][number]>
 const operation = (
   operationId: string,
   resourceType: string,
-  state: string,
+  state: Operation['state'],
   fields: Partial<Operation> = {}
 ) =>
   ({
@@ -84,7 +85,7 @@ const resourceRoute = (resource: Resource) =>
   ({
     body: resource,
     method: 'GET',
-    path: `${RESOURCES}/${resource.resourceId}`,
+    path: `${RESOURCES}/${resource.id}`,
     unshown: true
   }) as const satisfies FakeRoute
 
@@ -101,8 +102,8 @@ const smsNumber = {
   abilities: ['sms', 'pstn_voice'],
   createdAt,
   detail: { phoneNumber: PHONE_NUMBER },
+  id: SMS_NUMBER_ID,
   projectId: PROJECT_ID,
-  resourceId: SMS_NUMBER_ID,
   state: 'active',
   type: 'voip_line',
   updatedAt
@@ -112,8 +113,8 @@ const imessageLine = {
   abilities: ['imessage', 'pstn_voice'],
   createdAt,
   detail: { healthy: true, phoneNumber: IMESSAGE_PHONE_NUMBER },
+  id: IMESSAGE_LINE_ID,
   projectId: PROJECT_ID,
-  resourceId: IMESSAGE_LINE_ID,
   state: 'active',
   type: 'cosmos_line',
   updatedAt
@@ -123,8 +124,8 @@ const emailDomain = {
   abilities: ['email'],
   createdAt,
   detail: { domain: DOMAIN, healthy: true },
+  id: EMAIL_DOMAIN_ID,
   projectId: PROJECT_ID,
-  resourceId: EMAIL_DOMAIN_ID,
   state: 'active',
   type: 'email_domain',
   updatedAt
@@ -138,8 +139,8 @@ const telegramBot = {
     url: 'https://t.me/AlexSupportBot',
     username: 'AlexSupportBot'
   },
+  id: TELEGRAM_BOT_ID,
   projectId: PROJECT_ID,
-  resourceId: TELEGRAM_BOT_ID,
   state: 'active',
   type: 'telegram_bot',
   updatedAt
@@ -213,7 +214,7 @@ const listCase = ({
     body: withNewField({
       nextPageToken: 'page-2',
       resources: [withNewField(resource)]
-    }) satisfies Declared<ListResourcesOutput>,
+    } satisfies Declared<ListResourcesOutput>),
     method: 'GET',
     path:
       ability === 'telegram'
@@ -656,7 +657,7 @@ export const PLATFORM_OPERATION_GOLDENS: readonly GoldenCase[] = [
                 : record
             )
           }
-        },
+        } satisfies Declared<ConnectEmailDomainOutput>,
         plantedOn: 'stdout'
       },
       operationRoute(EMAIL_CONNECT_ID, { operation: emailSetupAnswer }),
@@ -702,7 +703,7 @@ export const PLATFORM_OPERATION_GOLDENS: readonly GoldenCase[] = [
             }
           },
           resource: emailDomain
-        },
+        } satisfies Declared<GetOperationOutput>,
         plantedOn: 'stdout'
       },
       emailConnected

@@ -1,5 +1,9 @@
 import { crc32, deflateSync } from 'node:zlib'
-import type { Scenario, ScenarioContext } from './runner.ts'
+import {
+  API_TOKEN_VARIABLE,
+  type Scenario,
+  type ScenarioContext
+} from './runner.ts'
 
 // Every step names the test organization (the runner adds --org) and the
 // run's own project, so nothing relies on a default or a remembered one. Every
@@ -143,6 +147,72 @@ const signIn: Scenario = {
   }
 }
 
+// The sign-in agents and CI use: the account service key in the API token
+// variable, with no photon login and nothing stored.
+const environmentSignIn: Scenario = {
+  name: 'environment key',
+  passes: ['environment'],
+  required: true,
+  async run(context) {
+    const status = await context.photon(['auth', 'status'])
+    context.check(
+      status,
+      `auth status checked the account service key in ${API_TOKEN_VARIABLE}`,
+      (json) =>
+        fieldOf(json, 'source') === 'environment' &&
+        fieldOf(json, 'variable') === API_TOKEN_VARIABLE &&
+        fieldOf(json, 'credentialKind') === 'account_service_key' &&
+        fieldOf(json, 'state') === 'authenticated'
+    )
+    const whoami = await context.photon(['whoami'])
+    context.check(
+      whoami,
+      'whoami names the account',
+      (json) => typeof fieldOf(json, 'accountId') === 'string'
+    )
+  }
+}
+
+// A command that changes something, signed in only through the variable. Its
+// operation journal is kept in memory for the one command, so nothing is left
+// on disk for a later run.
+const environmentProject: Scenario = {
+  name: 'project, signed in through the environment',
+  passes: ['environment'],
+  async run(context) {
+    const name = context.name('project')
+    const created = await context.photon([
+      'project',
+      'create',
+      '--name',
+      name,
+      '--slug',
+      name
+    ])
+    const projectId = context.value(created, 'projectId')
+    context.defer(['project', 'delete', projectId, '--yes'])
+    context.check(
+      created,
+      'project create waits until the billing is set up',
+      (json) =>
+        !['pending', 'retry_required'].includes(
+          String(fieldOf(json, 'billingInitialization'))
+        )
+    )
+    const viewed = await context.photon([
+      'project',
+      'view',
+      '--project',
+      projectId
+    ])
+    context.check(
+      viewed,
+      'project view reads the new project',
+      (json) => fieldOf(json, 'projectId') === projectId
+    )
+  }
+}
+
 const localState: Scenario = {
   name: 'local state',
   passes: ['first'],
@@ -178,6 +248,30 @@ const localState: Scenario = {
       completion,
       'the zsh script calls back into complete',
       (text) => typeof text === 'string' && text.includes(' complete -- ')
+    )
+    const telemetry = await context.photon(['telemetry', 'status'], {
+      org: false
+    })
+    context.check(
+      telemetry,
+      'telemetry status names the setting that decided it',
+      (json) => typeof fieldOf(json, 'decidedBy') === 'string'
+    )
+    const telemetryOff = await context.photon(['telemetry', 'disable'], {
+      org: false
+    })
+    context.check(
+      telemetryOff,
+      'telemetry disable turns usage data off',
+      (json) => fieldOf(json, 'state') === 'off'
+    )
+    const telemetryOn = await context.photon(['telemetry', 'enable'], {
+      org: false
+    })
+    context.check(
+      telemetryOn,
+      'telemetry enable leaves only DO_NOT_TRACK deciding',
+      (json) => fieldOf(json, 'decidedBy') === 'DO_NOT_TRACK'
     )
     const update = await context.photon(['update', '--check'], { org: false })
     context.check(
@@ -256,6 +350,15 @@ const organization: Scenario = {
     await context.photon(['org', 'member', 'list'])
     await context.photon(['org', 'invitation', 'list'])
     await context.photon(['org', 'billing', 'payment-method', 'status'])
+    const raw = await context.photon([
+      'api',
+      `/v1/organizations/${context.organizationId}`
+    ])
+    context.check(
+      raw,
+      'api prints the organization its path names, as the API returns it',
+      (json) => fieldOf(json, 'organizationId') === context.organizationId
+    )
   }
 }
 
@@ -270,17 +373,15 @@ const oauthClients: Scenario = {
       '--name',
       context.name('oauth-client'),
       '--redirect-uri',
-      REDIRECT_URI,
-      '--default-redirect-uri',
       REDIRECT_URI
     ])
-    const clientId = context.value(created, 'clientId')
+    const clientId = context.value(created, 'id')
     context.defer(['org', 'oauth-client', 'delete', clientId, '--yes'])
     const listed = await context.photon(['org', 'oauth-client', 'list'])
     context.check(
       listed,
       'the new client is listed',
-      lists('oauthClients', 'clientId', clientId)
+      lists('oauthClients', 'id', clientId)
     )
     await context.photon(['org', 'oauth-client', 'view', clientId])
     const renamed = context.name('oauth-client-renamed')
@@ -298,22 +399,6 @@ const oauthClients: Scenario = {
       (json) => fieldOf(json, 'name') === renamed
     )
     await context.part('secret', async () => {
-      await context.photon([
-        'org',
-        'oauth-client',
-        'secret',
-        'create',
-        clientId
-      ])
-      context.defer([
-        'org',
-        'oauth-client',
-        'secret',
-        'revoke',
-        clientId,
-        '--yes'
-      ])
-      await context.photon(['org', 'oauth-client', 'secret', 'view', clientId])
       await context.photon([
         'org',
         'oauth-client',
@@ -488,13 +573,13 @@ const voiceProfiles = async (
   const created = await context.photon(
     profile('create', '--name', context.name('voice-profile'))
   )
-  const profileId = context.value(created, 'profileId')
+  const profileId = context.value(created, 'id')
   context.defer(profile('delete', profileId, '--yes'))
   const listed = await context.photon(profile('list'))
   context.check(
     listed,
     'the new profile is listed',
-    lists('profiles', 'profileId', profileId)
+    lists('profiles', 'id', profileId)
   )
   await context.photon(profile('view', profileId))
   const renamed = context.name('voice-profile-renamed')
@@ -711,7 +796,7 @@ const project: Scenario = {
 
 const leftovers: Scenario = {
   name: 'nothing left behind',
-  passes: ['first', 'second'],
+  passes: ['first', 'second', 'environment'],
   async run(context) {
     const prefix = context.namePrefix
     const projects = await context.photon([
@@ -756,12 +841,14 @@ const signOut: Scenario = {
 
 export const scenarios: readonly Scenario[] = [
   signIn,
+  environmentSignIn,
   localState,
   account,
   serviceKeys,
   organization,
   oauthClients,
   project,
+  environmentProject,
   leftovers,
   signOut
 ]

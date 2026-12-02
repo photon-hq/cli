@@ -19,12 +19,13 @@ import { AuthRepository } from '../src/auth/storage/repository.ts'
 import { TokenManager } from '../src/auth/token-manager.ts'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { Declared } from './golden/support.ts'
 
 const temporaryDirectories: string[] = []
 const now = Date.parse('2026-07-30T20:00:00.000Z')
 const WORKOS_REPLAY_WINDOW_MS = 30_000
 
-const refreshedGrant: DeviceTokenOutput = {
+const refreshedGrant = {
   access_token: 'new-access-token',
   expires_in: 300,
   refresh_token: 'new-refresh-token',
@@ -34,7 +35,7 @@ const refreshedGrant: DeviceTokenOutput = {
     id: 'user_grace',
     last_name: 'Hopper'
   }
-}
+} satisfies Declared<DeviceTokenOutput>
 
 const createRepository = async (
   accessTokenExpiresAt: number
@@ -366,7 +367,7 @@ describe('token manager', () => {
         Promise.resolve({
           ...refreshedGrant,
           user: { ...refreshedGrant.user, email: 'grace.example.test' }
-        })
+        } satisfies Declared<DeviceTokenOutput>)
       ),
       now: () => now,
       repository

@@ -10,6 +10,8 @@ export interface CliBuildConfig {
   releaseChannel: 'staging' | 'latest'
   releaseRepository: string
   stateNamespace: string
+  /** Where usage events go: a production build's PostHog host. */
+  telemetryHost?: string
 }
 
 export interface CliPackageIdentity {

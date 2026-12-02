@@ -1,8 +1,14 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import type {
+  GetProjectOutput,
+  ListOrganizationsOutput,
+  ListProjectsOutput
+} from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
+import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -16,21 +22,21 @@ const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
 const CREATED_PROJECT_ID = 'pho_prj_00000000000000000000000002'
 
-const currentProject = (projectId: string) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/avatar.png',
-    firstName: 'Photon',
-    lastName: null
-  },
-  createdAt: timestamp,
-  deletedAt: null,
-  flags: [],
-  name: 'Alpha Project',
-  organizationId: ORGANIZATION_ID,
-  projectId,
-  slug: 'alpha-project',
-  updatedAt: timestamp
-})
+const currentProject = (projectId: string) =>
+  ({
+    agentProfile: {
+      avatarUrl: 'https://images.example.test/avatar.png',
+      firstName: 'Photon',
+      lastName: null
+    },
+    createdAt: timestamp,
+    deletedAt: null,
+    name: 'Alpha Project',
+    organizationId: ORGANIZATION_ID,
+    projectId,
+    slug: 'alpha-project',
+    updatedAt: timestamp
+  }) satisfies Declared<GetProjectOutput>
 
 const earlierProject = (projectId: string) => ({
   ...currentProject(projectId),
@@ -52,7 +58,9 @@ afterEach(async () => {
   )
 })
 
-const startApi = async (project: (projectId: string) => object) => {
+const startApi = async (
+  project: (projectId: string) => Declared<NonNullable<GetProjectOutput>>
+) => {
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost')
     const reply = (status: number, body: unknown) => {
@@ -73,7 +81,7 @@ const startApi = async (project: (projectId: string) => object) => {
           }
         ],
         ownedOrganizationIds: [ORGANIZATION_ID]
-      })
+      } satisfies Declared<ListOrganizationsOutput>)
       return
     }
     if (pathname === `/v1/organizations/${ORGANIZATION_ID}/projects`) {
@@ -81,7 +89,9 @@ const startApi = async (project: (projectId: string) => object) => {
         reply(201, project(CREATED_PROJECT_ID))
         return
       }
-      reply(200, { projects: [project(PROJECT_ID)] })
+      reply(200, {
+        projects: [project(PROJECT_ID)]
+      } satisfies Declared<ListProjectsOutput>)
       return
     }
     if (pathname === `/v1/projects/${PROJECT_ID}`) {

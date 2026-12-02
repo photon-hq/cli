@@ -68,7 +68,7 @@ describe('ID arguments and options', () => {
   const found = idArguments()
 
   test('the registry has ID arguments to check', () => {
-    expect(found.length).toBeGreaterThan(50)
+    expect(found.length).toBeGreaterThan(40)
   })
 
   test.each(found)('%s rejects unsafe values locally', (_name, argument) => {

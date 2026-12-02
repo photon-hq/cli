@@ -1,22 +1,31 @@
-import { ApiError, TransportError } from '@photon-ai/api'
+import {
+  ApiError,
+  type CreateOrganizationOauthClientOutput,
+  type GetOrganizationOauthClientOutput,
+  type ListOAuthGrantsOutput,
+  type ListOrganizationOauthClientsOutput,
+  type RotateOrganizationOauthClientSecretOutput,
+  TransportError
+} from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { OauthScopeCatalog } from '../src/oauth/scope-catalog.ts'
 import {
   type OauthCatalogScope,
   type OauthRawScope,
   type OauthScope,
   OauthService
 } from '../src/oauth/service.ts'
+import { type Declared, withNewField } from './golden/support.ts'
 import {
   asProjectScope,
   cliInvoker,
-  createAuthenticatedConfig
+  createAuthenticatedConfig,
+  terminalInvoker
 } from './project-test-support.ts'
 
 const timestamp = '2026-08-07T04:24:09.000Z'
-const applicationId = 'connect_app_123'
-const authorizationId = 'authorized_connect_app_123'
 const clientId = 'client_123'
 const plaintextSecret = 'oauth-secret-value'
 const apiOrigin = 'https://api.example.test'
@@ -32,56 +41,89 @@ const supportedScopes = [
   'account:read',
   'project:read'
 ]
+const describedScopes = {
+  scopes: [
+    { description: null, name: 'openid' },
+    { description: 'View account profile.', name: 'account:read' },
+    {
+      description: 'View non-sensitive project settings.',
+      name: 'project:read'
+    }
+  ]
+}
 
-const oauthClientFixture = {
-  clientId,
+const oauthClientFixture = withNewField({
   createdAt: timestamp,
   description: 'Connects Acme to Photon',
-  futureField: 'from-a-newer-api',
+  id: clientId,
   name: 'Acme Integration',
-  redirectUris: [
-    { default: true, uri: 'https://acme.example/callback' },
-    { default: false, uri: 'http://localhost:3000/callback' }
-  ],
+  previousSecret: {
+    expiresAt: '2026-08-07T05:24:09.000Z',
+    hint: '…beef00'
+  },
+  redirectUris: ['https://acme.example/callback'],
   scopes: ['account:read', 'project:read'],
+  secretHint: '…c0ffee',
   updatedAt: timestamp
+} satisfies Declared<GetOrganizationOauthClientOutput>)
+
+const twoRedirectClient = {
+  ...oauthClientFixture,
+  redirectUris: [
+    'https://acme.example/callback',
+    'http://localhost:3000/callback'
+  ]
 }
 
-const oauthConnectionFixture = {
-  application: {
-    applicationType: 'web',
-    clientId,
-    createdAt: timestamp,
-    description: 'Connects Acme to Photon',
-    futureField: 'from-a-newer-api',
-    id: applicationId,
-    isFirstParty: false,
+const createdClientFixture = withNewField({
+  createdAt: timestamp,
+  description: 'Connects Acme to Photon',
+  id: clientId,
+  name: 'Acme Integration',
+  previousSecret: null,
+  redirectUris: ['https://acme.example/callback'],
+  scopes: ['account:read', 'project:read'],
+  secret: plaintextSecret,
+  secretHint: '…c0ffee',
+  updatedAt: timestamp
+} satisfies Declared<CreateOrganizationOauthClientOutput>)
+
+const grantId = 'pho_grt_01h455vb4pex5vsknk084sn02q'
+const secondGrantId = 'pho_grt_01h455vb4pex5vsknk084sn02r'
+const grantOrganizationId = 'pho_org_00000000000000000000000001'
+const grantProjectId = 'pho_prj_00000000000000000000000001'
+
+const grant = withNewField({
+  client: {
+    id: clientId,
+    idHost: null,
     name: 'Acme Integration',
-    redirectUris: oauthClientFixture.redirectUris,
-    scopes: oauthClientFixture.scopes,
-    updatedAt: timestamp,
-    usesPkce: true
+    privacyPolicyUrl: null,
+    redirectHost: 'acme.example',
+    source: 'developer_app',
+    termsOfServiceUrl: null,
+    verified: false,
+    websiteUrl: 'https://acme.example'
   },
-  authorizationId,
-  futureField: 'from-a-newer-api',
-  grantedScopes: ['account:read'],
-  oauthResource: 'https://api.example.test'
-}
+  createdAt: timestamp,
+  id: grantId,
+  organizationId: grantOrganizationId,
+  projectScope: { mode: 'all' },
+  scopes: ['account:read', 'project:read']
+} satisfies Declared<ListOAuthGrantsOutput['grants'][number]>)
 
-const clientSecretFixture = {
-  current: {
-    createdAt: timestamp,
-    futureField: 'from-a-newer-api',
-    hint: '…c0ffee',
-    lastUsedAt: null
-  },
-  previous: {
-    createdAt: '2026-08-01T04:24:09.000Z',
-    hint: '…beef00',
-    lastUsedAt: timestamp,
-    validUntil: '2026-08-07T05:24:09.000Z'
-  }
-}
+const grants = {
+  grants: [
+    grant,
+    {
+      ...grant,
+      client: { ...grant.client, id: 'client_456', name: null },
+      id: secondGrantId,
+      projectScope: { mode: 'selected', projectIds: [grantProjectId] }
+    }
+  ],
+  nextPageToken: 'grant-page-2'
+} satisfies Declared<ListOAuthGrantsOutput>
 
 const discoveryFetch = (resource = apiOrigin, authorizationServer = issuer) =>
   vi.fn<typeof globalThis.fetch>((input) => {
@@ -116,18 +158,10 @@ interface OauthMocks {
   deleteOauthClient: ReturnType<
     typeof vi.fn<OauthScope['deleteOrganizationOauthClient']>
   >
-  deleteOauthClientSecret: ReturnType<
-    typeof vi.fn<OauthScope['deleteOrganizationOauthClientSecret']>
-  >
   getOauthClient: ReturnType<
     typeof vi.fn<OauthScope['getOrganizationOauthClient']>
   >
-  getOauthClientSecret: ReturnType<
-    typeof vi.fn<OauthScope['getOrganizationOauthClientSecret']>
-  >
-  listAuthorizedApplications: ReturnType<
-    typeof vi.fn<OauthScope['listAuthorizedApplications']>
-  >
+  listOAuthGrants: ReturnType<typeof vi.fn<OauthScope['listOAuthGrants']>>
   listOauthClients: ReturnType<
     typeof vi.fn<OauthScope['listOrganizationOauthClients']>
   >
@@ -138,16 +172,11 @@ interface OauthMocks {
     typeof vi.fn<OauthRawScope['getOrganizationOauthClient']>
   >
   rawScope: OauthRawScope
-  revokeAuthorizedApplication: ReturnType<
-    typeof vi.fn<OauthScope['revokeAuthorizedApplication']>
-  >
+  revokeOAuthGrant: ReturnType<typeof vi.fn<OauthScope['revokeOAuthGrant']>>
   rotateOauthClientSecret: ReturnType<
     typeof vi.fn<OauthScope['rotateOrganizationOauthClientSecret']>
   >
   scope: OauthScope
-  setupOauthClientSecret: ReturnType<
-    typeof vi.fn<OauthScope['setupOrganizationOauthClientSecret']>
-  >
   updateOauthClient: ReturnType<
     typeof vi.fn<OauthScope['updateOrganizationOauthClient']>
   >
@@ -155,48 +184,37 @@ interface OauthMocks {
 
 const oauthMocks = (): OauthMocks => {
   const createOauthClient = vi.fn<OauthScope['createOrganizationOauthClient']>(
-    () => Promise.resolve(oauthClientFixture)
+    () => Promise.resolve(createdClientFixture)
   )
-  const setupOauthClientSecret = vi.fn<
-    OauthScope['setupOrganizationOauthClientSecret']
-  >(() => Promise.resolve({ value: plaintextSecret }))
   const rotateOauthClientSecret = vi.fn<
     OauthScope['rotateOrganizationOauthClientSecret']
   >(() =>
     Promise.resolve({
-      previousSecretValidUntil: '2026-08-07T05:24:09.000Z',
-      value: plaintextSecret
-    })
+      secret: plaintextSecret
+    } satisfies Declared<RotateOrganizationOauthClientSecretOutput>)
   )
   const deleteOauthClient = vi.fn<OauthScope['deleteOrganizationOauthClient']>(
-    () =>
-      Promise.resolve({
-        operationId: '1f0c2e3d-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
-        status: 'deleted'
-      })
+    () => Promise.resolve(undefined)
   )
-  const deleteOauthClientSecret = vi.fn<
-    OauthScope['deleteOrganizationOauthClientSecret']
-  >(() => Promise.resolve(undefined))
   const getOauthClient = vi.fn<OauthScope['getOrganizationOauthClient']>(() =>
     Promise.resolve(oauthClientFixture)
   )
-  const getOauthClientSecret = vi.fn<
-    OauthScope['getOrganizationOauthClientSecret']
-  >(() => Promise.resolve(clientSecretFixture))
-  const listAuthorizedApplications = vi.fn<
-    OauthScope['listAuthorizedApplications']
-  >(() =>
-    Promise.resolve({
-      authorizedApplications: [oauthConnectionFixture],
-      listMetadata: { after: 'connect_app_next', before: null }
-    })
-  )
   const listOauthClients = vi.fn<OauthScope['listOrganizationOauthClients']>(
-    () => Promise.resolve({ oauthClients: [oauthClientFixture] })
+    () =>
+      Promise.resolve({
+        oauthClients: [oauthClientFixture]
+      } satisfies Declared<ListOrganizationOauthClientsOutput>)
+  )
+  const listOAuthGrants = vi.fn<OauthScope['listOAuthGrants']>(() =>
+    Promise.resolve(grants)
+  )
+  const revokeOAuthGrant = vi.fn<OauthScope['revokeOAuthGrant']>(() =>
+    Promise.resolve(undefined)
   )
   const listOauthScopes = vi.fn<OauthCatalogScope['listOauthScopes']>(() =>
-    Promise.resolve({ scopes: supportedScopes })
+    Promise.resolve({
+      scopes: supportedScopes
+    } satisfies OauthScopeCatalog)
   )
   const updateOauthClient = vi.fn<OauthScope['updateOrganizationOauthClient']>(
     () => Promise.resolve(oauthClientFixture)
@@ -210,37 +228,28 @@ const oauthMocks = (): OauthMocks => {
         status: 200
       })
   )
-  const revokeAuthorizedApplication = vi.fn<
-    OauthScope['revokeAuthorizedApplication']
-  >(() => Promise.resolve(undefined))
   return {
     catalogScope: { listOauthScopes },
     createOauthClient,
     deleteOauthClient,
-    deleteOauthClientSecret,
     getOauthClient,
-    getOauthClientSecret,
-    listAuthorizedApplications,
+    listOAuthGrants,
     listOauthClients,
     listOauthScopes,
     rawGetOauthClient,
     rawScope: { getOrganizationOauthClient: rawGetOauthClient },
-    revokeAuthorizedApplication,
+    revokeOAuthGrant,
     rotateOauthClientSecret,
     scope: {
       createOrganizationOauthClient: createOauthClient,
       deleteOrganizationOauthClient: deleteOauthClient,
-      deleteOrganizationOauthClientSecret: deleteOauthClientSecret,
       getOrganizationOauthClient: getOauthClient,
-      getOrganizationOauthClientSecret: getOauthClientSecret,
-      listAuthorizedApplications,
+      listOAuthGrants,
       listOrganizationOauthClients: listOauthClients,
-      revokeAuthorizedApplication,
+      revokeOAuthGrant,
       rotateOrganizationOauthClientSecret: rotateOauthClientSecret,
-      setupOrganizationOauthClientSecret: setupOauthClientSecret,
       updateOrganizationOauthClient: updateOauthClient
     },
-    setupOauthClientSecret,
     updateOauthClient
   }
 }
@@ -255,13 +264,23 @@ const createInvoke = async (
       : new URL(overrides.baseUrl).origin
   )
   const mocks = oauthMocks()
+  const options = {
+    oauthCatalogScope: mocks.catalogScope,
+    oauthRawScope: mocks.rawScope,
+    oauthScope: mocks.scope,
+    ...overrides
+  }
   return {
-    invoke: cliInvoker(authenticated.configDirectory, asProjectScope({}), {
-      oauthCatalogScope: mocks.catalogScope,
-      oauthRawScope: mocks.rawScope,
-      oauthScope: mocks.scope,
-      ...overrides
-    }),
+    invoke: cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      options
+    ),
+    invokeText: terminalInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      options
+    ),
     mocks
   }
 }
@@ -275,6 +294,47 @@ describe('OAuth CLI', () => {
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual({ scopes: supportedScopes })
     expect(mocks.listOauthScopes).toHaveBeenCalledWith({}, undefined)
+  })
+
+  test('lists each scope of the string form under SCOPE', async () => {
+    const { invokeText } = await createInvoke()
+
+    const result = await invokeText(['account', 'oauth', 'scope', 'list'])
+
+    expect(result.exitCodes).toEqual([])
+    expect(result.stdout).toBe(['SCOPE', ...supportedScopes, ''].join('\n'))
+  })
+
+  test('lists the names and descriptions of the object form', async () => {
+    const { invoke, invokeText, mocks } = await createInvoke()
+    mocks.listOauthScopes.mockResolvedValue(describedScopes)
+
+    const json = await invoke(['account', 'oauth', 'scope', 'list'])
+    const text = await invokeText(['account', 'oauth', 'scope', 'list'])
+
+    expect(json.exitCodes).toEqual([])
+    expect(JSON.parse(json.stdout)).toEqual(describedScopes)
+    expect(text.exitCodes).toEqual([])
+    expect(text.stdout).toBe(
+      [
+        'SCOPE         DESCRIPTION',
+        'openid        —',
+        'account:read  View account profile.',
+        'project:read  View non-sensitive project settings.',
+        ''
+      ].join('\n')
+    )
+  })
+
+  test('leaves the DESCRIPTION column out when no scope has a description', async () => {
+    const { invokeText, mocks } = await createInvoke()
+    mocks.listOauthScopes.mockResolvedValue({
+      scopes: [{ description: null, name: 'openid' }, { name: 'account:read' }]
+    })
+
+    const text = await invokeText(['account', 'oauth', 'scope', 'list'])
+
+    expect(text.stdout).toBe(['SCOPE', 'openid', 'account:read', ''].join('\n'))
   })
 
   test('opens a discovered authorization request for an owned client', async () => {
@@ -340,11 +400,12 @@ describe('OAuth CLI', () => {
 
   test('prints an authorization URL without opening a browser', async () => {
     const browserLauncher = vi.fn(() => Promise.resolve())
-    const { invoke } = await createInvoke({
+    const { invoke, mocks } = await createInvoke({
       baseUrl: apiOrigin,
       browserLauncher,
       fetch: discoveryFetch()
     })
+    mocks.getOauthClient.mockResolvedValueOnce(twoRedirectClient)
 
     const printed = await invoke([
       'org',
@@ -365,6 +426,27 @@ describe('OAuth CLI', () => {
         scopes: ['openid', 'account:read']
       }
     })
+    expect(browserLauncher).not.toHaveBeenCalled()
+  })
+
+  test('asks which redirect URI to use when the client has more than one', async () => {
+    const browserLauncher = vi.fn(() => Promise.resolve())
+    const { invoke, mocks } = await createInvoke({
+      baseUrl: apiOrigin,
+      browserLauncher,
+      fetch: discoveryFetch()
+    })
+    mocks.getOauthClient.mockResolvedValueOnce(twoRedirectClient)
+
+    const result = await invoke(['org', 'oauth-client', 'authorize', clientId])
+
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: {
+        code: 'ARGUMENT_VALIDATION',
+        detail: `OAuth client ${clientId} has 2 redirect URIs, so pass --redirect-uri with the one to use: https://acme.example/callback, http://localhost:3000/callback.`
+      }
+    })
+    expect(result.exitCodes).toEqual([2])
     expect(browserLauncher).not.toHaveBeenCalled()
   })
 
@@ -418,7 +500,9 @@ describe('OAuth CLI', () => {
       baseUrl: apiOrigin,
       fetch: discoveryFetch()
     })
-    mocks.listOauthScopes.mockResolvedValueOnce({ scopes: ['openid'] })
+    mocks.listOauthScopes.mockResolvedValueOnce({
+      scopes: ['openid']
+    } satisfies OauthScopeCatalog)
 
     const rejected = await invoke([
       'org',
@@ -429,6 +513,42 @@ describe('OAuth CLI', () => {
       'account:read',
       '--no-browser'
     ])
+    expect(JSON.parse(rejected.stdout)).toMatchObject({
+      error: {
+        code: 'OAUTH_SCOPE_UNAVAILABLE',
+        detail: 'Unavailable scopes: account:read.'
+      }
+    })
+    expect(rejected.exitCodes).toEqual([1])
+  })
+
+  test('compares requested scopes with the names in the object form', async () => {
+    const { invoke, mocks } = await createInvoke({
+      baseUrl: apiOrigin,
+      fetch: discoveryFetch()
+    })
+    mocks.listOauthScopes.mockResolvedValue(describedScopes)
+    const authorize = (scope: string) =>
+      invoke([
+        'org',
+        'oauth-client',
+        'authorize',
+        clientId,
+        '--scope',
+        scope,
+        '--no-browser'
+      ])
+
+    const printed = await authorize('project:read')
+    expect(printed.exitCodes).toEqual([])
+    expect(JSON.parse(printed.stdout)).toMatchObject({
+      authorization: { scopes: ['openid', 'project:read'] }
+    })
+
+    mocks.listOauthScopes.mockResolvedValue({
+      scopes: [{ description: null, name: 'openid' }]
+    })
+    const rejected = await authorize('account:read')
     expect(JSON.parse(rejected.stdout)).toMatchObject({
       error: {
         code: 'OAUTH_SCOPE_UNAVAILABLE',
@@ -460,108 +580,6 @@ describe('OAuth CLI', () => {
     )
   })
 
-  test('lists and revokes connected OAuth applications', async () => {
-    const { invoke, mocks } = await createInvoke()
-
-    const listed = await invoke([
-      'account',
-      'oauth',
-      'connection',
-      'list',
-      '--page-token',
-      'connect_app_cursor',
-      '--limit',
-      '25',
-      '--order',
-      'desc'
-    ])
-    expect(JSON.parse(listed.stdout)).toEqual({
-      authorizedApplications: [oauthConnectionFixture],
-      listMetadata: { after: 'connect_app_next', before: null }
-    })
-    expect(mocks.listAuthorizedApplications).toHaveBeenCalledWith(
-      {
-        query: {
-          after: 'connect_app_cursor',
-          limit: 25,
-          order: 'desc'
-        }
-      },
-      undefined
-    )
-
-    const invalid = await invoke([
-      'account',
-      'oauth',
-      'connection',
-      'list',
-      '--limit',
-      '101'
-    ])
-    expect(JSON.parse(invalid.stdout)).toMatchObject({
-      error: { code: 'ARGUMENT_VALIDATION' }
-    })
-    expect(invalid.exitCodes).toEqual([2])
-    expect(mocks.listAuthorizedApplications).toHaveBeenCalledOnce()
-
-    const invalidId = await invoke([
-      'account',
-      'oauth',
-      'connection',
-      'revoke',
-      'client_not_an_application',
-      '--yes'
-    ])
-    expect(JSON.parse(invalidId.stdout)).toMatchObject({
-      error: { code: 'ARGUMENT_VALIDATION' }
-    })
-    expect(invalidId.exitCodes).toEqual([2])
-    expect(mocks.revokeAuthorizedApplication).not.toHaveBeenCalled()
-
-    const revoked = await invoke([
-      'account',
-      'oauth',
-      'connection',
-      'revoke',
-      applicationId,
-      '--yes'
-    ])
-    expect(JSON.parse(revoked.stdout)).toEqual({ applicationId, revoked: true })
-    expect(mocks.revokeAuthorizedApplication).toHaveBeenCalledWith(
-      { path: { applicationId } },
-      undefined
-    )
-  })
-
-  test('keeps the code of a missing connection', async () => {
-    const { invoke, mocks } = await createInvoke()
-    mocks.revokeAuthorizedApplication.mockRejectedValueOnce(
-      new ApiError('missing connection', {
-        body: { code: 'NOT_FOUND' },
-        headers: new Headers(),
-        operationId: 'revokeAuthorizedApplication',
-        status: 404
-      })
-    )
-
-    const result = await invoke([
-      'account',
-      'oauth',
-      'connection',
-      'revoke',
-      applicationId,
-      '--yes'
-    ])
-
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      error: {
-        code: 'NOT_FOUND',
-        problem: { code: 'NOT_FOUND', status: 404 }
-      }
-    })
-    expect(result.exitCodes).toEqual([1])
-  })
-
   test('creates a client with repeatable redirect URIs and scopes', async () => {
     const { invoke, mocks } = await createInvoke()
 
@@ -577,8 +595,6 @@ describe('OAuth CLI', () => {
       'https://acme.example/callback',
       '--redirect-uri',
       'http://localhost:3000/callback',
-      '--default-redirect-uri',
-      'https://acme.example/callback',
       '--scope',
       'account:read',
       '--scope',
@@ -586,37 +602,134 @@ describe('OAuth CLI', () => {
     ])
 
     expect(result.exitCodes).toEqual([])
-    expect(JSON.parse(result.stdout)).toHaveProperty('clientId', clientId)
+    expect(JSON.parse(result.stdout)).toEqual(createdClientFixture)
     expect(mocks.createOauthClient).toHaveBeenCalledWith(
       {
         body: {
           description: 'Connects Acme to Photon',
           name: 'Acme Integration',
-          redirectUris: oauthClientFixture.redirectUris,
+          redirectUris: twoRedirectClient.redirectUris,
           scopes: ['account:read', 'project:read']
         },
-        headers: { 'idempotency-key': expect.stringMatching(UUID_PATTERN) },
+        headers: { idempotencyKey: expect.stringMatching(UUID_PATTERN) },
         path: { organizationId: 'pho_org_00000000000000000000000001' }
       },
       undefined
     )
+    expect(result.stderr).toContain('cannot be retrieved again')
+    expect(result.stderr).not.toContain(plaintextSecret)
   })
 
-  test('rejects unsafe or inconsistent redirect URIs before HTTP', async () => {
+  test('shows the secret Photon issues with a new client', async () => {
+    const { invokeText } = await createInvoke()
+
+    const result = await invokeText([
+      'org',
+      'oauth-client',
+      'create',
+      '--name',
+      'Acme Integration',
+      '--redirect-uri',
+      'https://acme.example/callback'
+    ])
+
+    expect(result.exitCodes).toEqual([])
+    expect(result.stdout).toContain(plaintextSecret)
+    expect(result.stdout).toContain(clientId)
+    expect(result.stderr).toContain('cannot be retrieved again')
+  })
+
+  test('takes --default-redirect-uri only to warn that it has no effect', async () => {
+    const { invoke, mocks } = await createInvoke()
+    const warning =
+      'Warning: --default-redirect-uri has no effect: Photon keeps no default redirect URI.'
+
+    const created = await invoke([
+      'org',
+      'oauth-client',
+      'create',
+      '--name',
+      'Acme Integration',
+      '--redirect-uri',
+      'https://acme.example/callback',
+      '--default-redirect-uri',
+      'https://acme.example/callback'
+    ])
+    const updated = await invoke([
+      'org',
+      'oauth-client',
+      'update',
+      clientId,
+      '--default-redirect-uri',
+      'https://acme.example/callback'
+    ])
+
+    expect(created.exitCodes).toEqual([])
+    expect(created.stderr).toContain(warning)
+    expect(mocks.createOauthClient.mock.calls[0]?.[0].body).toEqual({
+      name: 'Acme Integration',
+      redirectUris: ['https://acme.example/callback'],
+      scopes: []
+    })
+    expect(updated.stderr).toContain(warning)
+  })
+
+  test('fails an update that passes only --default-redirect-uri and points to --redirect-uri', async () => {
+    const { invoke, mocks } = await createInvoke()
+    const warning =
+      'Warning: --default-redirect-uri has no effect: Photon keeps no default redirect URI.'
+
+    const updated = await invoke([
+      'org',
+      'oauth-client',
+      'update',
+      clientId,
+      '--default-redirect-uri',
+      'https://acme.example/callback'
+    ])
+    const renamed = await invoke([
+      'org',
+      'oauth-client',
+      'update',
+      clientId,
+      '--name',
+      'Acme Integration',
+      '--default-redirect-uri',
+      'https://acme.example/callback'
+    ])
+
+    expect(updated.exitCodes).toEqual([2])
+    expect(updated.stderr).toContain(warning)
+    expect(JSON.parse(updated.stdout)).toMatchObject({
+      error: {
+        code: 'ARGUMENT_VALIDATION',
+        detail:
+          'This update has nothing to change. To change the redirect URIs, pass the full set with --redirect-uri, once per URI.',
+        next: [
+          {
+            description: 'See the redirect URIs the OAuth client has now',
+            run: `${CLI_NAME} org oauth-client view ${clientId}`
+          }
+        ]
+      }
+    })
+    expect(renamed.exitCodes).toEqual([])
+    expect(mocks.updateOauthClient).toHaveBeenCalledTimes(1)
+    expect(mocks.updateOauthClient.mock.calls[0]?.[0].body).toEqual({
+      name: 'Acme Integration'
+    })
+  })
+
+  test('rejects unsafe or repeated redirect URIs before HTTP', async () => {
     const { invoke, mocks } = await createInvoke()
 
     for (const args of [
-      [
-        '--redirect-uri',
-        'http://example.com/callback',
-        '--default-redirect-uri',
-        'http://example.com/callback'
-      ],
+      ['--redirect-uri', 'http://example.com/callback'],
       [
         '--redirect-uri',
         'https://acme.example/callback',
-        '--default-redirect-uri',
-        'https://different.example/callback'
+        '--redirect-uri',
+        'https://acme.example/callback'
       ]
     ]) {
       // biome-ignore lint/performance/noAwaitInLoops: each case verifies an independent CLI invocation.
@@ -647,8 +760,6 @@ describe('OAuth CLI', () => {
       '--name',
       'IPv6 client',
       '--redirect-uri',
-      redirectUri,
-      '--default-redirect-uri',
       redirectUri
     ])
 
@@ -657,10 +768,10 @@ describe('OAuth CLI', () => {
       {
         body: {
           name: 'IPv6 client',
-          redirectUris: [{ default: true, uri: redirectUri }],
+          redirectUris: [redirectUri],
           scopes: []
         },
-        headers: { 'idempotency-key': expect.stringMatching(UUID_PATTERN) },
+        headers: { idempotencyKey: expect.stringMatching(UUID_PATTERN) },
         path: { organizationId: 'pho_org_00000000000000000000000001' }
       },
       undefined
@@ -680,8 +791,6 @@ describe('OAuth CLI', () => {
       '--clear-description',
       '--clear-scopes',
       '--redirect-uri',
-      'https://new.example/callback',
-      '--default-redirect-uri',
       'https://new.example/callback'
     ])
 
@@ -691,9 +800,7 @@ describe('OAuth CLI', () => {
         body: {
           description: null,
           name: 'Updated client',
-          redirectUris: [
-            { default: true, uri: 'https://new.example/callback' }
-          ],
+          redirectUris: ['https://new.example/callback'],
           scopes: []
         },
         headers: { 'if-match': oauthClientEtag },
@@ -794,10 +901,7 @@ describe('OAuth CLI', () => {
       clientId,
       '--yes'
     ])
-    expect(JSON.parse(deleted.stdout)).toEqual({
-      operationId: '1f0c2e3d-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
-      status: 'deleted'
-    })
+    expect(JSON.parse(deleted.stdout)).toEqual({ clientId, deleted: true })
     expect(mocks.deleteOauthClient).toHaveBeenCalledWith(
       {
         path: { clientId, organizationId: 'pho_org_00000000000000000000000001' }
@@ -808,8 +912,7 @@ describe('OAuth CLI', () => {
 
   test.each([
     [['delete', clientId], 'deleteOauthClient'],
-    [['secret', 'rotate', clientId], 'rotateOauthClientSecret'],
-    [['secret', 'revoke', clientId], 'deleteOauthClientSecret']
+    [['secret', 'rotate', clientId], 'rotateOauthClientSecret']
   ] as const)(
     "writes the organization into the rerun of %j when it didn't come from --org",
     async (args, mutation) => {
@@ -833,61 +936,12 @@ describe('OAuth CLI', () => {
     }
   )
 
-  test('reports a deletion still waiting for provider cleanup as pending', async () => {
-    const { invoke, mocks } = await createInvoke()
-    mocks.deleteOauthClient.mockResolvedValueOnce({
-      operationId: '1f0c2e3d-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
-      status: 'cleanup_required'
-    })
-
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'delete',
-      clientId,
-      '--yes'
-    ])
-    expect(JSON.parse(result.stdout)).toEqual({
-      operationId: '1f0c2e3d-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
-      status: 'cleanup_required'
-    })
-    expect(result.stderr).toContain('provider cleanup is still pending')
-  })
-
-  test('views, creates, rotates, and force-revokes the client secret', async () => {
+  test('rotates the client secret, and with --emergency stops the current one now', async () => {
     const { invoke, mocks } = await createInvoke()
     const path = {
       clientId,
       organizationId: 'pho_org_00000000000000000000000001'
     }
-
-    const viewed = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'view',
-      clientId
-    ])
-    expect(JSON.parse(viewed.stdout)).toEqual(clientSecretFixture)
-    expect(mocks.getOauthClientSecret).toHaveBeenCalledWith({ path }, undefined)
-
-    const created = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'create',
-      clientId
-    ])
-    expect(JSON.parse(created.stdout)).toEqual({ value: plaintextSecret })
-    expect(mocks.setupOauthClientSecret).toHaveBeenCalledWith(
-      {
-        headers: { 'idempotency-key': expect.stringMatching(UUID_PATTERN) },
-        path
-      },
-      undefined
-    )
-    expect(created.stderr).toContain('cannot be retrieved again')
-    expect(created.stderr).not.toContain(plaintextSecret)
 
     const rotated = await invoke([
       'org',
@@ -897,18 +951,16 @@ describe('OAuth CLI', () => {
       clientId,
       '--yes'
     ])
-    expect(JSON.parse(rotated.stdout)).toEqual({
-      previousSecretValidUntil: '2026-08-07T05:24:09.000Z',
-      value: plaintextSecret
-    })
+    expect(JSON.parse(rotated.stdout)).toEqual({ secret: plaintextSecret })
     expect(mocks.rotateOauthClientSecret).toHaveBeenLastCalledWith(
       {
-        body: { mode: 'normal' },
-        headers: { 'idempotency-key': expect.stringMatching(UUID_PATTERN) },
+        body: { expirePreviousSecretIn: 3600 },
+        headers: { idempotencyKey: expect.stringMatching(UUID_PATTERN) },
         path
       },
       undefined
     )
+    expect(rotated.stderr).toContain('cannot be retrieved again')
     expect(rotated.stderr).not.toContain(plaintextSecret)
 
     await invoke([
@@ -921,114 +973,21 @@ describe('OAuth CLI', () => {
       '--yes'
     ])
     expect(mocks.rotateOauthClientSecret).toHaveBeenLastCalledWith(
-      expect.objectContaining({ body: { mode: 'emergency' } }),
-      undefined
-    )
-
-    const revoked = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'revoke',
-      clientId,
-      '--yes'
-    ])
-    expect(JSON.parse(revoked.stdout)).toEqual({ clientId, revoked: true })
-    expect(mocks.deleteOauthClientSecret).toHaveBeenCalledWith(
-      { path },
+      expect.objectContaining({ body: { expirePreviousSecretIn: 0 } }),
       undefined
     )
   })
 
-  test('refuses the old secret ID argument instead of revoking the current secret', async () => {
-    const { invoke, mocks } = await createInvoke()
+  test('shows the secret hint and the previous secret on the client', async () => {
+    const { invokeText } = await createInvoke()
 
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'revoke',
-      clientId,
-      'secret_old',
-      '--yes'
-    ])
+    const viewed = await invokeText(['org', 'oauth-client', 'view', clientId])
 
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      error: {
-        code: 'ARGUMENT_VALIDATION',
-        detail: expect.stringContaining('not a secret ID')
-      }
-    })
-    expect(result.exitCodes).toEqual([2])
-    expect(mocks.deleteOauthClientSecret).not.toHaveBeenCalled()
-  })
-
-  test('reports several secret IDs the way it reports one', async () => {
-    const { invoke, mocks } = await createInvoke()
-    const revoke = ['org', 'oauth-client', 'secret', 'revoke', clientId]
-
-    const one = await invoke([...revoke, 'secret_old', '--yes'])
-    const several = await invoke([
-      ...revoke,
-      'secret_old',
-      'secret_older',
-      '--yes'
-    ])
-
-    expect(several.stderr).toBe(one.stderr)
-    expect(several.exitCodes).toEqual([2])
-    expect(mocks.deleteOauthClientSecret).not.toHaveBeenCalled()
-  })
-
-  test('lists the one-secret issue once beside another invalid argument', async () => {
-    const { invoke } = await createInvoke()
-
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'revoke',
-      clientId,
-      'secret_old',
-      'secret_older',
-      '--yes',
-      '--bogus'
-    ])
-
-    const { issues } = JSON.parse(result.stdout).error as {
-      issues: { message: string }[]
-    }
-    expect(
-      issues.filter(({ message }) => message.includes('not a secret ID'))
-    ).toHaveLength(1)
-    expect(issues).toHaveLength(2)
-    expect(result.exitCodes).toEqual([2])
-  })
-
-  test('keeps the next steps an argument error brings', async () => {
-    const { invoke } = await createInvoke()
-
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'revoke',
-      clientId,
-      'secret_old',
-      '--yes'
-    ])
-
-    expect(JSON.parse(result.stdout).error.next).toEqual([
-      {
-        description: 'See the secret',
-        run: `${CLI_NAME} org oauth-client secret view <client-id>`
-      },
-      {
-        description: 'Revoke it',
-        run: `${CLI_NAME} org oauth-client secret revoke <client-id>`
-      }
-    ])
-    expect(result.exitCodes).toEqual([2])
+    expect(viewed.exitCodes).toEqual([])
+    expect(viewed.stdout).toContain('…c0ffee')
+    expect(viewed.stdout).toContain(
+      '…beef00, works until 2026-08-07T05:24:09.000Z'
+    )
   })
 
   test("names this build's command in an argument error's help hint", async () => {
@@ -1038,9 +997,10 @@ describe('OAuth CLI', () => {
       'org',
       'oauth-client',
       'secret',
-      'view',
+      'rotate',
       clientId,
-      'secret_old'
+      'secret_old',
+      '--yes'
     ])
 
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -1050,39 +1010,12 @@ describe('OAuth CLI', () => {
         next: [
           {
             description: 'See the valid options',
-            run: `${CLI_NAME} org oauth-client secret view --help`
+            run: `${CLI_NAME} org oauth-client secret rotate --help`
           }
         ]
       }
     })
     expect(result.exitCodes).toEqual([2])
-  })
-
-  test('refuses a secret ID passed after the option terminator', async () => {
-    const { invoke, mocks } = await createInvoke()
-
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'revoke',
-      clientId,
-      '--yes',
-      '--',
-      'secret_old'
-    ])
-
-    expect(result.stderr).toContain('ARGUMENT_VALIDATION')
-    expect(result.stderr).toContain('not a secret ID')
-    expect(result.stderr).toContain(
-      `1. See the secret: ${CLI_NAME} org oauth-client secret view <client-id>`
-    )
-    expect(result.stderr).toContain(
-      `2. Revoke it: ${CLI_NAME} org oauth-client secret revoke <client-id>`
-    )
-    expect(result.stderr).not.toContain('See the valid options')
-    expect(result.exitCodes).toEqual([2])
-    expect(mocks.deleteOauthClientSecret).not.toHaveBeenCalled()
   })
 
   test('keeps the step an invalid idempotency key brings', async () => {
@@ -1092,10 +1025,11 @@ describe('OAuth CLI', () => {
       'org',
       'oauth-client',
       'secret',
-      'create',
+      'rotate',
       clientId,
       '--idempotency-key',
-      'bad key'
+      'bad key',
+      '--yes'
     ])
 
     expect(JSON.parse(result.stdout).error.next).toEqual([
@@ -1105,62 +1039,23 @@ describe('OAuth CLI', () => {
       }
     ])
     expect(result.exitCodes).toEqual([2])
-    expect(mocks.setupOauthClientSecret).not.toHaveBeenCalled()
+    expect(mocks.rotateOauthClientSecret).not.toHaveBeenCalled()
   })
 
-  test('reports the API problem when a client has a secret already, or none to rotate', async () => {
+  test('reports the API problem when Photon refuses a rotation', async () => {
     const { invoke, mocks } = await createInvoke()
-    mocks.getOauthClientSecret.mockResolvedValueOnce({
-      current: null,
-      previous: null
-    })
-    mocks.setupOauthClientSecret.mockRejectedValueOnce(
-      new ApiError('configured', {
-        body: {
-          code: 'OAUTH_SECRET_CONFIGURED',
-          status: 409,
-          title: 'OAuth Secret Already Configured'
-        },
-        headers: new Headers(),
-        operationId: 'setupOrganizationOauthClientSecret',
-        status: 409
-      })
-    )
     mocks.rotateOauthClientSecret.mockRejectedValueOnce(
-      new ApiError('not configured', {
+      new ApiError('conflict', {
         body: {
-          code: 'OAUTH_SECRET_NOT_CONFIGURED',
+          code: 'OAUTH_SECRET_CREATION_CONFLICT',
           status: 409,
-          title: 'OAuth Secret Not Configured'
+          title: 'OAuth Secret Creation Conflict'
         },
         headers: new Headers(),
         operationId: 'rotateOrganizationOauthClientSecret',
         status: 409
       })
     )
-
-    const viewed = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'view',
-      clientId
-    ])
-    expect(JSON.parse(viewed.stdout)).toEqual({ current: null, previous: null })
-
-    const created = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'create',
-      clientId
-    ])
-    const configured = JSON.parse(created.stdout).error
-    expect(configured).toMatchObject({
-      code: 'OAUTH_SECRET_CONFIGURED',
-      message: 'OAuth Secret Already Configured'
-    })
-    expect(configured).not.toHaveProperty('next')
 
     const rotated = await invoke([
       'org',
@@ -1170,70 +1065,109 @@ describe('OAuth CLI', () => {
       clientId,
       '--yes'
     ])
-    const notConfigured = JSON.parse(rotated.stdout).error
-    expect(notConfigured).toMatchObject({
-      code: 'OAUTH_SECRET_NOT_CONFIGURED',
-      message: 'OAuth Secret Not Configured'
+
+    const conflict = JSON.parse(rotated.stdout).error
+    expect(conflict).toMatchObject({
+      code: 'OAUTH_SECRET_CREATION_CONFLICT',
+      message: 'OAuth Secret Creation Conflict'
     })
-    expect(notConfigured).not.toHaveProperty('next')
+    expect(conflict).not.toHaveProperty('next')
+    expect(rotated.exitCodes).toEqual([1])
   })
 
-  test('points the removed secret list command to secret view', async () => {
+  test('points the removed secret commands to their replacements', async () => {
     const { invoke, mocks } = await createInvoke()
 
-    const results = await Promise.all([
-      invoke(['org', 'oauth-client', 'secret', 'list', clientId]),
-      invoke(['account', 'oauth', 'secret', 'list', clientId])
-    ])
-    for (const result of results) {
+    for (const [from, to] of [
+      [['org', 'oauth-client', 'secret', 'list'], 'org oauth-client view'],
+      [['account', 'oauth', 'secret', 'list'], 'org oauth-client view'],
+      [['org', 'oauth-client', 'secret', 'view'], 'org oauth-client view'],
+      [['account', 'oauth', 'secret', 'view'], 'org oauth-client view'],
+      [
+        ['org', 'oauth-client', 'secret', 'create'],
+        'org oauth-client secret rotate'
+      ],
+      [
+        ['account', 'oauth', 'secret', 'create'],
+        'org oauth-client secret rotate'
+      ]
+    ] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: each case verifies an independent CLI invocation.
+      const result = await invoke([...from, clientId])
       expect(JSON.parse(result.stdout)).toMatchObject({
         error: {
           code: 'COMMAND_MOVED',
           next: [
             {
               description: 'Use the new command',
-              run: `${CLI_NAME} org oauth-client secret view ${clientId} --json`
+              run: `${CLI_NAME} ${to} ${clientId} --json`
             }
           ]
         }
       })
       expect(result.exitCodes).toEqual([2])
     }
-    expect(mocks.getOauthClientSecret).not.toHaveBeenCalled()
+    expect(mocks.getOauthClient).not.toHaveBeenCalled()
+    expect(mocks.rotateOauthClientSecret).not.toHaveBeenCalled()
   })
 
-  test('does not mark an unusable created secret as retryable', async () => {
+  test('does not mark an unusable issued secret as retryable', async () => {
     const { invoke, mocks } = await createInvoke()
-    mocks.setupOauthClientSecret.mockResolvedValueOnce({ value: '' })
-
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'create',
-      clientId
-    ])
-
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      error: {
-        code: 'OAUTH_PROTOCOL_ERROR',
-        retryable: false
-      }
+    mocks.createOauthClient.mockResolvedValueOnce({
+      ...createdClientFixture,
+      secret: ''
     })
-    expect(result.exitCodes).toEqual([1])
+    mocks.rotateOauthClientSecret.mockResolvedValueOnce({ secret: '' })
+
+    const results = [
+      await invoke([
+        'org',
+        'oauth-client',
+        'create',
+        '--name',
+        'Acme Integration',
+        '--redirect-uri',
+        'https://acme.example/callback'
+      ]),
+      await invoke([
+        'org',
+        'oauth-client',
+        'secret',
+        'rotate',
+        clientId,
+        '--yes'
+      ])
+    ]
+
+    for (const result of results) {
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        error: { code: 'OAUTH_PROTOCOL_ERROR', retryable: false }
+      })
+      expect(result.exitCodes).toEqual([1])
+    }
   })
 
   test('rejects a secret with control characters before anything prints', async () => {
     const { invoke, mocks } = await createInvoke()
     const unsafeSecret = `${plaintextSecret}\u001b[31m\u202e`
-    mocks.setupOauthClientSecret.mockResolvedValueOnce({ value: unsafeSecret })
-    mocks.rotateOauthClientSecret.mockResolvedValueOnce({
-      previousSecretValidUntil: null,
-      value: unsafeSecret
+    mocks.createOauthClient.mockResolvedValueOnce({
+      ...createdClientFixture,
+      secret: unsafeSecret
     })
+    mocks.rotateOauthClientSecret.mockResolvedValueOnce({
+      secret: unsafeSecret
+    } satisfies Declared<RotateOrganizationOauthClientSecretOutput>)
 
     const results = [
-      await invoke(['org', 'oauth-client', 'secret', 'create', clientId]),
+      await invoke([
+        'org',
+        'oauth-client',
+        'create',
+        '--name',
+        'Acme Integration',
+        '--redirect-uri',
+        'https://acme.example/callback'
+      ]),
       await invoke([
         'org',
         'oauth-client',
@@ -1256,24 +1190,53 @@ describe('OAuth CLI', () => {
 
   test('reports a secret whose plaintext was already delivered', async () => {
     const { invoke, mocks } = await createInvoke()
-    mocks.setupOauthClientSecret.mockResolvedValueOnce({ value: null })
-
-    const result = await invoke([
-      'org',
-      'oauth-client',
-      'secret',
-      'create',
-      clientId
-    ])
-
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      error: { code: 'OAUTH_SECRET_NOT_DELIVERED', retryable: false }
+    mocks.createOauthClient.mockResolvedValueOnce({
+      ...createdClientFixture,
+      secret: null
     })
-    expect(result.stderr).toBe('')
-    expect(result.exitCodes).toEqual([1])
+    mocks.rotateOauthClientSecret.mockResolvedValueOnce({
+      secret: null
+    } satisfies Declared<RotateOrganizationOauthClientSecretOutput>)
+
+    const results = [
+      await invoke([
+        'org',
+        'oauth-client',
+        'create',
+        '--name',
+        'Acme Integration',
+        '--redirect-uri',
+        'https://acme.example/callback'
+      ]),
+      await invoke([
+        'org',
+        'oauth-client',
+        'secret',
+        'rotate',
+        clientId,
+        '--yes'
+      ])
+    ]
+
+    for (const result of results) {
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        error: {
+          code: 'OAUTH_SECRET_NOT_DELIVERED',
+          next: [
+            {
+              description: 'Replace it',
+              run: `${CLI_NAME} org oauth-client secret rotate ${clientId}`
+            }
+          ],
+          retryable: false
+        }
+      })
+      expect(result.stderr).toBe('')
+      expect(result.exitCodes).toEqual([1])
+    }
   })
 
-  test('reuses one idempotency key when creation is retried after a token refresh', async () => {
+  test('reuses one idempotency key when a request is retried after a token refresh', async () => {
     const mocks = oauthMocks()
     mocks.createOauthClient.mockRejectedValueOnce(
       new ApiError('unauthorized', {
@@ -1283,11 +1246,11 @@ describe('OAuth CLI', () => {
         status: 401
       })
     )
-    mocks.setupOauthClientSecret.mockRejectedValueOnce(
+    mocks.rotateOauthClientSecret.mockRejectedValueOnce(
       new ApiError('unauthorized', {
         body: { code: 'UNAUTHORIZED' },
         headers: new Headers(),
-        operationId: 'setupOrganizationOauthClientSecret',
+        operationId: 'rotateOrganizationOauthClientSecret',
         status: 401
       })
     )
@@ -1305,29 +1268,32 @@ describe('OAuth CLI', () => {
 
     await service.createClient('pho_org_00000000000000000000000001', {
       name: 'Acme Integration',
-      redirectUris: [{ default: true, uri: 'https://acme.example/callback' }],
+      redirectUris: ['https://acme.example/callback'],
       scopes: []
     })
-    await service.setUpClientSecret(
+    await service.rotateClientSecret(
       'pho_org_00000000000000000000000001',
-      clientId
+      clientId,
+      3600
     )
 
     expect(tokenManager.refreshAfterUnauthorized).toHaveBeenCalledTimes(2)
-    for (const mock of [
-      mocks.createOauthClient,
-      mocks.setupOauthClientSecret
-    ]) {
-      expect(mock).toHaveBeenCalledTimes(2)
-      const [first, second] = mock.mock.calls.map(
-        ([input]) => input.headers['idempotency-key']
+    const keys = [
+      mocks.createOauthClient.mock.calls.map(
+        ([input]) => input.headers?.idempotencyKey
+      ),
+      mocks.rotateOauthClientSecret.mock.calls.map(
+        ([input]) => input.headers.idempotencyKey
       )
+    ]
+    for (const [first, second, ...rest] of keys) {
       expect(first).toMatch(UUID_PATTERN)
       expect(second).toBe(first)
+      expect(rest).toEqual([])
     }
   })
 
-  test('honours --idempotency-key for client and secret creation', async () => {
+  test('honours --idempotency-key for client creation and secret rotation', async () => {
     const { invoke, mocks } = await createInvoke()
 
     const created = await invoke([
@@ -1338,56 +1304,56 @@ describe('OAuth CLI', () => {
       'Acme Integration',
       '--redirect-uri',
       'https://acme.example/callback',
-      '--default-redirect-uri',
-      'https://acme.example/callback',
       '--idempotency-key',
       'client-create-1'
     ])
     expect(created.exitCodes).toEqual([])
     expect(mocks.createOauthClient.mock.calls[0]?.[0].headers).toEqual({
-      'idempotency-key': 'client-create-1'
+      idempotencyKey: 'client-create-1'
     })
 
-    const secret = await invoke([
+    const rotated = await invoke([
       'org',
       'oauth-client',
       'secret',
-      'create',
+      'rotate',
       clientId,
       '--idempotency-key',
-      'secret-create-1'
+      'secret-rotate-1',
+      '--yes'
     ])
-    expect(secret.exitCodes).toEqual([])
-    expect(mocks.setupOauthClientSecret.mock.calls[0]?.[0].headers).toEqual({
-      'idempotency-key': 'secret-create-1'
+    expect(rotated.exitCodes).toEqual([])
+    expect(mocks.rotateOauthClientSecret.mock.calls[0]?.[0].headers).toEqual({
+      idempotencyKey: 'secret-rotate-1'
     })
 
     const invalid = await invoke([
       'org',
       'oauth-client',
       'secret',
-      'create',
+      'rotate',
       clientId,
       '--idempotency-key',
-      'has spaces'
+      'has spaces',
+      '--yes'
     ])
     expect(JSON.parse(invalid.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
     })
     expect(invalid.exitCodes).toEqual([2])
-    expect(mocks.setupOauthClientSecret).toHaveBeenCalledOnce()
+    expect(mocks.rotateOauthClientSecret).toHaveBeenCalledOnce()
   })
 
-  test('names the idempotency key to retry with after an uncertain creation', async () => {
+  test('names the idempotency key to retry with after an uncertain request', async () => {
     const { invoke, mocks } = await createInvoke()
     mocks.createOauthClient.mockRejectedValueOnce(
       new TransportError('connection reset')
     )
-    mocks.setupOauthClientSecret.mockRejectedValueOnce(
+    mocks.rotateOauthClientSecret.mockRejectedValueOnce(
       new ApiError('unavailable', {
         body: { code: 'UPSTREAM_UNAVAILABLE' },
         headers: new Headers(),
-        operationId: 'setupOrganizationOauthClientSecret',
+        operationId: 'rotateOrganizationOauthClientSecret',
         status: 503
       })
     )
@@ -1399,12 +1365,10 @@ describe('OAuth CLI', () => {
       '--name',
       'Acme Integration',
       '--redirect-uri',
-      'https://acme.example/callback',
-      '--default-redirect-uri',
       'https://acme.example/callback'
     ])
     const clientKey =
-      mocks.createOauthClient.mock.calls[0]?.[0].headers['idempotency-key']
+      mocks.createOauthClient.mock.calls[0]?.[0].headers?.idempotencyKey
     expect(JSON.parse(client.stdout)).toMatchObject({
       error: {
         code: 'API_CONNECTION_ERROR',
@@ -1421,10 +1385,11 @@ describe('OAuth CLI', () => {
       'org',
       'oauth-client',
       'secret',
-      'create',
+      'rotate',
       clientId,
       '--idempotency-key',
-      'secret-create-uncertain'
+      'secret-rotate-uncertain',
+      '--yes'
     ])
     const {
       error: { next }
@@ -1432,7 +1397,7 @@ describe('OAuth CLI', () => {
       error: { next: { description: string }[] }
     }
     expect(next[0]?.description).toContain(
-      '--idempotency-key secret-create-uncertain'
+      '--idempotency-key secret-rotate-uncertain'
     )
     expect(secret.stderr).not.toContain(plaintextSecret)
     expect(secret.stdout).not.toContain(plaintextSecret)
@@ -1456,8 +1421,6 @@ describe('OAuth CLI', () => {
       '--name',
       'Quota client',
       '--redirect-uri',
-      'https://quota.example/callback',
-      '--default-redirect-uri',
       'https://quota.example/callback'
     ])
 
@@ -1466,6 +1429,144 @@ describe('OAuth CLI', () => {
         code: 'OAUTH_CLIENT_QUOTA_EXCEEDED',
         problem: { status: 409 },
         retryable: false
+      }
+    })
+    expect(result.exitCodes).toEqual([1])
+  })
+})
+
+const CONNECTION = ['account', 'oauth', 'connection']
+
+describe('account oauth connection', () => {
+  test("lists the account's OAuth grants a page at a time", async () => {
+    const { invoke, mocks } = await createInvoke()
+
+    const listed = await invoke([
+      ...CONNECTION,
+      'list',
+      '--limit',
+      '25',
+      '--page-token',
+      'grant-page-1'
+    ])
+
+    expect(listed.exitCodes).toEqual([])
+    expect(JSON.parse(listed.stdout)).toEqual(grants)
+    expect(mocks.listOAuthGrants).toHaveBeenCalledWith(
+      { query: { pageSize: 25, pageToken: 'grant-page-1' } },
+      undefined
+    )
+  })
+
+  test('prints each grant with its application and projects, and the next page', async () => {
+    const { invokeText } = await createInvoke()
+
+    const listed = await invokeText([...CONNECTION, 'list', '--limit', '2'])
+
+    expect(listed.exitCodes).toEqual([])
+    expect(listed.stdout).toContain('GRANT ID')
+    expect(listed.stdout).toMatch(
+      new RegExp(
+        `${grantId}\\s+Acme Integration\\s+${clientId}\\s+account:read, project:read\\s+all`,
+        'u'
+      )
+    )
+    expect(listed.stdout).toMatch(
+      new RegExp(
+        `${secondGrantId}\\s+—\\s+client_456\\s+account:read, project:read\\s+${grantProjectId}`,
+        'u'
+      )
+    )
+    expect(listed.stderr).toContain(
+      `More results: ${CLI_NAME} account oauth connection list --no-color --limit 2 --page-token grant-page-2`
+    )
+  })
+
+  test('still takes --after, warning with --page-token first', async () => {
+    const { invoke, mocks } = await createInvoke()
+
+    const listed = await invoke([
+      ...CONNECTION,
+      'list',
+      '--after',
+      'grant-page-1'
+    ])
+
+    expect(listed.exitCodes).toEqual([])
+    expect(listed.stderr).toContain(
+      `Warning: "${CLI_NAME} account oauth connection list --after" is now "${CLI_NAME} account oauth connection list --page-token".`
+    )
+    expect(mocks.listOAuthGrants).toHaveBeenCalledWith(
+      { query: { pageSize: 30, pageToken: 'grant-page-1' } },
+      undefined
+    )
+  })
+
+  test('refuses a page larger than the API serves before HTTP', async () => {
+    const { invoke, mocks } = await createInvoke()
+
+    const result = await invoke([...CONNECTION, 'list', '--limit', '101'])
+
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: { code: 'ARGUMENT_VALIDATION' }
+    })
+    expect(result.exitCodes).toEqual([2])
+    expect(mocks.listOAuthGrants).not.toHaveBeenCalled()
+  })
+
+  test('revokes a connection by its grant ID', async () => {
+    const { invoke, mocks } = await createInvoke()
+
+    const invalid = await invoke([
+      ...CONNECTION,
+      'revoke',
+      'connect_app_123',
+      '--yes'
+    ])
+    expect(JSON.parse(invalid.stdout)).toMatchObject({
+      error: { code: 'ARGUMENT_VALIDATION' }
+    })
+    expect(invalid.exitCodes).toEqual([2])
+    expect(mocks.revokeOAuthGrant).not.toHaveBeenCalled()
+
+    const revoked = await invoke([...CONNECTION, 'revoke', grantId, '--yes'])
+    expect(revoked.exitCodes).toEqual([])
+    expect(JSON.parse(revoked.stdout)).toEqual({ grantId, revoked: true })
+    expect(mocks.revokeOAuthGrant).toHaveBeenCalledWith(
+      { path: { grantId } },
+      undefined
+    )
+  })
+
+  test('asks before revoking a connection', async () => {
+    const { invoke, mocks } = await createInvoke()
+
+    const result = await invoke([...CONNECTION, 'revoke', grantId])
+
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: { code: 'CONFIRMATION_REQUIRED' }
+    })
+    expect(result.exitCodes).toEqual([2])
+    expect(mocks.revokeOAuthGrant).not.toHaveBeenCalled()
+  })
+
+  test('keeps the code of a missing grant', async () => {
+    const { invoke, mocks } = await createInvoke()
+    mocks.revokeOAuthGrant.mockRejectedValueOnce(
+      new ApiError('missing grant', {
+        body: { code: 'NOT_FOUND' },
+        headers: new Headers(),
+        operationId: 'revokeOAuthGrant',
+        status: 404
+      })
+    )
+
+    const result = await invoke([...CONNECTION, 'revoke', grantId, '--yes'])
+
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: {
+        code: 'NOT_FOUND',
+        problem: { code: 'NOT_FOUND', status: 404 }
       }
     })
     expect(result.exitCodes).toEqual([1])

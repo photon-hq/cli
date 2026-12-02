@@ -53,7 +53,7 @@ const CASES = [
         'content-length': '1000',
         'content-type': 'application/json'
       })
-      response.write('{"previousSecretValidUntil":null,"value":"')
+      response.write('{"secret":"')
     }
   }
 ]
@@ -69,12 +69,7 @@ const PAUSED = {
       setTimeout(() => child.kill('SIGCONT'), PAUSE_MS).unref()
     }
     response.writeHead(200, { 'content-type': 'application/json' })
-    response.end(
-      JSON.stringify({
-        previousSecretValidUntil: null,
-        value: attempt === 1 ? SECRET : null
-      })
-    )
+    response.end(JSON.stringify({ secret: attempt === 1 ? SECRET : null }))
   }
 }
 
@@ -257,5 +252,5 @@ test('reads an answer that arrived while the binary was stopped past the per-att
   logAttempts(PAUSED)
   assert.equal(result.code, 0, result.stdout + result.stderr)
   assert.equal(attempts.get(PAUSED.client)?.length, 1)
-  assert.equal(JSON.parse(result.stdout).value, SECRET)
+  assert.equal(JSON.parse(result.stdout).secret, SECRET)
 })

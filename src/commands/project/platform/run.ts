@@ -65,7 +65,7 @@ const assignmentDetails = (
   >
 ): string[] =>
   detail(output, 'iMessage assignment', [
-    { label: 'ID', value: assignment.assignmentId },
+    { label: 'ID', value: assignment.id },
     { label: 'User phone', value: assignment.handle },
     { label: 'Assigned phone', value: assignment.assignedPhoneNumber },
     { label: 'Email', value: assignment.email },
@@ -84,7 +84,7 @@ const platformResourceDetails = (
 ): string[] =>
   detail(output, heading, [
     { label: 'Phone number', value: platformResourcePhoneNumber(resource) },
-    { label: 'Resource ID', value: resource.resourceId },
+    { label: 'Resource ID', value: resource.id },
     ...(hideType ? [] : [{ label: 'Type', value: resource.type }]),
     { label: 'State', value: resource.state },
     { label: 'Health', value: platformResourceHealth(resource) },
@@ -133,7 +133,7 @@ const resourceTable = (
     headings,
     resources.map((resource) => [
       (presentation.identityOf ?? platformResourcePhoneNumber)(resource) ?? '—',
-      { style: 'cyan', text: resource.resourceId },
+      { style: 'cyan', text: resource.id },
       ...(presentation.hideResourceType === true ? [] : [resource.type]),
       ...(presentation.includeHealth === true
         ? [(presentation.healthOf ?? platformResourceHealth)(resource) ?? '—']
@@ -151,7 +151,7 @@ const emailDomainResourceDetails = (
 ): string[] =>
   detail(output, 'Email domain', [
     { label: 'Domain', value: platformResourceDomain(resource) },
-    { label: 'Resource ID', value: resource.resourceId },
+    { label: 'Resource ID', value: resource.id },
     { label: 'State', value: resource.state },
     { label: 'Health', value: platformResourceHealth(resource) },
     { label: 'Abilities', value: resource.abilities },
@@ -334,7 +334,7 @@ const whatsappBusinessNumberDetails = (
     { label: 'Name status', value: resource.detail.displayNameStatus },
     { label: 'Quality', value: resource.detail.qualityRating },
     { label: 'Photon source', value: resource.detail.voipResourceId },
-    { label: 'Resource ID', value: resource.resourceId },
+    { label: 'Resource ID', value: resource.id },
     { label: 'State', value: resource.state },
     { label: 'Abilities', value: resource.abilities.join(', ') },
     { label: 'Project', value: resource.projectId },
@@ -474,7 +474,7 @@ export const runAssignmentList: CommandRunner<AssignmentListParams> = async (
       photon.output,
       ['ASSIGNMENT ID', 'USER PHONE', 'ASSIGNED PHONE', 'EMAIL', 'RELEASED'],
       result.assignments.map((assignment) => [
-        { style: 'cyan', text: assignment.assignmentId },
+        { style: 'cyan', text: assignment.id },
         assignment.handle,
         assignment.assignedPhoneNumber,
         assignment.email ?? '—',
@@ -710,7 +710,7 @@ export const runSmsPurchase: CommandRunner<SmsPurchaseParams> = async (
       'green',
       inert(
         phoneNumber === undefined
-          ? `Provisioned SMS resource ${resource.resourceId}.`
+          ? `Provisioned SMS resource ${resource.id}.`
           : `Provisioned SMS number ${phoneNumber}.`
       )
     ),
@@ -891,7 +891,7 @@ export const runImessagePurchase: CommandRunner<
       'green',
       inert(
         phoneNumber === undefined
-          ? `Provisioned iMessage resource ${resource.resourceId}.`
+          ? `Provisioned iMessage resource ${resource.id}.`
           : `Provisioned iMessage line ${phoneNumber}.`
       )
     ),
@@ -1037,7 +1037,7 @@ export const runWhatsappBusinessNumberList: CommandRunner<
                 resource.detail.displayNameStatus ?? '—',
                 resource.detail.qualityRating,
                 resource.detail.voipResourceId ?? '—',
-                { style: 'cyan', text: resource.resourceId }
+                { style: 'cyan', text: resource.id }
               ])
             )
           ],
