@@ -1,6 +1,7 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { idArgument, wabaIdArgument } from '../../../core/photon-id.ts'
 import { idempotencyKeyArg, yesArg } from '../../args.ts'
+import { beta } from '../../beta.ts'
 import { expectError, runs, skip, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 import { paginationArgs } from '../args.ts'
@@ -12,6 +13,19 @@ type PlatformListParams = PhotonCommandParams
 type ImessageViewParams = PhotonCommandParams
 
 const platformResourceListArgs = { ...paginationArgs } as const
+const emailRecommendationListArgs = {
+  limit: {
+    default: 30,
+    description:
+      'The most email domains this page covers, from 1 to 200. Project and organization recommendations come on every page',
+    type: 'number'
+  },
+  pageToken: {
+    description: 'Continue with the next email domains, from this token',
+    toKebab: true,
+    type: 'string'
+  }
+} as const
 const operationCancelArgs = {
   'operation-id': {
     description: 'Remote platform operation ID',
@@ -192,6 +206,9 @@ export type EmailDnsParams = PhotonCommandParams<typeof emailDnsArgs>
 export type EmailListParams = PhotonCommandParams<
   typeof platformResourceListArgs
 >
+export type EmailRecommendationListParams = PhotonCommandParams<
+  typeof emailRecommendationListArgs
+>
 export type SmsListParams = PhotonCommandParams<typeof platformResourceListArgs>
 const smsPurchaseArgs = {
   ...platformPurchaseArgs,
@@ -292,6 +309,28 @@ const emailListDefinition = defineWithTypes<EmailListParams>()({
   description: 'List project email domains and provisioning',
   name: 'list',
   toKebab: true
+})
+const emailRecommendationListDefinition =
+  defineWithTypes<EmailRecommendationListParams>()({
+    args: emailRecommendationListArgs,
+    description: 'List email recommendations',
+    name: 'list',
+    toKebab: true
+  })
+const emailRecommendationCommand = defineWithTypes<PlatformParams>()({
+  description: "See Photon's advice on sending email",
+  name: 'recommendation',
+  subCommands: {
+    list: tested(
+      runs,
+      beta(
+        lazyWithTypes<EmailRecommendationListParams>()(
+          async () => (await import('./run.ts')).runEmailRecommendationList,
+          emailRecommendationListDefinition
+        )
+      )
+    )
+  }
 })
 const smsListDefinition = defineWithTypes<SmsListParams>()({
   args: platformResourceListArgs,
@@ -459,7 +498,8 @@ const emailCommand = defineWithTypes<PlatformParams>()({
         async () => (await import('./run.ts')).runEmailList,
         emailListDefinition
       )
-    )
+    ),
+    recommendation: emailRecommendationCommand
   }
 })
 
@@ -492,7 +532,7 @@ const smsCommand = defineWithTypes<PlatformParams>()({
 })
 
 const whatsappBusinessAccountCommand = defineWithTypes<PlatformParams>()({
-  description: 'Inspect connected WhatsApp Business accounts',
+  description: 'Manage connected WhatsApp Business accounts',
   name: 'account',
   subCommands: {
     list: tested(

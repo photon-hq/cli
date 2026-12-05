@@ -1,4 +1,6 @@
 import {
+  type CheckProjectSlugAvailabilityOutput,
+  CheckProjectSlugAvailabilityOutputSchema,
   type CommitAgentProfileAvatarOutput,
   CommitAgentProfileAvatarOutputSchema,
   type CountProjectsOutput,
@@ -12,6 +14,8 @@ import {
   DeleteProjectOutputSchema,
   type GetAgentProfileOutput,
   GetAgentProfileOutputSchema,
+  type GetProjectClosureStatusOutput,
+  GetProjectClosureStatusOutputSchema,
   type GetProjectOutput,
   GetProjectOutputSchema,
   type ListProjectApiKeysOutput,
@@ -24,8 +28,12 @@ import {
   RevokeProjectApiKeyOutputSchema,
   type UpdateAgentProfileOutput,
   UpdateAgentProfileOutputSchema,
+  type UpdateProjectApiKeyOutput,
+  UpdateProjectApiKeyOutputSchema,
   type UpdateProjectOutput,
-  UpdateProjectOutputSchema
+  UpdateProjectOutputSchema,
+  type UploadAttachmentOutput,
+  UploadAttachmentOutputSchema
 } from '@photon-ai/api-public'
 import { z } from 'zod'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
@@ -54,6 +62,7 @@ const API_KEYS = `${PROJECT_PATH}/api-keys`
 const API_KEY_ID = photonKey('sk', '01h455vb4pex5vsknk084sn02q')
 const SECRET = photonKey('sk', '01h455vb4pex5vsknk084sn02q_golden-secret')
 const UPLOAD_ID = 'pho_upl_01h455vb4pex5vsknk084sn02q'
+const ATTACHMENT_ID = 'pho_att_01h455vb4pex5vsknk084sn02q'
 const LINK_FILE = `${CWD}/.photon/project.json`
 const createdAt = '2026-07-31T18:00:00.000Z'
 const updatedAt = '2026-08-01T18:00:00.000Z'
@@ -195,6 +204,16 @@ const avatarUpload = withNewField({
   uploadUrl: `${STORAGE_ORIGIN}/avatar-uploads`
 } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
 
+const attachment = withNewField({
+  contentType: 'text/plain',
+  createdAt,
+  filename: 'notes.txt',
+  id: ATTACHMENT_ID,
+  projectId: PROJECT_ID,
+  sizeBytes: 5,
+  updatedAt: createdAt
+} satisfies Declared<UploadAttachmentOutput>)
+
 const apiKey = {
   apiKeyId: API_KEY_ID,
   createdAt,
@@ -223,6 +242,14 @@ const createdApiKey = {
   apiKey: withNewField(apiKey),
   secret: SECRET
 } satisfies Declared<CreateProjectApiKeyOutput>
+
+const editedApiKey = {
+  apiKey: withNewField({
+    ...apiKey,
+    permissions: ['insights:read', 'project:read'],
+    permissionsUpdatedAt: updatedAt
+  } satisfies Declared<UpdateProjectApiKeyOutput>['apiKey'])
+} satisfies Declared<UpdateProjectApiKeyOutput>
 
 const revokedApiKey = {
   apiKey: withNewField({
@@ -291,6 +318,24 @@ const LinkedProjectSchema = z.strictObject({
   source: z.literal('folder')
 })
 
+const takenSlug = {
+  available: false,
+  reason: 'taken',
+  slug: 'acme-support',
+  suggestion: 'acme-support-x7k2'
+} satisfies Declared<CheckProjectSlugAvailabilityOutput>
+
+const closure = {
+  deletionOperationId: 'pho_opr_01h455vb4pex5vsknk084sn02q',
+  domains: [
+    { blockers: [], domain: 'projects', ready: true },
+    { blockers: ['numbers_held'], domain: 'platforms', ready: false }
+  ],
+  organizationId: ORGANIZATION_ID,
+  projectId: PROJECT_ID,
+  ready: false
+} satisfies Declared<GetProjectClosureStatusOutput>
+
 /** Golden tests for the project, agent profile and API key commands. */
 export const PROJECT_GOLDENS: readonly GoldenCase[] = [
   printsResponse({
@@ -315,6 +360,28 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     schema: CountProjectsOutputSchema,
     shows: '2 projects',
     showsNoApiText: true
+  }),
+  printsResponse({
+    args: [...ORGANIZATION, '--slug', takenSlug.slug],
+    command: 'project check-slug',
+    route: {
+      body: withNewField(takenSlug),
+      method: 'GET',
+      path: `${PROJECTS}/slug-availability?slug=${takenSlug.slug}`
+    },
+    schema: CheckProjectSlugAvailabilityOutputSchema,
+    shows: takenSlug.suggestion
+  }),
+  printsResponse({
+    args: [...ORGANIZATION, '--project-id', PROJECT_ID],
+    command: 'project closure view',
+    route: {
+      body: withNewField(closure),
+      method: 'GET',
+      path: `${PROJECTS}/closure-status?projectId=${PROJECT_ID}`
+    },
+    schema: GetProjectClosureStatusOutputSchema,
+    shows: 'numbers_held'
   }),
   printsResponse({
     args: [
@@ -577,6 +644,30 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
   },
   printsResponse({
     args: [
+      `${CWD}/notes.txt`,
+      ...PROJECT,
+      '--idempotency-key',
+      'golden-attachment-upload'
+    ],
+    command: 'project attachment upload',
+    files: { 'notes.txt': 'hello' },
+    route: {
+      body: attachment,
+      method: 'POST',
+      path: `${PROJECT_PATH}/attachments`,
+      requestBody: {
+        contentType: 'text/plain',
+        file: 'hello',
+        filename: 'notes.txt',
+        sizeBytes: 5
+      },
+      status: 201
+    },
+    schema: UploadAttachmentOutputSchema,
+    shows: attachment.filename
+  }),
+  printsResponse({
+    args: [
       '--permission',
       'project:read',
       '--name',
@@ -621,5 +712,26 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     },
     schema: RevokeProjectApiKeyOutputSchema,
     shows: `Revoked API key ${API_KEY_ID}.`
+  }),
+  printsResponse({
+    args: [
+      API_KEY_ID,
+      '--permission',
+      'project:read',
+      '--permission',
+      'insights:read',
+      ...PROJECT,
+      '--idempotency-key',
+      'golden-api-key-edit'
+    ],
+    command: 'project api-key edit',
+    route: {
+      body: withNewField(editedApiKey),
+      method: 'PATCH',
+      path: `${API_KEYS}/${API_KEY_ID}`,
+      requestBody: { permissions: ['insights:read', 'project:read'] }
+    },
+    schema: UpdateProjectApiKeyOutputSchema,
+    shows: `Updated the permissions of API key ${API_KEY_ID}.`
   })
 ]

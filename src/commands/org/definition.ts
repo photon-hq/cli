@@ -8,6 +8,9 @@ import { orgBillingCommand } from './billing/definition.ts'
 import { orgInvitationCommand } from './invitation/definition.ts'
 import { orgMemberCommand } from './member/definition.ts'
 import { oauthClientCommand } from './oauth-client/definition.ts'
+import { orgServiceIdentityCommand } from './service-identity/definition.ts'
+import { orgSsoCommand } from './sso/definition.ts'
+import { orgTenDlcCommand } from './ten-dlc/definition.ts'
 
 type OrgParams = PhotonCommandParams
 type OrgListParams = PhotonCommandParams
@@ -25,9 +28,39 @@ const leaveArgs = {
   idempotencyKey: idempotencyKeyArg,
   yes: yesArg
 } as const
+const deleteArgs = {
+  idempotencyKey: idempotencyKeyArg,
+  yes: yesArg
+} as const
+const transferOwnershipArgs = {
+  'account-id': {
+    description: 'Account ID of the member who becomes the Owner',
+    parse: idArgument('account', 'Account ID'),
+    type: 'positional'
+  },
+  idempotencyKey: idempotencyKeyArg,
+  yes: yesArg
+} as const
+const avatarUploadArgs = {
+  file: {
+    description: 'JPEG, PNG, or WebP avatar file, up to 5 MiB',
+    type: 'positional'
+  },
+  idempotencyKey: idempotencyKeyArg
+} as const
+const avatarResetArgs = {
+  idempotencyKey: idempotencyKeyArg,
+  yes: yesArg
+} as const
 
 export type OrgUseParams = PhotonCommandParams<typeof useArgs>
 export type OrgLeaveParams = PhotonCommandParams<typeof leaveArgs>
+export type OrgDeleteParams = PhotonCommandParams<typeof deleteArgs>
+export type OrgTransferOwnershipParams = PhotonCommandParams<
+  typeof transferOwnershipArgs
+>
+export type OrgAvatarUploadParams = PhotonCommandParams<typeof avatarUploadArgs>
+export type OrgAvatarResetParams = PhotonCommandParams<typeof avatarResetArgs>
 
 const listDefinition = defineWithTypes<OrgListParams>()({
   description: 'List your organizations',
@@ -52,17 +85,82 @@ const leaveDefinition = defineWithTypes<OrgLeaveParams>()({
   name: 'leave',
   toKebab: true
 })
+const deleteDefinition = defineWithTypes<OrgDeleteParams>()({
+  args: deleteArgs,
+  description: 'Delete the current organization, once nothing blocks it',
+  name: 'delete',
+  toKebab: true
+})
+const transferOwnershipDefinition =
+  defineWithTypes<OrgTransferOwnershipParams>()({
+    args: transferOwnershipArgs,
+    description: "Make another member the current organization's Owner",
+    name: 'transfer-ownership',
+    toKebab: true
+  })
+const avatarUploadDefinition = defineWithTypes<OrgAvatarUploadParams>()({
+  args: avatarUploadArgs,
+  description: 'Upload a new organization avatar',
+  name: 'upload',
+  toKebab: true
+})
+const avatarResetDefinition = defineWithTypes<OrgAvatarResetParams>()({
+  args: avatarResetArgs,
+  description: 'Reset the organization avatar',
+  name: 'reset',
+  toKebab: true
+})
+
+const avatarCommand = defineWithTypes<OrgParams>()({
+  description: 'Manage the organization avatar',
+  name: 'avatar',
+  subCommands: {
+    reset: tested(
+      skip(
+        "resets the test organization's picture, which the test can't put back"
+      ),
+      beta(
+        lazyWithTypes<OrgAvatarResetParams>()(
+          async () => (await import('./run.ts')).runAvatarReset,
+          avatarResetDefinition
+        )
+      )
+    ),
+    upload: tested(
+      skip(
+        "replaces the test organization's picture, which the test can't put back"
+      ),
+      beta(
+        lazyWithTypes<OrgAvatarUploadParams>()(
+          async () => (await import('./run.ts')).runAvatarUpload,
+          avatarUploadDefinition
+        )
+      )
+    )
+  }
+})
 
 export const orgCommand = defineWithTypes<OrgParams>()({
   description: 'Manage Photon organizations',
   name: 'org',
   subCommands: {
+    '10dlc': orgTenDlcCommand,
+    avatar: avatarCommand,
     billing: orgBillingCommand,
     clear: tested(
       runs,
       lazyWithTypes<OrgClearParams>()(
         async () => (await import('./run.ts')).runClear,
         clearDefinition
+      )
+    ),
+    delete: tested(
+      skip("deletes the test organization, which can't be undone"),
+      beta(
+        lazyWithTypes<OrgDeleteParams>()(
+          async () => (await import('./run.ts')).runDelete,
+          deleteDefinition
+        )
       )
     ),
     invitation: orgInvitationCommand,
@@ -88,12 +186,25 @@ export const orgCommand = defineWithTypes<OrgParams>()({
     ),
     member: orgMemberCommand,
     'oauth-client': oauthClientCommand,
+    'service-identity': orgServiceIdentityCommand,
     show: tested(
       runs,
       beta(
         lazyWithTypes<OrgShowParams>()(
           async () => (await import('./run.ts')).runShow,
           showDefinition
+        )
+      )
+    ),
+    sso: orgSsoCommand,
+    'transfer-ownership': tested(
+      skip(
+        'gives the test organization to another account, which only that account can undo'
+      ),
+      beta(
+        lazyWithTypes<OrgTransferOwnershipParams>()(
+          async () => (await import('./run.ts')).runTransferOwnership,
+          transferOwnershipDefinition
         )
       )
     ),

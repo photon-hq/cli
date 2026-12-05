@@ -10,7 +10,7 @@ export type KnownEnumValue<Value extends string> = Value extends string
 
 const CONTROL_CHARACTER_PATTERN = /\p{Cc}/u
 const FORMAT_CHARACTER_PATTERN = /\p{Cf}/u
-const MAX_FILE_PATH_LENGTH = 4096
+export const MAX_FILE_PATH_LENGTH = 4096
 const MAX_NAME_LENGTH = 256
 
 export const invalidInput = (message: string): CliError =>

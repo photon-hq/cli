@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import {
   INTERNAL_OPERATION_DEFINITIONS,
@@ -7,11 +8,18 @@ import {
 import { MAXIMUM_AVATAR_BYTES } from '../core/avatar.ts'
 import { CliError } from '../core/errors.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
+import { MAX_FILE_PATH_LENGTH } from '../core/validation.ts'
 import {
   apiKeyPermissionsSchema,
   projectSlugSchema,
   smsPurchaseInputSchema
 } from '../project/api-contract.ts'
+import {
+  ATTACHMENT_CONTENT_TYPE_PATTERN,
+  isAttachmentFilename,
+  MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH
+} from '../project/attachment.ts'
+import { MAXIMUM_HANDLE_LENGTH, MESSAGE_PLATFORMS } from '../project/message.ts'
 import { VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS } from '../project/voice-outbound-authentication.ts'
 import {
   identifier,
@@ -28,6 +36,7 @@ export const ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS =
   24 * 60 * 60 * 1000 - 15 * 60 * 1000
 
 const BILLING_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u
+const CURRENCY_CODE_PATTERN = /^[A-Za-z]{3}$/u
 const BILLING_PLAN_CODE_PATTERN = /^(?!\s)(?!.*\s$)[^\p{Cc}\p{Cf}]{1,64}$/u
 const LEGACY_BILLING_VALUE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u
 const E164_PATTERN = /^\+[1-9]\d{1,14}$/u
@@ -139,6 +148,13 @@ const apiKeyCreateIntentSchema = z.strictObject({
   projectId: identifier
 })
 
+const apiKeyUpdateIntentSchema = z.strictObject({
+  apiKeyId: identifier,
+  kind: z.literal('api-key.update'),
+  permissions: apiKeyPermissionsSchema,
+  projectId: identifier
+})
+
 const apiKeyRevokeIntentSchema = z.strictObject({
   apiKeyId: identifier,
   kind: z.literal('api-key.revoke'),
@@ -200,6 +216,13 @@ const webhookDestinationUpdateIntentSchema = z.strictObject({
 const webhookDestinationDeleteIntentSchema = z.strictObject({
   destinationId: z.string().regex(WEBHOOK_DESTINATION_ID_PATTERN),
   kind: z.literal('webhook-destination.delete'),
+  projectId: identifier
+})
+
+const webhookDeliveryRetryIntentSchema = z.strictObject({
+  destinationId: z.string().regex(WEBHOOK_DESTINATION_ID_PATTERN),
+  eventId: identifier,
+  kind: z.literal('webhook-delivery.retry'),
   projectId: identifier
 })
 
@@ -275,6 +298,24 @@ const agentAvatarUploadIntentSchema = z
   })
   .superRefine(validateStoredAvatar)
 
+// A file upload: the file's absolute path and SHA-256, never its bytes. A
+// replay reads the file again and sends it only if it is unchanged.
+const attachmentUploadIntentSchema = z.strictObject({
+  contentType: z
+    .string()
+    .max(MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH)
+    .regex(ATTACHMENT_CONTENT_TYPE_PATTERN),
+  filename: z.string().refine(isAttachmentFilename),
+  kind: z.literal('attachment.upload'),
+  path: z
+    .string()
+    .max(MAX_FILE_PATH_LENGTH)
+    .refine((value) => isAbsolute(value) && !value.includes('\0')),
+  projectId: identifier,
+  sha256: z.string().regex(SHA256_PATTERN),
+  sizeBytes: z.number().int().positive()
+})
+
 const agentAvatarResetIntentSchema = z.strictObject({
   kind: z.literal('agent-avatar.reset'),
   projectId: identifier
@@ -310,6 +351,10 @@ const accountAvatarUploadIntentSchema = z
 
 const accountAvatarResetIntentSchema = z.strictObject({
   kind: z.literal('account-avatar.reset')
+})
+
+const accountDeleteIntentSchema = z.strictObject({
+  kind: z.literal('account.delete')
 })
 
 // Project membership and invitations were replaced by organization
@@ -382,10 +427,77 @@ const organizationMemberRemoveIntentSchema = z.strictObject({
   organizationId: identifier
 })
 
+const tenDlcBrandOtpTriggerIntentSchema = z.strictObject({
+  brandId: z.string().regex(ID_FORMATS.tenDlcBrand.pattern),
+  kind: z.literal('ten-dlc-brand-otp.trigger'),
+  organizationId: identifier
+})
+
 const organizationLeaveIntentSchema = z.strictObject({
   expectedVersion: membershipVersion,
   kind: z.literal('organization.leave'),
   organizationId: identifier
+})
+
+const organizationVersion = safeText(512)
+
+// The version the deletion check returned, which the delete sends.
+const organizationDeleteIntentSchema = z.strictObject({
+  expectedVersion: organizationVersion,
+  kind: z.literal('organization.delete'),
+  organizationId: identifier
+})
+
+const organizationTransferIntentSchema = z.strictObject({
+  expectedVersion: organizationVersion,
+  kind: z.literal('organization.transfer'),
+  newOwnerAccountId: identifier,
+  organizationId: identifier
+})
+
+const organizationAvatarUploadIntentSchema = z
+  .strictObject({
+    contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    expectedVersion: organizationVersion,
+    fileContents: avatarContents.optional(),
+    fileDigest: z.string().regex(SHA256_PATTERN),
+    fileName: safeText(1024),
+    kind: z.literal('organization-avatar.upload'),
+    organizationId: identifier,
+    phase: z.enum(['upload', 'commit']),
+    uploadId: identifier.optional()
+  })
+  .superRefine(validateStoredAvatar)
+
+const organizationAvatarResetIntentSchema = z.strictObject({
+  expectedVersion: organizationVersion,
+  kind: z.literal('organization-avatar.reset'),
+  organizationId: identifier
+})
+
+// The quote the person accepted, sent back as it was read. A replay sends
+// the same quote, so a changed price still fails.
+const organizationSsoSubscribeIntentSchema = z.strictObject({
+  expectedAmount: safeText(64),
+  expectedCurrency: z.string().regex(CURRENCY_CODE_PATTERN),
+  expectedCurrentPeriodEnd: z.iso.datetime({ offset: true }),
+  kind: z.literal('organization-sso.subscribe'),
+  organizationId: identifier
+})
+
+const organizationSsoUnsubscribeIntentSchema = z.strictObject({
+  kind: z.literal('organization-sso.unsubscribe'),
+  organizationId: identifier
+})
+
+// The key's label and the identity's version, never the key. A replay with
+// the same Idempotency-Key gets the key's record without it.
+const serviceIdentityApiKeyCreateIntentSchema = z.strictObject({
+  expectedIdentityVersion: organizationVersion,
+  kind: z.literal('service-identity-api-key.create'),
+  label: safeText(256),
+  organizationId: identifier,
+  serviceIdentityId: identifier
 })
 
 const organizationInvitationAcceptIntentSchema = z
@@ -546,6 +658,22 @@ const generatedIntentSchema = z.strictObject({
 
 export type GeneratedIntent = z.infer<typeof generatedIntentSchema>
 
+// A send to a handle: the recipient, the platform, the sending Agent and the
+// request's content and email options, as sent. A replay finds or creates the
+// same User and Space again, which returns the ones the first send made, and
+// sends the same Message with the same key.
+const messageSendIntentSchema = z.strictObject({
+  content: generatedFieldsSchema,
+  email: generatedFieldsSchema.optional(),
+  kind: z.literal('message.send'),
+  platform: z.enum(MESSAGE_PLATFORMS),
+  projectId: identifier,
+  senderId: z.string().regex(ID_FORMATS.user.pattern),
+  to: safeText(MAXIMUM_HANDLE_LENGTH)
+})
+
+export type MessageSendIntent = z.infer<typeof messageSendIntentSchema>
+
 const API_PATH_PATTERN = /^\/v1\/[^\s#]*$/u
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u
 
@@ -577,6 +705,7 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   accountUpdateIntentSchema,
   accountAvatarUploadIntentSchema,
   accountAvatarResetIntentSchema,
+  accountDeleteIntentSchema,
   projectCreateIntentSchema,
   projectUpdateIntentSchema,
   projectDeleteIntentSchema,
@@ -584,11 +713,15 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   agentProfileUpdateIntentSchema,
   agentAvatarUploadIntentSchema,
   agentAvatarResetIntentSchema,
+  attachmentUploadIntentSchema,
+  messageSendIntentSchema,
   apiKeyCreateIntentSchema,
+  apiKeyUpdateIntentSchema,
   apiKeyRevokeIntentSchema,
   webhookDestinationCreateIntentSchema,
   webhookDestinationUpdateIntentSchema,
   webhookDestinationDeleteIntentSchema,
+  webhookDeliveryRetryIntentSchema,
   webhookSigningSecretRotateIntentSchema,
   memberInviteIntentSchema,
   memberUpdateIntentSchema,
@@ -599,6 +732,14 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   organizationMemberUpdateIntentSchema,
   organizationMemberRemoveIntentSchema,
   organizationLeaveIntentSchema,
+  organizationDeleteIntentSchema,
+  organizationTransferIntentSchema,
+  organizationAvatarUploadIntentSchema,
+  organizationAvatarResetIntentSchema,
+  organizationSsoSubscribeIntentSchema,
+  organizationSsoUnsubscribeIntentSchema,
+  serviceIdentityApiKeyCreateIntentSchema,
+  tenDlcBrandOtpTriggerIntentSchema,
   organizationInvitationAcceptIntentSchema,
   organizationInvitationRevokeIntentSchema,
   billingPurchaseIntentSchema,
@@ -652,6 +793,10 @@ export const OPERATION_DEFINITIONS = {
     command: 'account service-key revoke',
     replayPolicy: 'keyed'
   },
+  'account.delete': {
+    command: 'account delete',
+    replayPolicy: 'natural'
+  },
   'account.update': {
     command: 'account edit',
     replayPolicy: 'keyed'
@@ -676,6 +821,10 @@ export const OPERATION_DEFINITIONS = {
     command: 'project api-key revoke',
     replayPolicy: 'keyed'
   },
+  'api-key.update': {
+    command: 'project api-key edit',
+    replayPolicy: 'keyed'
+  },
   'assignment.create': {
     command: 'project platform imessage assignment create',
     replayPolicy: 'keyed'
@@ -683,6 +832,10 @@ export const OPERATION_DEFINITIONS = {
   'assignment.release': {
     command: 'project platform imessage assignment release',
     replayPolicy: 'natural'
+  },
+  'attachment.upload': {
+    command: 'project attachment upload',
+    replayPolicy: 'keyed'
   },
   'billing.plan.purchase': {
     command: 'project billing plan purchase',
@@ -728,6 +881,18 @@ export const OPERATION_DEFINITIONS = {
     command: 'project member edit',
     replayPolicy: 'keyed'
   },
+  'message.send': {
+    command: 'project message send',
+    replayPolicy: 'keyed'
+  },
+  'organization-avatar.reset': {
+    command: 'org avatar reset',
+    replayPolicy: 'keyed'
+  },
+  'organization-avatar.upload': {
+    command: 'org avatar upload',
+    replayPolicy: 'avatar'
+  },
   'organization-invitation.accept': {
     command: 'org invitation accept',
     replayPolicy: 'secret-keyed'
@@ -748,8 +913,24 @@ export const OPERATION_DEFINITIONS = {
     command: 'org member edit',
     replayPolicy: 'keyed'
   },
+  'organization-sso.subscribe': {
+    command: 'org sso subscribe',
+    replayPolicy: 'keyed'
+  },
+  'organization-sso.unsubscribe': {
+    command: 'org sso unsubscribe',
+    replayPolicy: 'keyed'
+  },
+  'organization.delete': {
+    command: 'org delete',
+    replayPolicy: 'keyed'
+  },
   'organization.leave': {
     command: 'org leave',
+    replayPolicy: 'keyed'
+  },
+  'organization.transfer': {
+    command: 'org transfer-ownership',
     replayPolicy: 'keyed'
   },
   'project.create': {
@@ -768,6 +949,10 @@ export const OPERATION_DEFINITIONS = {
     command: 'project edit',
     replayPolicy: 'keyed'
   },
+  'service-identity-api-key.create': {
+    command: 'org service-identity credential api-key create',
+    replayPolicy: 'keyed'
+  },
   'sms-number.delete': {
     command: 'project platform sms delete',
     replayPolicy: 'natural'
@@ -784,12 +969,20 @@ export const OPERATION_DEFINITIONS = {
     command: 'project platform telegram disconnect',
     replayPolicy: 'natural'
   },
+  'ten-dlc-brand-otp.trigger': {
+    command: 'org 10dlc brand otp send',
+    replayPolicy: 'keyed'
+  },
   'voice-profile-outbound.enable': {
     command: 'project platform voice profile outbound enable',
     replayPolicy: 'keyed'
   },
   'voice-profile-outbound.rotate': {
     command: 'project platform voice profile outbound rotate',
+    replayPolicy: 'keyed'
+  },
+  'webhook-delivery.retry': {
+    command: 'project webhook retry',
     replayPolicy: 'keyed'
   },
   'webhook-destination.create': {
@@ -858,6 +1051,38 @@ const canonicalJsonValue = (value: unknown): unknown => {
 export const requestFingerprint = (intent: OperationIntent): string =>
   sha256(JSON.stringify(canonicalJsonValue(intent)))
 
+const AVATAR_UPLOAD_KINDS = [
+  'account-avatar.upload',
+  'agent-avatar.upload',
+  'organization-avatar.upload'
+] as const
+
+type AvatarUploadIntent = Extract<
+  OperationIntent,
+  { kind: (typeof AVATAR_UPLOAD_KINDS)[number] }
+>
+
+const isAvatarUpload = (
+  intent: OperationIntent
+): intent is AvatarUploadIntent =>
+  AVATAR_UPLOAD_KINDS.some((kind) => kind === intent.kind)
+
+// An avatar upload records its progress in its intent: once the file is sent,
+// the upload ID replaces the file's contents, which the digest still names. So
+// the same request matches its record in either phase.
+export const logicalRequestFingerprint = (intent: OperationIntent): string => {
+  if (!isAvatarUpload(intent)) {
+    return requestFingerprint(intent)
+  }
+  const {
+    fileContents: _fileContents,
+    phase: _phase,
+    uploadId: _uploadId,
+    ...request
+  } = intent
+  return sha256(JSON.stringify(canonicalJsonValue(request)))
+}
+
 export const secretFingerprint = (kind: string, value: string): string =>
   sha256(`${kind}\0${value}`)
 
@@ -873,6 +1098,7 @@ export const OUTPUT_ACKNOWLEDGEMENT_KINDS: ReadonlySet<OperationKind> = new Set(
     'account-service-key.create',
     'account-service-key.revoke',
     'api-key.create',
+    'service-identity-api-key.create',
     'voice-profile-outbound.enable',
     'voice-profile-outbound.rotate',
     'webhook-destination.create',

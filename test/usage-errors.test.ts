@@ -83,7 +83,21 @@ describe('usage errors', () => {
     [['project', 'api-key', 'revoke', API_KEY_ID, 'extra', '--yes', '--json']],
     [['project', 'list', '--json', '--', 'extra']],
     ...(stagingTarget
-      ? [[['auth', 'mfa', 'disable', '--yes', '--json', '--', 'extra']]]
+      ? [
+          [
+            [
+              'project',
+              'compliance',
+              'call-registry',
+              'registration',
+              'view',
+              'pho_crg_01h455vb4pex5vsknk084sn02q',
+              '--json',
+              '--',
+              'extra'
+            ]
+          ]
+        ]
       : [])
   ])(
     'refuses the undeclared argument in %j before any request',
@@ -174,6 +188,20 @@ describe('usage errors', () => {
     expect(result.exitCodes).toEqual([2])
     expect(result.stderr).toContain('Command not found: zzzzzz')
     expect(result.stderr).not.toContain('Did you mean')
+  })
+
+  test('has no auth mfa command on either target', async () => {
+    const result = await run(['auth', 'mfa', '--json'])
+
+    expect(result.exitCodes).toEqual([2])
+    expect(result.requests).toBe(0)
+    expect(result.stderr).toBe('')
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: {
+        code: 'ARGUMENT_VALIDATION',
+        detail: 'Command not found: mfa'
+      }
+    })
   })
 
   test('keeps the JSON error for an unknown command as it was, without a suggestion', async () => {

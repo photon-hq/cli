@@ -1,7 +1,8 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
-import { idArgument } from '../../../core/photon-id.ts'
+import { idArgument, validateOpaqueId } from '../../../core/photon-id.ts'
 import { idempotencyKeyArg, yesArg } from '../../args.ts'
-import { runs, tested } from '../../production-test.ts'
+import { beta } from '../../beta.ts'
+import { runs, skip, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 import { paginationArgs } from '../args.ts'
 
@@ -156,6 +157,27 @@ const deleteDefinition = defineWithTypes<WebhookDeleteParams>()({
   description: 'Delete a webhook destination',
   name: 'delete'
 })
+const retryArgs = {
+  'destination-id': destinationIdArg,
+  eventId: {
+    description: 'ID of the event whose delivery to retry',
+    parse: (value: string) => validateOpaqueId(value, '--event-id'),
+    required: true,
+    toKebab: true,
+    type: 'string'
+  },
+  idempotencyKey: idempotencyKeyArg,
+  yes: yesArg
+} as const
+
+export type WebhookRetryParams = PhotonCommandParams<typeof retryArgs>
+
+const retryDefinition = defineWithTypes<WebhookRetryParams>()({
+  args: retryArgs,
+  description: "Retry an event's delivery to a webhook destination now",
+  name: 'retry',
+  toKebab: true
+})
 const rotateSecretDefinition = defineWithTypes<WebhookRotateSecretParams>()({
   args: rotateSecretArgs,
   description: 'Rotate a webhook signing secret',
@@ -237,6 +259,17 @@ export const webhookCommand = defineWithTypes<WebhookParams>()({
       lazyWithTypes<WebhookListParams>()(
         async () => (await import('./run.ts')).runList,
         listDefinition
+      )
+    ),
+    retry: tested(
+      skip(
+        "It sends an event to the destination's URL again, and it asks before it runs."
+      ),
+      beta(
+        lazyWithTypes<WebhookRetryParams>()(
+          async () => (await import('./run.ts')).runRetry,
+          retryDefinition
+        )
       )
     ),
     'rotate-secret': tested(

@@ -17,7 +17,7 @@ import {
 } from './http-debug.ts'
 import { CLI_ERROR_REFERENCE_URL, lastFlagValue } from './output-basics.ts'
 import { inert } from './presenter.ts'
-import { canShowSpinner, canUseColor } from './terminal.ts'
+import { canShowSpinner, canUseColor, isTerminal } from './terminal.ts'
 
 export interface WritableOutput {
   clearLine?: (direction: -1 | 0 | 1) => unknown
@@ -295,6 +295,11 @@ export class CliOutput {
 
   get json(): boolean {
     return this.#json
+  }
+
+  /** Whether standard output is a terminal, which raw bytes would garble. */
+  get stdoutIsTerminal(): boolean {
+    return isTerminal(this.#stdout)
   }
 
   style(

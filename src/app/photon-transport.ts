@@ -11,7 +11,6 @@ import {
   photonUserAgent,
   withUserAgent
 } from '../core/user-agent.ts'
-import { createOauthScopeCatalog } from '../oauth/scope-catalog.ts'
 import { installPhotonSdkHeaderCompatibility } from '../project/sdk-compatibility.ts'
 
 export interface PhotonTransportOptions
@@ -24,6 +23,12 @@ export interface PhotonTransportOptions
 interface ApiClientOptions {
   getBearer?: () => string | Promise<string>
   retry?: false
+  /**
+   * True by default. False reads a successful response that fails the SDK's
+   * schema as far as the schema allows instead of rejecting it, for a caller
+   * that checks the parts it reads itself.
+   */
+  strictResponseValidation?: boolean
 }
 
 /** A request to a path on the API origin, such as `/v1/organizations`. */
@@ -77,15 +82,20 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
   }
   const directFetch = withNetworkErrors(fetch, { timeoutMs })
   // The SDK accepts a response that fails its schema unless validation is
-  // strict, and the CLI reports such a response as a protocol error. The SDK
-  // sends the Photon-Version it pins unless PHOTON_API_VERSION sets one, and
-  // puts the CLI's product tokens in front of its own User-Agent. The auth
-  // device-code and token routes ignore Photon-Version. Requests that bypass
-  // the SDK (`photon api` and the OAuth scope list) send the same date and
-  // the CLI's whole User-Agent themselves.
+  // strict, and the CLI reports such a response as a protocol error, except
+  // through a client that turns strict validation off for a tolerant reader,
+  // which checks what it reads itself. The SDK sends the Photon-Version it
+  // pins unless PHOTON_API_VERSION sets one, and puts the CLI's product
+  // tokens in front of its own User-Agent. The auth device-code and token
+  // routes ignore Photon-Version. Requests that bypass the SDK (`photon api`)
+  // send the same date and the CLI's whole User-Agent themselves.
   return {
     apiOrigin,
-    createApiClient: ({ getBearer, retry }: ApiClientOptions = {}) =>
+    createApiClient: ({
+      getBearer,
+      retry,
+      strictResponseValidation = true
+    }: ApiClientOptions = {}) =>
       new Photon({
         ...sdkTransport,
         headers:
@@ -96,7 +106,7 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
                 authorization: `Bearer ${await getBearer()}`
               }),
         ...(retry === undefined ? {} : { retry }),
-        strictResponseValidation: true
+        strictResponseValidation
       }),
     /**
      * Sends a request to a path on the API origin with the sign-in and
@@ -136,12 +146,6 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
         })
       },
     fetch,
-    httpTrace,
-    oauthScopeCatalog: createOauthScopeCatalog({
-      baseUrl,
-      fetch: directFetch,
-      headers: directVersionHeader,
-      timeoutMs
-    })
+    httpTrace
   }
 }

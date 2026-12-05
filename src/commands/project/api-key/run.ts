@@ -1,5 +1,6 @@
 import type { CommandRunner } from 'gunshi'
 import { inert, presentList, table } from '../../../core/presenter.ts'
+import { validateApiKeyPermissions } from '../../../project/api-contract.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
   API_KEY_SECRET_WARNING,
@@ -14,6 +15,7 @@ import {
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   ApiKeyCreateParams,
+  ApiKeyEditParams,
   ApiKeyListParams,
   ApiKeyRevokeParams
 } from './definition.ts'
@@ -72,6 +74,37 @@ export const runCreate: CommandRunner<ApiKeyCreateParams> = async (context) => {
   await photon.operations.deliverOutput(operationId, () =>
     photon.output.successAndFlush(result, human)
   )
+}
+
+// The new list replaces the old one. Photon marks the change neither
+// destructive nor open-world, so it doesn't ask.
+export const runEdit: CommandRunner<ApiKeyEditParams> = async (context) => {
+  const { photon } = context.extensions
+  const apiKeyId = validateApiKeyId(
+    context.values['api-key-id'],
+    context._,
+    'Change the key by its ID'
+  )
+  const permissions = validateApiKeyPermissions(context.values.permission)
+  const projectId = await resolveProjectId(photon)
+  const { result } = await photon.operations.execute(
+    { apiKeyId, kind: 'api-key.update', permissions, projectId },
+    context.values.idempotencyKey,
+    async ({ idempotencyKey }) =>
+      await photon.projects.updateApiKey(
+        projectId,
+        apiKeyId,
+        permissions,
+        idempotencyKey
+      )
+  )
+  photon.output.success(result, [
+    photon.output.style(
+      'green',
+      inert(`Updated the permissions of API key ${result.apiKey.apiKeyId}.`)
+    ),
+    ...apiKeyDetails(photon.output, result.apiKey, 'API key')
+  ])
 }
 
 export const runRevoke: CommandRunner<ApiKeyRevokeParams> = async (context) => {

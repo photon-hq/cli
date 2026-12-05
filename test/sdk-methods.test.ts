@@ -1,8 +1,7 @@
-import { execFile } from 'node:child_process'
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
   calledSdkMethods,
@@ -10,27 +9,23 @@ import {
   SDK_METHODS_FILE,
   staleSdkMethods
 } from '../scripts/commands/called.ts'
+import {
+  commands,
+  copyOfRepository,
+  REPOSITORY
+} from './commands-check-support.ts'
 
 // The list of SDK methods the CLI calls: the scanner on a fixture project that
 // type-checks against the public SDK as tsconfig.public.json does, and the
 // check on a copy of this repository.
 
-const REPOSITORY = fileURLToPath(new URL('..', import.meta.url))
 const PUBLIC_SDK = join(
   REPOSITORY,
   'node_modules/@photon-ai/api-public/dist/index.d.ts'
 )
-// What pnpm check:commands reads, from scripts/commands/index.ts down.
-const CHECKED_PATHS = [
-  'config',
-  'openapi',
-  'package.json',
-  'scripts',
-  'src',
-  'tsconfig.json',
-  'tsconfig.public.json'
-]
 const COVERED = /^covered \d+ of \d+ public operations$/mu
+const LIST_CREDIT_ACTIVITY_REASON =
+  /^ {4}listCreditActivity:\s*(['"]).*?\1,?\n/mu
 
 const COMMANDS = `import type { Photon, PhotonNamespaces } from '@photon-ai/api'
 
@@ -116,34 +111,6 @@ export const deleteAccount = (api: Photon) => api.account.delete()
   return pathToFileURL(`${root}/`).href
 }
 
-const copyOfRepository = async (): Promise<string> => {
-  const root = await mkdtemp(join(tmpdir(), 'photon-sdk-methods-repository-'))
-  roots.push(root)
-  await Promise.all(
-    CHECKED_PATHS.map((path) =>
-      cp(join(REPOSITORY, path), join(root, path), { recursive: true })
-    )
-  )
-  await symlink(join(REPOSITORY, 'node_modules'), join(root, 'node_modules'))
-  return root
-}
-
-// scripts/commands/index.ts as pnpm runs it, in the copy.
-const commands = (
-  root: string,
-  command: 'check' | 'generate'
-): Promise<{ exitCode: number; stderr: string; stdout: string }> =>
-  new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      ['--import', 'tsx', 'scripts/commands/index.ts', command],
-      { cwd: root },
-      (error, stdout, stderr) => {
-        resolve({ exitCode: Number(error?.code ?? 0), stderr, stdout })
-      }
-    )
-  })
-
 describe('the list of SDK methods the CLI calls', () => {
   test('lists each SDK method the source refers to, by its path in the client', async () => {
     expect(await calledSdkMethods(await fixture(COMMANDS))).toEqual([
@@ -159,17 +126,29 @@ describe('the list of SDK methods the CLI calls', () => {
 
   test('fails pnpm check:commands when a call is added, until one pnpm generate:commands', async () => {
     const root = await copyOfRepository()
+    roots.push(root)
     await writeFile(
       join(root, 'src', 'added-call.ts'),
       `import type { Photon } from '@photon-ai/api'
 
-export const deleteAccount = (api: Photon) => api.account.delete()
+export const listCreditActivity = (api: Photon) =>
+  api.organizations.billing.listCreditActivity
 `
     )
+    // The call covers listCreditActivity, so the change that adds it also
+    // drops the name table's reason for it having no command.
+    const nameTableFile = join(root, 'scripts', 'commands', 'name-table.ts')
+    const nameTable = await readFile(nameTableFile, 'utf8')
+    const withoutReason = nameTable.replace(LIST_CREDIT_ACTIVITY_REASON, '')
+    expect(
+      withoutReason,
+      "the name table's withoutCommand has no entry for listCreditActivity"
+    ).not.toBe(nameTable)
+    await writeFile(nameTableFile, withoutReason)
     const failed = await commands(root, 'check')
     expect(failed.exitCode).toBe(1)
     expect(failed.stderr).toBe(
-      'config/sdk-methods.json differs from a fresh run of pnpm generate:commands; run it and commit the result.\n  called but not listed: account.delete\n'
+      'config/sdk-methods.json differs from a fresh run of pnpm generate:commands; run it and commit the result.\n  called but not listed: organizations.billing.listCreditActivity\n'
     )
 
     expect((await commands(root, 'generate')).exitCode).toBe(0)

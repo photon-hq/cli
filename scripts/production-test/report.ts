@@ -101,7 +101,14 @@ const resultOf = (
       ? { ...base, status: 'expected error' }
       : failure(base, 'a scenario ran it without expecting the error')
   }
-  return { ...base, status: 'passed' }
+  const retried = invocations.filter(({ outcome }) => outcome === 'retried')
+  return retried.length === 0
+    ? { ...base, status: 'passed' }
+    : {
+        ...base,
+        note: `written again after ${retried.length.toString()} version conflict${retried.length === 1 ? '' : 's'} with another job`,
+        status: 'passed'
+      }
 }
 
 // planned: the commands this pass's scenarios run when every step passes.

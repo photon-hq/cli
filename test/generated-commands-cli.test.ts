@@ -426,7 +426,7 @@ describe('generated commands in help, completion, the docs reference and the pro
     log.mockRestore()
     expect(result.exitCodes).toEqual([])
     expect(printed).toBe(
-      'list\tList Spaces (beta)\nview\tGet a Space (beta)\n:4'
+      'list\tList Spaces (beta)\ntyping\tSet typing in a Space (beta)\nview\tGet a Space (beta)\n:4'
     )
   })
 

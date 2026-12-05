@@ -26,6 +26,10 @@ export interface ContractOperation {
   readonly summary: string | undefined
 }
 
+// JSON, as application/json or a type with the +json suffix (RFC 6839), such
+// as application/schema+json.
+const JSON_MEDIA_TYPE = /^application\/(?:json|[\w.-]+\+json)$/u
+
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -144,7 +148,11 @@ export class Contract {
     if (content === undefined) {
       return
     }
-    const media = objectAt(this.resolve(content).content, 'application/json')
+    const types = this.resolve(content).content
+    const type = isObject(types)
+      ? Object.keys(types).find((name) => JSON_MEDIA_TYPE.test(name))
+      : undefined
+    const media = type === undefined ? undefined : objectAt(types, type)
     return media === undefined ? undefined : objectAt(media, 'schema')
   }
 

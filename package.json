@@ -20,6 +20,7 @@
     "ultracite": "7.9.4",
     "undici": "7.30.2",
     "vitest": "4.1.10",
+    "yaml": "2.9.0",
     "zod": "4.4.3"
   },
   "optionalDependencies": {
@@ -74,7 +75,7 @@
     "test:release": "node --test scripts/build-config.production.node-test.mjs"
   },
   "type": "module",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
   "keywords": [
     "photon",

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { PHOTON_GLOBAL_OPTIONS } from '../../src/app/global-options.ts'
 import type { ApiRoute } from '../../src/commands/api/route.ts'
 import {
@@ -74,6 +75,7 @@ export interface PlanInput {
 const VERSION_SEGMENT = /^v\d+$/u
 const PATH_PARAMETER = /^\{(.+)\}$/u
 const ID_PATTERN = /^\^pho_[a-z]+_/u
+const ID_FIELD = /Id$/u
 // The path segment before the parameter the current organization or project
 // fills.
 const SCOPE_SEGMENTS: Readonly<Record<string, 'organization' | 'project'>> = {
@@ -102,7 +104,8 @@ const IDEMPOTENCY_KEY = 'idempotency-key'
 // A 202's body field that says whether the work runs, and its values while
 // it does, as Photon's operations use them.
 const STATUS_FIELDS = ['state', 'status']
-const RUNNING_VALUES = ['pending', 'running']
+// A Message is dispatched until its provider accepts or refuses it.
+const RUNNING_VALUES = ['pending', 'running', 'dispatched']
 
 /** The risk marks in x-photon-behavior, MCP's four tool annotations. */
 export interface RiskMarks {
@@ -237,17 +240,50 @@ export const ruleCommand = (
 interface Scope {
   readonly kind: 'organization' | 'project'
   readonly name: string
+  /** The organization's path parameter in a project's path that names both. */
+  readonly organization?: string
 }
 
-// The operation's first path parameter, when it follows /organizations or
-// /projects: the organization or project the command acts in, which comes
-// from --org or --project, or the saved one.
+// The path parameter that follows /organizations or /projects: the
+// organization or project the command acts in, which comes from --org or
+// --project, or the saved one. It counts when it's the first path parameter,
+// and a project's after its organization's
+// (`/organizations/{organizationId}/billing/projects/{projectId}/preview`)
+// makes the project the scope, which gives the organization.
 const scopeOf = (operation: ContractOperation): Scope | undefined => {
   const segments = operation.path.split('/')
   const index = segments.findIndex((segment) => PATH_PARAMETER.test(segment))
   const kind = SCOPE_SEGMENTS[segments[index - 1] ?? '']
   const name = PATH_PARAMETER.exec(segments[index] ?? '')?.[1]
-  return kind === undefined || name === undefined ? undefined : { kind, name }
+  if (kind === undefined || name === undefined) {
+    return
+  }
+  const projectIndex = segments.indexOf('projects', index + 1)
+  const project = PATH_PARAMETER.exec(segments[projectIndex + 1] ?? '')?.[1]
+  return kind === 'organization' &&
+    projectIndex > index &&
+    project !== undefined
+    ? { kind: 'project', name: project, organization: name }
+    : { kind, name }
+}
+
+const isScopeParameter = (
+  scope: Scope | undefined,
+  parameter: ContractParameter
+): boolean =>
+  parameter.in === 'path' &&
+  (parameter.name === scope?.name || parameter.name === scope?.organization)
+
+// A path ID is a positional argument: a path parameter with a `pho_…`
+// pattern, or, without a pattern, one whose name ends in Id.
+const isPathId = (parameter: ContractParameter): boolean => {
+  const { pattern } = parameter.schema
+  return (
+    parameter.in === 'path' &&
+    (pattern === undefined
+      ? ID_FIELD.test(parameter.name)
+      : ID_PATTERN.test(String(pattern)))
+  )
 }
 
 interface OptionValue {
@@ -298,32 +334,103 @@ const isPageParameter = (parameter: ContractParameter): boolean =>
   (parameter.name === PAGE_TOKEN || parameter.name === PAGE_SIZE)
 
 // The parameters that become flags: query parameters other than paging, and
-// path parameters that aren't the scope or a `pho_…` ID.
+// path parameters that aren't the scope or an ID.
 const flagParameters = (operation: ContractOperation) => {
   const scope = scopeOf(operation)
   return operation.parameters.filter(
     (parameter) =>
       (parameter.in === 'query' && !isPageParameter(parameter)) ||
       (parameter.in === 'path' &&
-        parameter.name !== scope?.name &&
-        !ID_PATTERN.test(String(parameter.schema.pattern ?? '')))
+        !isScopeParameter(scope, parameter) &&
+        !isPathId(parameter))
   )
 }
 
-// The request body's top-level fields, which become flags of a write.
-// A read-only property is the server's, so it's never sent.
+// The request body's shapes: each variant of a body that's a choice of
+// them (anyOf or oneOf), or else the body itself.
+const bodyShapes = (
+  contract: Contract,
+  operation: ContractOperation
+): JsonObject[] => {
+  const schema = contract.jsonSchema(operation.requestBody)
+  if (schema === undefined) {
+    return []
+  }
+  const resolved = contract.resolve(schema)
+  const variants = [resolved.anyOf, resolved.oneOf].find(Array.isArray)
+  return variants === undefined ? [schema] : variants.filter(isObject)
+}
+
+// A body shape's top-level fields. A read-only property is the server's, so
+// it's never sent.
+const shapeFields = (
+  contract: Contract,
+  shape: JsonObject
+): [string, JsonObject][] =>
+  Object.entries(contract.properties(shape)).filter(
+    ([, property]) => contract.resolve(property).readOnly !== true
+  )
+
+// The request body's top-level fields, which become flags of a write: every
+// shape's, each described as the first shape that has it describes it.
 const bodyFields = (
   contract: Contract,
   operation: ContractOperation
 ): Readonly<Record<string, JsonObject>> => {
-  const schema = contract.jsonSchema(operation.requestBody)
-  return schema === undefined
-    ? {}
-    : Object.fromEntries(
-        Object.entries(contract.properties(schema)).filter(
-          ([, property]) => contract.resolve(property).readOnly !== true
-        )
-      )
+  const fields: Record<string, JsonObject> = {}
+  for (const shape of bodyShapes(contract, operation)) {
+    for (const [field, property] of shapeFields(contract, shape)) {
+      fields[field] ??= property
+    }
+  }
+  return fields
+}
+
+// Fields two shapes give different values, which one flag can't take: the
+// shapes may describe a field differently, but must take the same values.
+const differingFields = (
+  contract: Contract,
+  operation: ContractOperation
+): string[] => {
+  const values = new Map<string, JsonObject>()
+  const differing = new Set<string>()
+  for (const shape of bodyShapes(contract, operation)) {
+    for (const [field, property] of shapeFields(contract, shape)) {
+      const taken = { ...contract.resolve(property), description: undefined }
+      const first = values.get(field)
+      if (first === undefined) {
+        values.set(field, taken)
+      } else if (!isDeepStrictEqual(first, taken)) {
+        differing.add(field)
+      }
+    }
+  }
+  return [...differing]
+}
+
+// Why the request body can't be flags: it isn't JSON, a shape of it isn't
+// one JSON object, or its shapes take different values for a field.
+const bodyReason = (
+  contract: Contract,
+  operation: ContractOperation
+): string | undefined => {
+  if (operation.requestBody === undefined) {
+    return
+  }
+  if (contract.jsonSchema(operation.requestBody) === undefined) {
+    return "the request body isn't JSON"
+  }
+  if (
+    !bodyShapes(contract, operation).every((shape) =>
+      isOneObject(contract, shape)
+    )
+  ) {
+    return "the request body isn't one JSON object"
+  }
+  const differing = differingFields(contract, operation)
+  return differing.length === 0
+    ? undefined
+    : `body shapes take different values for: ${differing.join(', ')}`
 }
 
 // One JSON object at the top of the body, so its fields can be flags.
@@ -364,11 +471,22 @@ interface Monitor {
   readonly operation: ContractOperation
 }
 
+// The schema an allOf extends: its first part, a reference the other parts
+// constrain, as SetSpaceTypingResponse constrains a Message.
+const baseOf = (contract: Contract, schema: unknown): string | undefined => {
+  const { allOf } = contract.resolve(schema)
+  const base = Array.isArray(allOf) ? allOf[0] : undefined
+  return isObject(base) && typeof base.$ref === 'string' ? base.$ref : undefined
+}
+
 // The GETs that can be what a 202's Location names: the response is the
-// 202's schema, has it as a oneOf or anyOf variant, or holds it in one
-// top-level field, as GetOperationResponse holds an Operation.
-const monitorsOf = (contract: Contract, ref: string): Monitor[] =>
-  contract.operations().flatMap((operation): Monitor[] => {
+// 202's schema, has it as a oneOf or anyOf variant, extends the same schema,
+// as getMessage's PlatformMessage and setSpaceTyping's 202 both extend a
+// Message, or holds it in one top-level field, as GetOperationResponse holds
+// an Operation.
+const monitorsOf = (contract: Contract, ref: string): Monitor[] => {
+  const base = baseOf(contract, { $ref: ref })
+  return contract.operations().flatMap((operation): Monitor[] => {
     const schema =
       operation.method === 'get'
         ? contract.jsonSchema(success(operation)?.[1])
@@ -382,7 +500,8 @@ const monitorsOf = (contract: Contract, ref: string): Monitor[] =>
     )
     if (
       schema.$ref === ref ||
-      variants.some((variant) => isObject(variant) && variant.$ref === ref)
+      variants.some((variant) => isObject(variant) && variant.$ref === ref) ||
+      (base !== undefined && baseOf(contract, schema) === base)
     ) {
       return [{ operation }]
     }
@@ -394,6 +513,7 @@ const monitorsOf = (contract: Contract, ref: string): Monitor[] =>
       ? []
       : [{ holder: holder[0], operation }]
   })
+}
 
 // How a 202 is followed: its body's state or status, which its schema
 // requires, says whether the work still runs, and the one GET that returns
@@ -539,13 +659,9 @@ export const check = (
       `needs the ${unsent.join(', ')} header, which the CLI doesn't send`
     )
   }
-  if (operation.requestBody !== undefined) {
-    const schema = contract.jsonSchema(operation.requestBody)
-    if (schema === undefined) {
-      reasons.push("the request body isn't JSON")
-    } else if (!isOneObject(contract, schema)) {
-      reasons.push("the request body isn't one JSON object")
-    }
+  const body = bodyReason(contract, operation)
+  if (body !== undefined) {
+    reasons.push(body)
   }
   const [successStatus, successResponse] = success(operation) ?? [
     '2xx',
@@ -626,6 +742,51 @@ const routeOf = (
   }
 }
 
+// What the name table says a write's question names: the channel of a send,
+// the cost of a charge, the line a release releases, or the removal fee
+// quoted on that line. Each needs a write that asks, and the field it names.
+const questionErrors = (
+  contract: Contract,
+  operation: ContractOperation,
+  entry: NameTableEntry,
+  shapes: readonly JsonObject[]
+): string[] => {
+  const { channel, cost, line, removalFee } = entry
+  const named = Object.entries({ channel, cost, line, removalFee })
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => key)
+  if (named.length > 0 && !confirms(riskMarks(operation.behavior), entry)) {
+    return named.map(
+      (key) =>
+        `the name table names its ${key}, but it never asks, so no question names it.`
+    )
+  }
+  if (
+    line !== undefined &&
+    !operation.parameters.some(
+      (parameter) => parameter.in === 'path' && parameter.name === line
+    )
+  ) {
+    return [`the name table's line field ${line} isn't a path parameter.`]
+  }
+  if (removalFee !== undefined && line === undefined) {
+    return [
+      'the name table marks its removal fee, but names no line field to read it from.'
+    ]
+  }
+  if (
+    channel !== undefined &&
+    !shapes.every((shape) =>
+      shapeFields(contract, shape).some(([field]) => field === channel)
+    )
+  ) {
+    return [
+      `the name table's channel field ${channel} isn't in every shape of its request body.`
+    ]
+  }
+  return []
+}
+
 // What a write needs: whether it asks first, its Idempotency-Key, its
 // journal record, its body, and how its 202 is followed. A read needs none.
 const writeOf = (
@@ -657,6 +818,12 @@ const writeOf = (
   }
   const idempotencyKey = idempotencyKeyOf(operation)
   const { requestBody } = operation
+  const shapes = bodyShapes(input.contract, operation)
+  const errors = questionErrors(input.contract, operation, entry, shapes)
+  if (errors.length > 0) {
+    return { errors }
+  }
+  const { channel, cost, line, removalFee } = entry
   return {
     ...(pollSdk === undefined ? {} : { pollSdk }),
     write: {
@@ -664,9 +831,23 @@ const writeOf = (
       ...(requestBody === undefined
         ? {}
         : { body: requestBody.required === true ? 'required' : 'optional' }),
+      ...(channel === undefined ? {} : { channel }),
       confirm: confirms(marks, entry),
+      ...(cost === undefined ? {} : { cost }),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-      journal: journalOf(operation, marks)
+      journal: journalOf(operation, marks),
+      ...(line === undefined ? {} : { line }),
+      ...(removalFee === undefined ? {} : { removalFee }),
+      ...(shapes.length > 1
+        ? {
+            shapes: shapes.map((shape) => ({
+              fields: shapeFields(input.contract, shape).map(
+                ([field]) => field
+              ),
+              required: [...input.contract.required(shape)]
+            }))
+          }
+        : {})
     }
   }
 }
@@ -725,13 +906,20 @@ const bodyOptions = (
   operation: ContractOperation,
   flagNames: Readonly<Record<string, string>>
 ): GeneratedOption[] => {
-  const schema = contract.jsonSchema(operation.requestBody)
-  const required = schema === undefined ? new Set() : contract.required(schema)
+  const [first, ...others] = bodyShapes(contract, operation).map((shape) =>
+    contract.required(shape)
+  )
+  const required = new Set(
+    [...(first ?? [])].filter((field) =>
+      others.every((names) => names.has(field))
+    )
+  )
   return Object.entries(bodyFields(contract, operation)).map(
     ([field, property]) => {
       const resolved = contract.resolve(property)
       const value = bodyValue(resolved)
       const maxItems = Number(resolved.maxItems)
+      const pattern = String(resolved.pattern ?? '')
       return {
         ...(value.choices === undefined ? {} : { choices: value.choices }),
         description: contract.description(property) ?? '',
@@ -742,6 +930,7 @@ const bodyOptions = (
           ? { maxItems }
           : {}),
         name: flagNames[field] ?? kebab(field),
+        ...(ID_PATTERN.test(pattern) ? { pattern } : {}),
         ...(required.has(field) ? { required: true } : {}),
         type: value.type
       }
@@ -749,8 +938,8 @@ const bodyOptions = (
   )
 }
 
-// The positional arguments and options: `pho_…` path IDs are arguments, in
-// their order in the path, other path and query parameters and the request
+// The positional arguments and options: path IDs are arguments, in their
+// order in the path, other path and query parameters and the request
 // body's top-level fields options. Headers, the scope and the paging
 // parameters never become flags.
 const inputsOf = (
@@ -768,20 +957,20 @@ const inputsOf = (
       location === 'header' ||
       location === 'cookie' ||
       isPageParameter(parameter) ||
-      (location === 'path' && field === scope?.name)
+      isScopeParameter(scope, parameter)
     ) {
       continue
     }
     const pattern = String(schema.pattern ?? '')
     const name = flagNames[field] ?? kebab(field)
-    if (location === 'path' && ID_PATTERN.test(pattern)) {
+    if (isPathId(parameter)) {
       const label = fieldLabel(field)
       args.push({
         description: description ?? label,
         field,
         label,
         name,
-        pattern
+        ...(ID_PATTERN.test(pattern) ? { pattern } : {})
       })
       continue
     }
@@ -835,24 +1024,35 @@ const flagErrors = (
 interface Listing {
   readonly error?: string
   readonly itemProperties: Readonly<Record<string, JsonObject>>
+  /** The field that holds the items of a list that doesn't page. */
+  readonly items?: string
   readonly paging?: NonNullable<PlannedOperation['paging']>
 }
 
 // A list's items: the one array in its response, and the largest page the
-// API serves.
+// API serves. A `list` that doesn't page shows its items as a table when
+// its response holds one array of objects, and its fields otherwise.
 const listingOf = (
   contract: Contract,
   operation: ContractOperation,
-  paged: boolean
+  paged: boolean,
+  listed: boolean
 ): Listing => {
   const schema = contract.jsonSchema(success(operation)?.[1])
   const properties = schema === undefined ? {} : contract.properties(schema)
-  if (!paged) {
-    return { itemProperties: properties }
-  }
   const [list, ...others] = Object.entries(properties).filter(
     ([, property]) => contract.resolve(property).type === 'array'
   )
+  if (!paged) {
+    const { items } = list === undefined ? {} : contract.resolve(list[1])
+    const itemProperties = isObject(items) ? contract.properties(items) : {}
+    return listed &&
+      list !== undefined &&
+      others.length === 0 &&
+      Object.keys(itemProperties).length > 0
+      ? { itemProperties, items: list[0] }
+      : { itemProperties: properties }
+  }
   if (list === undefined || others.length > 0) {
     return {
       error: 'a list needs exactly one array in its response, for its items.',
@@ -908,10 +1108,6 @@ const build = (
       errors: prefixed(['the installed public SDK has no function for it.'])
     }
   }
-  const listing = listingOf(contract, operation, paged)
-  if (listing.error !== undefined) {
-    return { errors: prefixed([listing.error]) }
-  }
   const command = entry.command ?? ruleCommand(operation, paged)
   if (command === undefined) {
     return {
@@ -919,6 +1115,15 @@ const build = (
         `the naming rule has no verb for ${operation.method.toUpperCase()} ${operation.path}; give it its words in the name table.`
       ])
     }
+  }
+  const listing = listingOf(
+    contract,
+    operation,
+    paged,
+    operation.method === 'get' && command.at(-1) === 'list'
+  )
+  if (listing.error !== undefined) {
+    return { errors: prefixed([listing.error]) }
   }
   const written = writeOf(input, operation, entry)
   if ('errors' in written) {
@@ -929,7 +1134,9 @@ const build = (
   const inputs = inputsOf(contract, operation, flagNames)
   const columns =
     entry.columns ??
-    (paged ? defaultColumns(contract, listing.itemProperties) : [])
+    (paged || listing.items !== undefined
+      ? defaultColumns(contract, listing.itemProperties)
+      : [])
   const scope = scopeOf(operation)
   const fields = new Set([
     ...operation.parameters.map(({ name }) => name),
@@ -956,13 +1163,24 @@ const build = (
       columns,
       command: [...command],
       description: operation.summary ?? operationId,
+      ...(listing.items === undefined ? {} : { items: listing.items }),
+      ...(entry.examples === undefined ? {} : { examples: entry.examples }),
+      ...(entry.needs === undefined ? {} : { needs: entry.needs }),
       operationId,
       options: inputs.options,
       ...(listing.paging === undefined ? {} : { paging: listing.paging }),
       ...(pollSdk === undefined ? {} : { pollSdk }),
       ...(scope === undefined
         ? {}
-        : { scope: { field: scope.name, kind: scope.kind } }),
+        : {
+            scope: {
+              field: scope.name,
+              kind: scope.kind,
+              ...(scope.organization === undefined
+                ? {}
+                : { organization: scope.organization })
+            }
+          }),
       sdk,
       ...(write === undefined ? {} : { write })
     }
@@ -1168,15 +1386,40 @@ const withViews = (
 const byCommand = (a: PlannedOperation, b: PlannedOperation) =>
   a.command.join(' ').localeCompare(b.command.join(' '), 'en')
 
+const sdkErrors = (
+  known: ReadonlySet<string>,
+  sdk: PlanInput['sdk']
+): string[] => {
+  const contractOnly = [...known].filter((operationId) => !sdk.has(operationId))
+  const sdkOnly = [...sdk]
+    .filter(([operationId]) => !known.has(operationId))
+    .map(([operationId, path]) => `${operationId} (${path.join('.')})`)
+  if (contractOnly.length === 0 && sdkOnly.length === 0) {
+    return []
+  }
+  return [
+    'the contract and the installed public SDK name different operations; copy openapi/openapi.json from photon-hq/api at the tag of the @photon-ai/api-public version that package.json pins.',
+    ...(contractOnly.length === 0
+      ? []
+      : [`  in the contract only: ${contractOnly.join(', ')}`]),
+    ...(sdkOnly.length === 0
+      ? []
+      : [`  in the SDK only: ${sdkOnly.join(', ')}`])
+  ]
+}
+
 export const plan = (input: PlanInput): Plan => {
   const operations = input.contract.operations()
   const known = new Set(operations.map(({ operationId }) => operationId))
-  const errors = Object.keys(input.nameTable.operations)
-    .filter((operationId) => !known.has(operationId))
-    .map(
-      (operationId) =>
-        `${operationId}: the name table lists it, but the contract has no such operation.`
-    )
+  const errors = [
+    ...sdkErrors(known, input.sdk),
+    ...Object.keys(input.nameTable.operations)
+      .filter((operationId) => !known.has(operationId))
+      .map(
+        (operationId) =>
+          `${operationId}: the name table lists it, but the contract has no such operation.`
+      )
+  ]
   errors.push(
     ...operations
       .filter(

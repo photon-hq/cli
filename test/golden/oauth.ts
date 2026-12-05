@@ -3,6 +3,7 @@ import {
   CreateOrganizationOauthClientOutputSchema,
   type GetOrganizationOauthClientOutput,
   GetOrganizationOauthClientOutputSchema,
+  type ListOAuthScopesOutput,
   type ListOrganizationOauthClientsOutput,
   ListOrganizationOauthClientsOutputSchema,
   type RotateOrganizationOauthClientSecretOutput,
@@ -93,15 +94,12 @@ const rotated = {
   ...NEW_API_FIELD
 } satisfies Declared<RotateOrganizationOauthClientSecretOutput>
 
-// The CLI reads the scope list itself (src/oauth/scope-catalog.ts) and takes
-// each scope as a string or as an object with its name and description, so
-// the schemas are beside the cases.
 const scopes = {
-  scopes: ['openid', 'profile', 'email', 'account:read', 'project:read'],
+  scopes: ['openid', 'profile', 'email', 'account:read', 'project:read'].map(
+    (name) => ({ description: null, name })
+  ),
   ...NEW_API_FIELD
-}
-
-const ScopeNamesSchema = z.looseObject({ scopes: z.array(z.string()) })
+} satisfies Declared<ListOAuthScopesOutput>
 
 const describedScopes = {
   scopes: [
@@ -114,9 +112,9 @@ const describedScopes = {
     }
   ],
   ...NEW_API_FIELD
-}
+} satisfies Declared<ListOAuthScopesOutput>
 
-const DescribedScopesSchema = z.looseObject({
+const ScopesSchema = z.looseObject({
   scopes: z.array(
     z.looseObject({ description: z.string().nullable(), name: z.string() })
   )
@@ -370,7 +368,7 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
     args: [],
     command: 'account oauth scope list',
     route: { body: scopes, method: 'GET', path: '/v1/auth/oauth/scopes' },
-    schema: ScopeNamesSchema,
+    schema: ScopesSchema,
     shows: 'project:read'
   }),
   printsResponse({
@@ -381,7 +379,7 @@ export const OAUTH_GOLDENS: readonly GoldenCase[] = [
       method: 'GET',
       path: '/v1/auth/oauth/scopes'
     },
-    schema: DescribedScopesSchema,
+    schema: ScopesSchema,
     shows: 'View non-sensitive project settings.'
   }),
   // A workflow: it prints the authorization request it builds, from four

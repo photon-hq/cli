@@ -46,8 +46,9 @@ const PENDING: ReadonlySet<string> = new Set()
 
 // Commands that print the API's response body unchanged, so its bytes reach
 // stdout as Photon sent them, and the golden checks of text output don't
-// apply. test/api-cli.test.ts checks what they print.
-const RAW: ReadonlySet<string> = new Set(['api'])
+// apply. test/api-cli.test.ts and test/attachment-cli.test.ts check what
+// they print.
+const RAW: ReadonlySet<string> = new Set(['api', 'project attachment download'])
 
 describe('golden tests', () => {
   test('leave out the staging-only commands, which production builds drop', () => {

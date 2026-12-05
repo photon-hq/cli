@@ -4,7 +4,15 @@ import { CliError } from '../../../core/errors.ts'
 import { detail, inert, presentList, table } from '../../../core/presenter.ts'
 import { CLI_NAME } from '../../../meta.ts'
 import { billingRejection } from '../../../operation/service.ts'
-import { resolveProjectId } from '../../../project/command-helpers.ts'
+import {
+  readRemovalFees,
+  resolveProjectId
+} from '../../../project/command-helpers.ts'
+import {
+  planChangeRemovalFeeConsequence,
+  type RemovalFees,
+  releasesDedicatedImessageLines
+} from '../../../project/removal-fee.ts'
 import {
   validateBillingCategory,
   validateBillingPlanCode,
@@ -188,7 +196,10 @@ export const runPlanPurchase: CommandRunner<PlanPurchaseParams> = async (
     ...(release === undefined
       ? {}
       : {
-          consequence: `It takes effect ${release.when}, and Photon then releases ${release.charges}.`
+          consequence: withRemovalFeeConsequence(
+            `It takes effect ${release.when}, and Photon then releases ${release.charges}.`,
+            release.removalFees
+          )
         }),
     scope: { project: projectId }
   })
@@ -281,7 +292,10 @@ export const runSubscriptionCancel: CommandRunner<
     consequence:
       release === undefined
         ? `It moves to ${defaultPlan.name} at the end of the billing period.`
-        : `It moves to ${defaultPlan.name} ${release.when}, and Photon then releases ${release.charges}.`,
+        : withRemovalFeeConsequence(
+            `It moves to ${defaultPlan.name} ${release.when}, and Photon then releases ${release.charges}.`,
+            release.removalFees
+          ),
     scope: { project: projectId }
   })
   if (!confirmed) {
@@ -358,50 +372,70 @@ export const runSubscriptionResume: CommandRunner<
   )
 }
 
+const withRemovalFeeConsequence = (
+  base: string,
+  removalFees: RemovalFees | undefined
+): string =>
+  removalFees === undefined
+    ? base
+    : `${base} ${planChangeRemovalFeeConsequence(removalFees)}`
+
 // A plan change the API schedules for the period end releases, when it
 // applies, the held fixed charges the target plan doesn't sell. The
-// confirmation names them from the read-only preview; with --yes there is no
-// confirmation, so the preview isn't read. A preview that fails fails the
-// command, where Photon can't ask too: the question, or the
-// CONFIRMATION_REQUIRED detail an agent shows the user, mustn't read as if the
-// change releases nothing.
+// confirmation names them from the read-only preview (and any removal fees on
+// dedicated iMessage lines it releases); with --yes there is no confirmation,
+// so neither is read. A read that fails fails the command, where Photon can't
+// ask too: the question, or the CONFIRMATION_REQUIRED detail an agent shows
+// the user, mustn't read as if the change releases nothing or costs nothing.
 const periodEndRelease = async (
   context: ConfirmingCommand,
   change: { category: string; planCode: string; projectId: string }
-): Promise<{ charges: string; when: string } | undefined> => {
+): Promise<
+  { charges: string; removalFees?: RemovalFees; when: string } | undefined
+> => {
   if (context.values.yes === true) {
     return
   }
   const { photon } = context.extensions
-  const preview = await photon.output.withLoading(
+  return await photon.output.withLoading(
     'Previewing the plan change…',
-    async () =>
-      await photon.projects.previewPlanChange(
+    async () => {
+      const preview = await photon.projects.previewPlanChange(
         change.projectId,
         change.category,
         change.planCode
-      ),
+      )
+      const effect = preview.change
+      if (
+        effect.type !== 'plan_change' ||
+        effect.timing !== 'period_end' ||
+        effect.unsoldFixedCharges.length === 0
+      ) {
+        return
+      }
+      const removalFees = releasesDedicatedImessageLines(
+        effect.unsoldFixedCharges
+      )
+        ? await readRemovalFees(context, change.projectId, {
+            project: change.projectId
+          })
+        : undefined
+      return {
+        charges: releasedCharges.format(
+          effect.unsoldFixedCharges.map(
+            (charge) =>
+              `${charge.fixedChargeCode} x${charge.quantity.toString()}`
+          )
+        ),
+        ...(removalFees === undefined ? {} : { removalFees }),
+        when:
+          effect.effectiveAt === null
+            ? 'at the end of the billing period'
+            : `on ${effect.effectiveAt}`
+      }
+    },
     { nonInteractive: 'silent' }
   )
-  const effect = preview.change
-  if (
-    effect.type !== 'plan_change' ||
-    effect.timing !== 'period_end' ||
-    effect.unsoldFixedCharges.length === 0
-  ) {
-    return
-  }
-  return {
-    charges: releasedCharges.format(
-      effect.unsoldFixedCharges.map(
-        (charge) => `${charge.fixedChargeCode} x${charge.quantity.toString()}`
-      )
-    ),
-    when:
-      effect.effectiveAt === null
-        ? 'at the end of the billing period'
-        : `on ${effect.effectiveAt}`
-  }
 }
 
 // A plan change is journaled as a plan purchase: the same keyed request, so a

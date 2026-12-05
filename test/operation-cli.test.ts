@@ -31,6 +31,7 @@ import {
   type RevokeAccountServiceKeyOutput,
   type RevokeOrganizationInvitationOutput,
   type RevokeProjectApiKeyOutput,
+  TransportError,
   type UpdateOrganizationMemberRoleOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -2067,6 +2068,212 @@ describe('recoverable operation CLI', () => {
     expect(commitAvatar.mock.calls[1]?.[0]).toEqual(
       commitAvatar.mock.calls[0]?.[0]
     )
+    await authenticated.remove()
+  })
+
+  test('resumes a lost avatar commit when rerun with the same file and key, without uploading again', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const avatarFile = join(authenticated.configDirectory, 'agent.webp')
+    await writeFile(
+      avatarFile,
+      Buffer.from([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80]),
+      { mode: 0o600 }
+    )
+    const createAvatarUpload = vi.fn(() =>
+      Promise.resolve({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_commit',
+        uploadUrl: 'https://storage.example.test/upload'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+    )
+    const commitAvatar = vi
+      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .mockRejectedValueOnce(new TransportError('timeout'))
+    const uploadFetch = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const scope = asProjectScope({
+      agentProfile: { commitAvatar, createAvatarUpload }
+    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, {
+      fetch: uploadFetch
+    })
+    const upload = (key: string): string[] => [
+      'project',
+      'agent-profile',
+      'avatar',
+      'upload',
+      avatarFile,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--idempotency-key',
+      key
+    ]
+
+    const lost = await invoke(upload('avatar-rerun-key'))
+    expect(JSON.parse(lost.stdout)).toMatchObject({
+      error: { code: 'API_CONNECTION_ERROR', replayable: true }
+    })
+
+    const rerun = await invoke(upload('avatar-rerun-key'))
+
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe('')
+    expect(createAvatarUpload).toHaveBeenCalledOnce()
+    expect(uploadFetch).toHaveBeenCalledOnce()
+    expect(commitAvatar).toHaveBeenCalledTimes(2)
+    expect(commitAvatar.mock.calls[1]?.[0]).toEqual({
+      body: { uploadId: 'upload_commit' },
+      headers: { idempotencyKey: 'avatar-rerun-key' },
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
+    })
+    expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+      operations: []
+    })
+    const ordinary = await invoke(upload('avatar-ordinary-key'))
+    expect(rerun.stdout).toBe(ordinary.stdout)
+    await authenticated.remove()
+  })
+
+  test('uploads the file again when rerun with the same file and key after a pre-commit failure', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const avatarFile = join(authenticated.configDirectory, 'agent.png')
+    await writeFile(
+      avatarFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+      { mode: 0o600 }
+    )
+    const createAvatarUpload = vi
+      .fn()
+      .mockResolvedValueOnce({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_1',
+        uploadUrl: 'https://storage.example.test/upload-1'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+      .mockResolvedValueOnce({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_2',
+        uploadUrl: 'https://storage.example.test/upload-2'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+    const commitAvatar = vi.fn((_input: unknown) =>
+      Promise.resolve(agentProfile)
+    )
+    const uploadFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const scope = asProjectScope({
+      agentProfile: { commitAvatar, createAvatarUpload }
+    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, {
+      fetch: uploadFetch
+    })
+    const upload = [
+      'project',
+      'agent-profile',
+      'avatar',
+      'upload',
+      avatarFile,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--idempotency-key',
+      'avatar-upload-rerun-key'
+    ]
+
+    const failed = await invoke(upload)
+    expect(JSON.parse(failed.stdout)).toMatchObject({
+      error: { replayable: true }
+    })
+    expect(commitAvatar).not.toHaveBeenCalled()
+
+    const rerun = await invoke(upload)
+
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe('')
+    expect(createAvatarUpload).toHaveBeenCalledTimes(2)
+    expect(uploadFetch).toHaveBeenCalledTimes(2)
+    expect(commitAvatar).toHaveBeenCalledOnce()
+    expect(commitAvatar.mock.calls[0]?.[0]).toEqual({
+      body: { uploadId: 'upload_2' },
+      headers: { idempotencyKey: 'avatar-upload-rerun-key' },
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
+    })
+    expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+      operations: []
+    })
+    await authenticated.remove()
+  })
+
+  test('refuses a different file rerun with the key of a lost avatar commit', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const avatarFile = join(authenticated.configDirectory, 'agent.png')
+    await writeFile(
+      avatarFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+      { mode: 0o600 }
+    )
+    const createAvatarUpload = vi.fn(() =>
+      Promise.resolve({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_commit',
+        uploadUrl: 'https://storage.example.test/upload'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+    )
+    const commitAvatar = vi
+      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .mockRejectedValueOnce(new TransportError('timeout'))
+    const uploadFetch = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const scope = asProjectScope({
+      agentProfile: { commitAvatar, createAvatarUpload }
+    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, {
+      fetch: uploadFetch
+    })
+    const upload = [
+      'project',
+      'agent-profile',
+      'avatar',
+      'upload',
+      avatarFile,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--idempotency-key',
+      'avatar-conflict-key'
+    ]
+    const lost = await invoke(upload)
+    const { operationId } = (
+      JSON.parse(lost.stdout) as { error: { operationId: string } }
+    ).error
+    await writeFile(
+      avatarFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1]),
+      { mode: 0o600 }
+    )
+
+    const conflicting = await invoke(upload)
+
+    expect(conflicting.exitCodes).toEqual([2])
+    expect(JSON.parse(conflicting.stdout)).toMatchObject({
+      error: {
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        idempotencyKey: 'avatar-conflict-key',
+        operationId
+      }
+    })
+    expect(createAvatarUpload).toHaveBeenCalledOnce()
+    expect(uploadFetch).toHaveBeenCalledOnce()
+    expect(commitAvatar).toHaveBeenCalledOnce()
+    expect(
+      JSON.parse((await invoke(['operation', 'view', operationId])).stdout)
+    ).toMatchObject({
+      operation: { attemptCount: 1, input: { phase: 'commit' } }
+    })
     await authenticated.remove()
   })
 

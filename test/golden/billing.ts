@@ -5,10 +5,22 @@ import {
   GetBillingOverviewOutputSchema,
   type GetEffectiveTermsOutput,
   GetEffectiveTermsOutputSchema,
+  type GetOrganizationBillingOverviewOutput,
+  GetOrganizationBillingOverviewOutputSchema,
+  type GetOrganizationCreditOutput,
+  GetOrganizationCreditOutputSchema,
+  type GetOrganizationTermsOutput,
+  GetOrganizationTermsOutputSchema,
   type GetProjectOutput,
   type ListBillingPlansOutput,
   type ListInvoicesOutput,
-  ListInvoicesOutputSchema
+  ListInvoicesOutputSchema,
+  type ListProjectSubscriptionsOutput,
+  ListProjectSubscriptionsOutputSchema,
+  type PreviewOrganizationChangeOutput,
+  PreviewOrganizationChangeOutputSchema,
+  type PreviewProjectChangeOutput,
+  PreviewProjectChangeOutputSchema
 } from '@photon-ai/api-public'
 import { z } from 'zod'
 import {
@@ -17,12 +29,14 @@ import {
   type FakeRoute,
   type GoldenCase,
   PLANTED,
+  printsResponse,
   withNewField
 } from './support.ts'
 
 const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
 const PROJECT = ['--project', PROJECT_ID]
+const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const OPERATION_ID = `pho_bop_${'0123456789abcdef'.repeat(4)}`
 const PROJECT_PATH = `/v1/projects/${PROJECT_ID}`
 const BILLING = `${PROJECT_PATH}/billing`
@@ -298,6 +312,187 @@ const CancelledSchema = z.strictObject({
   })
 })
 
+const ssoCharge = {
+  chargeModel: 'standard',
+  displayName: 'SSO',
+  fixedChargeCode: 'organization_sso',
+  payInAdvance: true,
+  pricing: { amount: '220', tiers: [] },
+  prorated: true,
+  quantity: 1
+}
+
+const organizationOverview = {
+  currentPeriod: {
+    currency: 'USD',
+    estimatedTotalCents: 22_000,
+    periodEnd,
+    periodStart,
+    transferBalanceCents: 0,
+    usageCents: 0,
+    usageLimitCents: null
+  },
+  entitlementsVersion: 13,
+  subscription: {
+    baseAmountCents: 0,
+    cancelsAt: null,
+    currency: 'USD',
+    currentPeriodEnd: periodEnd,
+    entitlements: [],
+    fixedCharges: [ssoCharge],
+    minimumCommitment: null,
+    planCode: 'organization_standard',
+    planName: 'Organization Standard',
+    status: 'active'
+  }
+} satisfies Declared<GetOrganizationBillingOverviewOutput>
+
+const credit = {
+  balanceCents: 16_667,
+  currency: 'USD'
+} satisfies Declared<GetOrganizationCreditOutput>
+
+const organizationTerms = {
+  subscription: {
+    cancelsAt: null,
+    coupons: [],
+    currentPeriodEnd: periodEnd,
+    currentPeriodStart: periodStart,
+    nextBillingAt: periodEnd,
+    paymentMode: 'automatic',
+    plan: {
+      baseAmountCents: 0,
+      categoryDisplayName: null,
+      currency: 'USD',
+      description: null,
+      entitlements: [],
+      fixedCharges: [ssoCharge],
+      interval: 'monthly',
+      isDefault: true,
+      minimumCommitment: null,
+      name: 'Organization Standard',
+      payInAdvance: false,
+      planCode: 'organization_standard',
+      tier: null,
+      tierDisplayName: null,
+      usageCharges: [],
+      usageThresholds: []
+    },
+    planSource: 'catalog',
+    scheduledPlanChange: null
+  },
+  timeZone: 'America/Los_Angeles'
+} satisfies Declared<GetOrganizationTermsOutput>
+
+const projectSubscriptions = {
+  subscriptions: [
+    {
+      baseAmountCents: 25_000,
+      category: CATEGORY,
+      categoryDisplayName: 'Platforms',
+      currency: 'USD',
+      minimumCommitment: businessPlan.minimumCommitment,
+      planCode: 'business',
+      planName: 'Business',
+      status: 'active',
+      tierDisplayName: 'Business'
+    }
+  ]
+} satisfies Declared<ListProjectSubscriptionsOutput>
+
+const previewLine = (code: string, name: string, amountCents: number) =>
+  ({
+    amountCents,
+    code,
+    discountCents: 0,
+    kind: code === 'organization_sso' ? 'fixed_charge' : 'subscription',
+    name,
+    periodEnd,
+    periodStart,
+    units: '1.0'
+  }) as const
+
+const organizationPreview = {
+  balanceAfterCents: 10_067,
+  change: {
+    quote: { amount: '220', currency: 'USD', currentPeriodEnd: periodEnd },
+    type: 'fixed_charge'
+  },
+  dueLater: { currency: 'USD', lines: [], totalCents: 0 },
+  dueNow: {
+    creditsCents: 6600,
+    currency: 'USD',
+    discountCents: 0,
+    feesCents: 6600,
+    lines: [previewLine('organization_sso', 'SSO', 6600)],
+    taxesCents: 0,
+    totalCents: 0
+  },
+  nextCharge: { amountCents: 22_000, at: periodEnd, currency: 'USD' },
+  nextInvoiceAt: null,
+  timeZone: 'America/Los_Angeles',
+  upcomingInvoices: [
+    {
+      at: periodEnd,
+      invoice: {
+        creditsCents: 0,
+        currency: 'USD',
+        discountCents: 0,
+        feesCents: 22_000,
+        lines: [previewLine('organization_sso', 'SSO', 22_000)],
+        taxesCents: 0,
+        totalCents: 22_000
+      }
+    }
+  ]
+} satisfies Declared<PreviewOrganizationChangeOutput>
+
+const projectPreview = {
+  balanceAfterCents: null,
+  change: {
+    effectiveAt: periodEnd,
+    minimumCommitment: {
+      amountCents: 25_000,
+      currentPeriodAmountCents: 25_000,
+      currentPeriodEnd: periodEnd,
+      currentPeriodStart: periodStart
+    },
+    timing: 'period_end',
+    type: 'plan_change',
+    unsoldFixedCharges: [],
+    unusedTimeCredit: null
+  },
+  dueLater: { currency: 'USD', lines: [], totalCents: 0 },
+  dueNow: {
+    creditsCents: 0,
+    currency: 'USD',
+    discountCents: 0,
+    feesCents: 0,
+    lines: [],
+    taxesCents: 0,
+    totalCents: 0
+  },
+  nextCharge: { amountCents: 25_000, at: periodEnd, currency: 'USD' },
+  nextInvoiceAt: null,
+  timeZone: 'America/Los_Angeles',
+  upcomingInvoices: [
+    {
+      at: periodEnd,
+      invoice: {
+        creditsCents: 0,
+        currency: 'USD',
+        discountCents: 0,
+        feesCents: 25_000,
+        lines: [previewLine('business', 'Business', 25_000)],
+        taxesCents: 0,
+        totalCents: 25_000
+      }
+    }
+  ]
+} satisfies Declared<PreviewProjectChangeOutput>
+
+const previewedProject = withNewField(projectPreview)
+
 const UncancelledSchema = z.strictObject({
   subscription: z.strictObject({
     cancellationScheduled: z.literal(false),
@@ -516,5 +711,86 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
     schema: UnresumedSchema,
     shows: `The ${CATEGORY} subscription has no change scheduled for the period end; nothing changed.`,
     showsNoApiText: true
+  },
+  printsResponse({
+    args: ORGANIZATION,
+    command: 'org billing overview',
+    route: {
+      body: withNewField(organizationOverview),
+      method: 'GET',
+      path: ORGANIZATION_BILLING
+    },
+    schema: GetOrganizationBillingOverviewOutputSchema,
+    shows: 'Organization Standard'
+  }),
+  printsResponse({
+    args: ORGANIZATION,
+    command: 'org billing credit view',
+    route: {
+      body: withNewField(credit),
+      method: 'GET',
+      path: `${ORGANIZATION_BILLING}/credit`
+    },
+    schema: GetOrganizationCreditOutputSchema,
+    shows: '16667'
+  }),
+  printsResponse({
+    args: ORGANIZATION,
+    command: 'org billing terms view',
+    route: {
+      body: withNewField(organizationTerms),
+      method: 'GET',
+      path: `${ORGANIZATION_BILLING}/terms`
+    },
+    schema: GetOrganizationTermsOutputSchema,
+    shows: 'America/Los_Angeles'
+  }),
+  printsResponse({
+    args: PROJECT,
+    command: 'project billing subscription list',
+    route: {
+      body: withNewField(projectSubscriptions),
+      method: 'GET',
+      path: `${BILLING}/subscriptions`
+    },
+    schema: ListProjectSubscriptionsOutputSchema,
+    shows: 'Business'
+  }),
+  // A preview changes nothing, so it runs without --yes.
+  printsResponse({
+    args: [
+      '--fixed-charge',
+      '{"fixedChargeCode":"organization_sso","increment":1}',
+      ...ORGANIZATION
+    ],
+    command: 'org billing preview',
+    route: {
+      body: withNewField(organizationPreview),
+      method: 'POST',
+      path: `${ORGANIZATION_BILLING}/preview`,
+      requestBody: {
+        fixedCharge: { fixedChargeCode: 'organization_sso', increment: 1 }
+      }
+    },
+    schema: PreviewOrganizationChangeOutputSchema,
+    shows: 'America/Los_Angeles'
+  }),
+  // The project's path names its organization, so the CLI reads the project
+  // first, for its organization ID.
+  {
+    args: ['--category', CATEGORY, '--plan-code', 'business', ...PROJECT],
+    command: 'project billing preview',
+    document: previewedProject,
+    routes: [
+      projectRoute,
+      {
+        body: previewedProject,
+        method: 'POST',
+        path: `${ORGANIZATION_BILLING}/projects/${PROJECT_ID}/preview`,
+        requestBody: { category: CATEGORY, planCode: 'business' }
+      }
+    ],
+    schema: PreviewProjectChangeOutputSchema,
+    shows: 'America/Los_Angeles'
   }
 ]

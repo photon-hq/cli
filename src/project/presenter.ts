@@ -40,7 +40,7 @@ const MAXIMUM_WEBHOOK_SECRET_BYTES = 64
 export const API_KEY_SECRET_WARNING =
   'Save this API key secret now. It cannot be retrieved again.'
 
-const isSafeApiKeySecret = (value: unknown): value is string =>
+export const isSafeApiKeySecret = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length > 0 &&
   value.length <= MAXIMUM_API_KEY_SECRET_LENGTH &&

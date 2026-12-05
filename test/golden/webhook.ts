@@ -5,12 +5,18 @@ import {
   DeleteWebhookDestinationOutputSchema,
   type GetWebhookDestinationOutput,
   GetWebhookDestinationOutputSchema,
+  type GetWebhookEventSchemaOutput,
+  GetWebhookEventSchemaOutputSchema,
   type ListWebhookApiVersionsOutput,
   ListWebhookApiVersionsOutputSchema,
   type ListWebhookDestinationsOutput,
   ListWebhookDestinationsOutputSchema,
+  type ListWebhookEgressAddressesOutput,
+  ListWebhookEgressAddressesOutputSchema,
   type ListWebhookEventTypesOutput,
   ListWebhookEventTypesOutputSchema,
+  type RetryWebhookDeliveryOutput,
+  RetryWebhookDeliveryOutputSchema,
   type RotateWebhookSigningSecretOutput,
   RotateWebhookSigningSecretOutputSchema,
   type UpdateWebhookDestinationOutput,
@@ -30,6 +36,25 @@ const WEBHOOKS = `/v1/projects/${PROJECT_ID}/webhooks`
 const DESTINATION = `${WEBHOOKS}/destinations/${DESTINATION_ID}`
 const SIGNING_SECRET = `whsec_${Buffer.alloc(32, 7).toString('base64')}`
 const ROTATED_SIGNING_SECRET = `whsec_${Buffer.alloc(32, 9).toString('base64')}`
+
+const EVENT_ID = 'evt_01h455vb4pex5vsknk084sn02q'
+
+const eventSchema = {
+  $id: 'https://schemas.example.test/webhooks/2026-07-01/message.received.json',
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  required: ['type', 'data'],
+  title: 'message.received',
+  type: 'object'
+} satisfies Declared<GetWebhookEventSchemaOutput>
+
+const egressAddresses = {
+  ipAddresses: ['203.0.113.10', '203.0.113.11']
+} satisfies Declared<ListWebhookEgressAddressesOutput>
+
+const retry = {
+  destinationId: DESTINATION_ID,
+  eventId: EVENT_ID
+} satisfies Declared<RetryWebhookDeliveryOutput>
 
 const destination = {
   apiVersion: '2026-07-01',
@@ -257,5 +282,55 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
     },
     schema: ListWebhookEventTypesOutputSchema,
     shows: eventType.description
+  }),
+  printsResponse({
+    args: [
+      ...PROJECT,
+      '--event-type',
+      'message.received',
+      '--api-version',
+      '2026-07-01'
+    ],
+    command: 'project webhook event-type schema',
+    route: {
+      body: withNewField(eventSchema),
+      method: 'GET',
+      path: `${WEBHOOKS}/event-types/message.received/schema?apiVersion=2026-07-01`
+    },
+    schema: GetWebhookEventSchemaOutputSchema,
+    shows: 'message.received'
+  }),
+  printsResponse({
+    args: PROJECT,
+    command: 'project webhook egress-address list',
+    route: {
+      body: withNewField(egressAddresses),
+      method: 'GET',
+      path: `${WEBHOOKS}/egress-addresses`
+    },
+    schema: ListWebhookEgressAddressesOutputSchema,
+    shows: 'IP addresses'
+  }),
+  printsResponse({
+    args: [
+      DESTINATION_ID,
+      '--event-id',
+      EVENT_ID,
+      ...PROJECT,
+      '--yes',
+      '--idempotency-key',
+      'golden-webhook-retry'
+    ],
+    command: 'project webhook retry',
+    route: {
+      body: withNewField(retry),
+      method: 'POST',
+      path: `${DESTINATION}/retries`,
+      requestBody: { eventId: EVENT_ID },
+      status: 202
+    },
+    schema: RetryWebhookDeliveryOutputSchema,
+    shows: `Photon is retrying the delivery of event ${EVENT_ID} to webhook destination ${DESTINATION_ID}.`,
+    showsNoApiText: true
   })
 ]

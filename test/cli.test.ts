@@ -3,7 +3,6 @@ import packageJson from '../package.json' with { type: 'json' }
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { printed } from './help-support.ts'
-import { stagingTarget } from './target-support.ts'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -26,17 +25,6 @@ describe('CLI contract', () => {
     expect(help).not.toContain('billing')
     expect(help).toContain('edit')
     expect(help).toContain('view')
-  })
-
-  test('exposes the lazy MFA command tree', async ({ skip }) => {
-    skip(!stagingTarget)
-    const lines: string[] = []
-    lines.push(await printed(['auth', 'mfa', '--help']))
-
-    const help = lines.join('\n')
-    expect(help).toContain('disable')
-    expect(help).toContain('enable')
-    expect(help).toContain('status')
   })
 
   test('emits machine-readable JSON', async () => {

@@ -19,7 +19,7 @@ import {
   renderLock
 } from './lock.ts'
 import { type Plan, plan, RISK_MARK_COUNT } from './model.ts'
-import { NAME_TABLE } from './name-table.ts'
+import { NAME_TABLE, type NameTable } from './name-table.ts'
 import {
   fileNameErrors,
   ROUTES_FILE,
@@ -31,8 +31,9 @@ import { publicSdkFunctions } from './sdk.ts'
 // pnpm generate:commands writes the generated commands from the contract
 // copy, then the list of SDK methods the CLI calls from the source, which
 // those commands are part of; pnpm check:commands fails when the committed
-// files differ from a fresh run. Both print the parity report, which counts
-// the generated commands and the operations the source's list calls.
+// files differ from a fresh run, or when a public operation has no command
+// and the name table gives no reason. Both print the parity report, which
+// counts the generated commands and the operations the source's list calls.
 
 const ROOT = new URL('../../', import.meta.url)
 export const CONTRACT_FILE = 'openapi/openapi.json'
@@ -40,6 +41,7 @@ export const OUTPUT_DIRECTORY = 'src/commands/generated/'
 const HELPER = '../generated-command.ts'
 const ROUTE_HELPER = '../api/route.ts'
 const GENERATED_FILE = /\.gen\.ts$/u
+const NAME_TABLE_FILE = 'scripts/commands/name-table.ts'
 
 export interface Generation {
   readonly errors: readonly string[]
@@ -62,20 +64,31 @@ const readLock = async (): Promise<ReturnType<typeof parseLock>> => {
   }
 }
 
-/** "covered N of M public operations", then one line per gap with its reason. */
-export const parityReport = (
+// The operations a generated command or a call in the source covers.
+const coveredOperations = (
   result: Plan,
   called: CalledOperations
-): string[] => {
-  const generated = new Set(
-    result.generated.map(({ operationId }) => operationId)
-  )
-  const covered = new Set([
-    ...generated,
+): Set<string> =>
+  new Set([
+    ...result.generated.map(({ operationId }) => operationId),
     ...result.operationIds.filter((operationId) =>
       called.operations.has(operationId)
     )
   ])
+
+/**
+ * "covered N of M public operations", then one line per gap with the
+ * generator's reason, and the name table's reason under it.
+ */
+export const parityReport = (
+  result: Plan,
+  called: CalledOperations,
+  withoutCommand: NameTable['withoutCommand']
+): string[] => {
+  const generated = new Set(
+    result.generated.map(({ operationId }) => operationId)
+  )
+  const covered = coveredOperations(result, called)
   return [
     `covered ${covered.size} of ${result.operationIds.length} public operations`,
     ...(called.unknown.length === 0
@@ -85,10 +98,12 @@ export const parityReport = (
         ]),
     ...result.operationIds
       .filter((operationId) => !covered.has(operationId))
-      .map(
-        (operationId) =>
-          `gap ${operationId}: ${(result.gaps.get(operationId) ?? ['not generated']).join('; ')}`
-      ),
+      .flatMap((operationId) => [
+        `gap ${operationId}: ${(result.gaps.get(operationId) ?? ['not generated']).join('; ')}`,
+        ...(Object.hasOwn(withoutCommand, operationId)
+          ? [`  why: ${withoutCommand[operationId]}`]
+          : [])
+      ]),
     ...result.unmarked
       .filter(
         ({ operationId }) =>
@@ -99,6 +114,52 @@ export const parityReport = (
           ? `warning ${operationId}: no risk marks, so it confirms until its service sets them in x-photon-behavior`
           : `warning ${operationId}: x-photon-behavior has no ${missing.join(', ')}, so MCP's default applies to each until its service sets them`
       )
+  ]
+}
+
+/**
+ * Each public operation that no command covers and the name table gives no
+ * reason for, and each reason for an operation that a command covers now or
+ * that the contract no longer has.
+ */
+export const coverageErrors = (
+  result: Plan,
+  called: CalledOperations,
+  withoutCommand: NameTable['withoutCommand']
+): string[] => {
+  const covered = coveredOperations(result, called)
+  const known = new Set(result.operationIds)
+  return [
+    ...result.operationIds
+      .filter(
+        (operationId) =>
+          !(
+            covered.has(operationId) ||
+            Object.hasOwn(withoutCommand, operationId)
+          )
+      )
+      .map(
+        (operationId) =>
+          `${operationId}: no command covers it, and withoutCommand gives no reason. Add it to the name table's operations and run pnpm generate:commands, or say in withoutCommand why it has no command (${NAME_TABLE_FILE}).`
+      ),
+    ...Object.entries(withoutCommand).flatMap(([operationId, reason]) => {
+      if (!known.has(operationId)) {
+        return [
+          `${operationId}: withoutCommand lists it, but the contract has no such operation. Remove its entry (${NAME_TABLE_FILE}).`
+        ]
+      }
+      if (covered.has(operationId)) {
+        return [
+          `${operationId}: withoutCommand lists it, but a command covers it now. Remove its entry (${NAME_TABLE_FILE}).`
+        ]
+      }
+      if (reason.trim() === '') {
+        return [
+          `${operationId}: withoutCommand lists it without a reason (${NAME_TABLE_FILE}).`
+        ]
+      }
+      return []
+    })
   ]
 }
 
@@ -188,16 +249,21 @@ const generate = async () => {
   await writeFile(new URL(SDK_METHODS_FILE, ROOT), renderSdkMethods(called))
   print([
     ...renameLines(lock.renames),
-    ...parityReport(result, calledOperations(called, sdk))
+    ...parityReport(
+      result,
+      calledOperations(called, sdk),
+      NAME_TABLE.withoutCommand
+    )
   ])
 }
 
 const check = async () => {
   const { errors, files, lock, plan: result, sdk } = await generation()
   const called = await calledSdkMethods(ROOT.href)
+  const calls = calledOperations(called, sdk)
   print([
     ...renameLines(lock.renames),
-    ...parityReport(result, calledOperations(called, sdk))
+    ...parityReport(result, calls, NAME_TABLE.withoutCommand)
   ])
   const problems = [
     ...errors,
@@ -205,6 +271,7 @@ const check = async () => {
       (name) =>
         `${OUTPUT_DIRECTORY}${name} differs from a fresh run of pnpm generate:commands; run it and commit the result.`
     ),
+    ...coverageErrors(result, calls, NAME_TABLE.withoutCommand),
     ...(await staleSdkMethods(ROOT.href, called))
   ]
   if (problems.length > 0) {

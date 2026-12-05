@@ -1,1 +1,901 @@
-{}
+{
+  "assignSmsLineCampaign": {
+    "command": [
+      "project",
+      "platform",
+      "sms",
+      "line",
+      "campaign",
+      "set"
+    ],
+    "flags": [
+      "campaign-id",
+      "expected-version",
+      "idempotency-key",
+      "input",
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
+  "checkProjectSlugAvailability": {
+    "command": [
+      "project",
+      "check-slug"
+    ],
+    "flags": [
+      "slug"
+    ]
+  },
+  "countFilteredVerificationCodes": {
+    "command": [
+      "project",
+      "platform",
+      "filtered-otp",
+      "count"
+    ],
+    "flags": [
+      "platform",
+      "received-after",
+      "received-before"
+    ]
+  },
+  "countMessages": {
+    "command": [
+      "project",
+      "message",
+      "count"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "direction",
+      "exclude-content-types",
+      "interval",
+      "perspective-user-id",
+      "platform",
+      "resource-id",
+      "space-id",
+      "time-zone",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "countResourceFilteredVerificationCodes": {
+    "command": [
+      "project",
+      "platform",
+      "resource",
+      "filtered-otp",
+      "count"
+    ],
+    "flags": [
+      "platform",
+      "received-after",
+      "received-before"
+    ]
+  },
+  "countSpaces": {
+    "command": [
+      "project",
+      "space",
+      "count"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "message-created-before",
+      "message-created-since",
+      "message-direction",
+      "message-exclude-content-types",
+      "message-resource-id",
+      "participant-handle",
+      "participant-id",
+      "platform",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "countUsers": {
+    "command": [
+      "project",
+      "user",
+      "count"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "message-created-before",
+      "message-created-since",
+      "message-direction",
+      "message-exclude-content-types",
+      "message-resource-id",
+      "platform",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "createOrganization": {
+    "command": [
+      "org",
+      "create"
+    ],
+    "flags": [
+      "idempotency-key",
+      "input",
+      "name",
+      "yes"
+    ]
+  },
+  "createOrganizationSsoPortalLink": {
+    "command": [
+      "org",
+      "sso",
+      "portal"
+    ],
+    "flags": [
+      "input",
+      "intent",
+      "return-to",
+      "yes"
+    ]
+  },
+  "createOrGetSpace": {
+    "command": [
+      "project",
+      "space",
+      "create"
+    ],
+    "flags": [
+      "idempotency-key",
+      "input",
+      "participant-ids",
+      "platform",
+      "yes"
+    ]
+  },
+  "createOrGetUser": {
+    "command": [
+      "project",
+      "user",
+      "create"
+    ],
+    "flags": [
+      "handle",
+      "input",
+      "platform",
+      "yes"
+    ]
+  },
+  "createServiceIdentity": {
+    "command": [
+      "org",
+      "service-identity",
+      "create"
+    ],
+    "flags": [
+      "idempotency-key",
+      "input",
+      "name",
+      "permissions",
+      "yes"
+    ]
+  },
+  "createWhatsappSharedLineAssignment": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "assignment",
+      "create"
+    ],
+    "flags": [
+      "email",
+      "first-name",
+      "handle",
+      "idempotency-key",
+      "input",
+      "last-name",
+      "yes"
+    ]
+  },
+  "disableOrganizationSso": {
+    "command": [
+      "org",
+      "sso",
+      "disable"
+    ],
+    "flags": [
+      "domains",
+      "expected-version",
+      "idempotency-key",
+      "input",
+      "yes"
+    ]
+  },
+  "disconnectWhatsappBusinessAccount": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp-business",
+      "account",
+      "disconnect"
+    ],
+    "flags": [
+      "idempotency-key",
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
+  "getAttachment": {
+    "command": [
+      "project",
+      "attachment",
+      "view"
+    ],
+    "flags": []
+  },
+  "getCurrentOrganization": {
+    "command": [
+      "auth",
+      "org"
+    ],
+    "flags": []
+  },
+  "getEmailDeliveryMetrics": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "metrics",
+      "view"
+    ],
+    "flags": [
+      "period"
+    ]
+  },
+  "getEmailSendingPolicies": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "sending-policy",
+      "view"
+    ],
+    "flags": []
+  },
+  "getMessage": {
+    "command": [
+      "project",
+      "message",
+      "view"
+    ],
+    "flags": []
+  },
+  "getMessageMetricsBackfill": {
+    "command": [
+      "project",
+      "metrics",
+      "backfill",
+      "view"
+    ],
+    "flags": []
+  },
+  "getMessageMetricsSqlSchema": {
+    "command": [
+      "project",
+      "metrics",
+      "schema"
+    ],
+    "flags": []
+  },
+  "getOAuthGrant": {
+    "command": [
+      "account",
+      "oauth",
+      "connection",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationBillingOverview": {
+    "command": [
+      "org",
+      "billing",
+      "overview"
+    ],
+    "flags": []
+  },
+  "getOrganizationConnectionStatus": {
+    "command": [
+      "org",
+      "connection",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationCredit": {
+    "command": [
+      "org",
+      "billing",
+      "credit",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationSsoConfiguration": {
+    "command": [
+      "org",
+      "sso",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationTerms": {
+    "command": [
+      "org",
+      "billing",
+      "terms",
+      "view"
+    ],
+    "flags": []
+  },
+  "getProjectClosureStatus": {
+    "command": [
+      "project",
+      "closure",
+      "view"
+    ],
+    "flags": [
+      "project-id"
+    ]
+  },
+  "getProjectWhatsappPlatform": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "view"
+    ],
+    "flags": []
+  },
+  "getServiceIdentity": {
+    "command": [
+      "org",
+      "service-identity",
+      "view"
+    ],
+    "flags": []
+  },
+  "getSmsLineCampaignAssignment": {
+    "command": [
+      "project",
+      "platform",
+      "sms",
+      "line",
+      "campaign",
+      "view"
+    ],
+    "flags": []
+  },
+  "getSpace": {
+    "command": [
+      "project",
+      "space",
+      "view"
+    ],
+    "flags": []
+  },
+  "getSsoSubscription": {
+    "command": [
+      "org",
+      "sso",
+      "subscription"
+    ],
+    "flags": []
+  },
+  "getTenDlcBrandOtp": {
+    "command": [
+      "org",
+      "10dlc",
+      "brand",
+      "otp",
+      "view"
+    ],
+    "flags": []
+  },
+  "getUser": {
+    "command": [
+      "project",
+      "user",
+      "view"
+    ],
+    "flags": []
+  },
+  "getWebhookEventSchema": {
+    "command": [
+      "project",
+      "webhook",
+      "event-type",
+      "schema"
+    ],
+    "flags": [
+      "api-version",
+      "event-type"
+    ]
+  },
+  "getWhatsappSharedLineAssignment": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "assignment",
+      "view"
+    ],
+    "flags": []
+  },
+  "listAttachments": {
+    "command": [
+      "project",
+      "attachment",
+      "list"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "limit",
+      "order",
+      "order-by",
+      "page-token",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "listFilteredVerificationCodes": {
+    "command": [
+      "project",
+      "platform",
+      "filtered-otp",
+      "list"
+    ],
+    "flags": [
+      "limit",
+      "page-token",
+      "platform",
+      "received-after",
+      "received-before"
+    ]
+  },
+  "listMessages": {
+    "command": [
+      "project",
+      "message",
+      "list"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "direction",
+      "exclude-content-types",
+      "limit",
+      "order",
+      "order-by",
+      "page-token",
+      "perspective-user-id",
+      "platform",
+      "resource-id",
+      "space-id",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "listNumberAreaCodes": {
+    "command": [
+      "project",
+      "platform",
+      "sms",
+      "number",
+      "area-code",
+      "list"
+    ],
+    "flags": [
+      "country-code"
+    ]
+  },
+  "listNumberCountries": {
+    "command": [
+      "project",
+      "platform",
+      "sms",
+      "number",
+      "country",
+      "list"
+    ],
+    "flags": []
+  },
+  "listProjectSubscriptions": {
+    "command": [
+      "project",
+      "billing",
+      "subscription",
+      "list"
+    ],
+    "flags": []
+  },
+  "listResourceFilteredVerificationCodes": {
+    "command": [
+      "project",
+      "platform",
+      "resource",
+      "filtered-otp",
+      "list"
+    ],
+    "flags": [
+      "limit",
+      "page-token",
+      "platform",
+      "received-after",
+      "received-before"
+    ]
+  },
+  "listServiceIdentities": {
+    "command": [
+      "org",
+      "service-identity",
+      "list"
+    ],
+    "flags": []
+  },
+  "listServiceIdentityCredentials": {
+    "command": [
+      "org",
+      "service-identity",
+      "credential",
+      "list"
+    ],
+    "flags": []
+  },
+  "listServiceIdentityPermissions": {
+    "command": [
+      "org",
+      "service-identity",
+      "permission",
+      "list"
+    ],
+    "flags": []
+  },
+  "listSpaces": {
+    "command": [
+      "project",
+      "space",
+      "list"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "limit",
+      "message-created-before",
+      "message-created-since",
+      "message-direction",
+      "message-exclude-content-types",
+      "message-resource-id",
+      "order",
+      "order-by",
+      "page-token",
+      "participant-handle",
+      "participant-id",
+      "platform",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "listUsers": {
+    "command": [
+      "project",
+      "user",
+      "list"
+    ],
+    "flags": [
+      "created-before",
+      "created-since",
+      "limit",
+      "message-created-before",
+      "message-created-since",
+      "message-direction",
+      "message-exclude-content-types",
+      "message-resource-id",
+      "order",
+      "order-by",
+      "page-token",
+      "platform",
+      "updated-before",
+      "updated-since"
+    ]
+  },
+  "listWebhookEgressAddresses": {
+    "command": [
+      "project",
+      "webhook",
+      "egress-address",
+      "list"
+    ],
+    "flags": []
+  },
+  "listWhatsappAccountPhoneNumbers": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp-business",
+      "account",
+      "phone-number",
+      "list"
+    ],
+    "flags": []
+  },
+  "listWhatsappSharedLineAssignments": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "assignment",
+      "list"
+    ],
+    "flags": [
+      "include-released",
+      "limit",
+      "page-token"
+    ]
+  },
+  "markMessageRead": {
+    "command": [
+      "project",
+      "message",
+      "mark-read"
+    ],
+    "flags": [
+      "idempotency-key",
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
+  "previewOrganizationChange": {
+    "command": [
+      "org",
+      "billing",
+      "preview"
+    ],
+    "flags": [
+      "fixed-charge",
+      "input",
+      "promotion-code",
+      "yes"
+    ]
+  },
+  "previewProjectChange": {
+    "command": [
+      "project",
+      "billing",
+      "preview"
+    ],
+    "flags": [
+      "additions",
+      "category",
+      "fixed-charge",
+      "input",
+      "plan-code",
+      "promotion-code",
+      "yes"
+    ]
+  },
+  "provisionWhatsappDedicatedLine": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "purchase"
+    ],
+    "flags": [
+      "idempotency-key",
+      "input",
+      "no-wait",
+      "promotion-code",
+      "wait",
+      "yes"
+    ]
+  },
+  "refreshOrganizationSsoConnection": {
+    "command": [
+      "org",
+      "sso",
+      "refresh"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
+  "releaseImessageDedicatedLine": {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "release"
+    ],
+    "flags": [
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
+  "releaseWhatsappDedicatedLine": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "release"
+    ],
+    "flags": [
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
+  "releaseWhatsappSharedLineAssignment": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "assignment",
+      "release"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
+  "resendOrganizationInvitation": {
+    "command": [
+      "org",
+      "invitation",
+      "resend"
+    ],
+    "flags": [
+      "idempotency-key",
+      "yes"
+    ]
+  },
+  "retryOrganizationConnectionSync": {
+    "command": [
+      "org",
+      "connection",
+      "sync"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
+  "sendMessage": {
+    "command": [
+      "project",
+      "message",
+      "create"
+    ],
+    "flags": [
+      "content",
+      "email",
+      "idempotency-key",
+      "input",
+      "no-wait",
+      "parent-message-id",
+      "sender-id",
+      "space-id",
+      "telegram",
+      "wait",
+      "yes"
+    ]
+  },
+  "setSpaceTyping": {
+    "command": [
+      "project",
+      "space",
+      "typing"
+    ],
+    "flags": [
+      "input",
+      "no-typing",
+      "no-wait",
+      "sender-id",
+      "typing",
+      "wait",
+      "yes"
+    ]
+  },
+  "shareSpaceProfile": {
+    "command": [
+      "project",
+      "space",
+      "profile",
+      "share"
+    ],
+    "flags": [
+      "input",
+      "no-wait",
+      "sender-id",
+      "wait",
+      "yes"
+    ]
+  },
+  "unassignSmsLineCampaign": {
+    "command": [
+      "project",
+      "platform",
+      "sms",
+      "line",
+      "campaign",
+      "clear"
+    ],
+    "flags": [
+      "expected-version",
+      "idempotency-key",
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
+  "updateOAuthGrant": {
+    "command": [
+      "account",
+      "oauth",
+      "connection",
+      "edit"
+    ],
+    "flags": [
+      "input",
+      "project-scope",
+      "yes"
+    ]
+  },
+  "updateOrganization": {
+    "command": [
+      "org",
+      "edit"
+    ],
+    "flags": [
+      "expected-version",
+      "idempotency-key",
+      "input",
+      "name",
+      "yes"
+    ]
+  },
+  "updateOrganizationSsoPolicy": {
+    "command": [
+      "org",
+      "sso",
+      "edit"
+    ],
+    "flags": [
+      "expected-version",
+      "input",
+      "jit",
+      "no-jit",
+      "yes"
+    ]
+  },
+  "updateServiceIdentity": {
+    "command": [
+      "org",
+      "service-identity",
+      "edit"
+    ],
+    "flags": [
+      "expected-version",
+      "idempotency-key",
+      "input",
+      "name",
+      "permissions",
+      "status",
+      "yes"
+    ]
+  }
+}

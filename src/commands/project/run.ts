@@ -4,7 +4,9 @@ import { detail, inert, presentList, table } from '../../core/presenter.ts'
 import { CLI_NAME } from '../../meta.ts'
 import { resolveOrganizationId } from '../../organization/command-helpers.ts'
 import { validateProjectSlug } from '../../project/api-contract.ts'
+import { readRemovalFees } from '../../project/command-helpers.ts'
 import type { SavedProjectContext } from '../../project/context-service.ts'
+import { projectDeleteRemovalFeeConsequence } from '../../project/removal-fee.ts'
 import { isProjectSetupPending } from '../../project/service.ts'
 import {
   validatePagination,
@@ -239,8 +241,18 @@ export const runDelete: CommandRunner<ProjectDeleteParams> = async (
   const { photon } = context.extensions
   const projectId = context.values['project-id']
   const projectBeforeDelete = await photon.projects.get(projectId)
+  // Deleting a project releases its dedicated iMessage lines. With --yes there
+  // is no confirmation step, so the lines aren't read; otherwise a failed read
+  // stops before confirming so the prompt can't hide a removal fee.
+  const removalFees =
+    context.values.yes === true
+      ? undefined
+      : await readRemovalFees(context, projectId)
   const confirmed = await confirmRiskyAction(context, {
     action: `delete project "${projectBeforeDelete.name}" (${projectId})`,
+    ...(removalFees === undefined
+      ? {}
+      : { consequence: projectDeleteRemovalFeeConsequence(removalFees) }),
     typed: projectBeforeDelete.name
   })
   if (!confirmed) {

@@ -1,7 +1,8 @@
 import type { Photon, RequestOptions } from '@photon-ai/api'
 import { type Args, defineWithTypes, lazyWithTypes } from 'gunshi'
-import { validateIdFormat } from '../core/photon-id.ts'
+import { validateIdFormat, validateOpaqueId } from '../core/photon-id.ts'
 import { invalidInput } from '../core/validation.ts'
+import { CLI_NAME } from '../meta.ts'
 import { idempotencyKeyArg, yesArg } from './args.ts'
 import { beta } from './beta.ts'
 import { type ProductionTest, runs, skip, tested } from './production-test.ts'
@@ -12,17 +13,20 @@ import type { PhotonCommandParams } from './types.ts'
 // src/commands/generated/. One runner (generated-run.ts) runs them all with
 // the helpers hand-written commands use.
 
-/** A path ID with a `pho_…` pattern, taken as a positional argument. */
+/**
+ * A path ID, taken as a positional argument: checked against its `pho_…`
+ * pattern, or, without one, as an opaque ID.
+ */
 export interface GeneratedArgument {
   readonly description: string
   readonly field: string
   readonly label: string
   readonly name: string
-  readonly pattern: string
+  readonly pattern?: string
 }
 
 /**
- * A query parameter, a path parameter without a `pho_…` pattern, or a
+ * A query parameter, a path parameter that isn't an ID, or a
  * top-level field of a write's request body. A `json` flag takes a nested
  * value as JSON: inline, `@path` for a file, or `@-` for standard input.
  */
@@ -72,10 +76,17 @@ export interface GeneratedWrite {
   /** Whether it sends a JSON request body, and whether it must. */
   readonly body?: 'optional' | 'required'
   /**
+   * For a send: the body field holding the Space it goes to, whose channel
+   * and cost its question names.
+   */
+  readonly channel?: string
+  /**
    * Whether it asks first: destructive or open-world by its risk marks, or a
    * charge the name table marks, and never when it's read-only.
    */
   readonly confirm: boolean
+  /** For a write that charges money: what it costs, which its question says. */
+  readonly cost?: string
   /** The contract's name for the Idempotency-Key header, when it takes one. */
   readonly idempotencyKey?: string
   /**
@@ -84,7 +95,29 @@ export interface GeneratedWrite {
    * all.
    */
   readonly journal: 'keyed' | 'natural' | 'none'
+  /**
+   * For a write that releases a line: the path field holding the line's
+   * resource ID. Before it asks, it looks the line up, and its question names
+   * the line's phone number.
+   */
+  readonly line?: string
+  /**
+   * For a release that takes iMessage off a dedicated line: its question
+   * names the removal fee Photon quotes on the line it looks up.
+   */
+  readonly removalFee?: true
+  /**
+   * The request body's shapes, when it's a choice of them (anyOf or oneOf):
+   * each one's fields and the ones it requires. A body takes one shape.
+   */
+  readonly shapes?: readonly GeneratedShape[]
   readonly view?: GeneratedView
+}
+
+/** One shape of a request body that's a choice of them. */
+export interface GeneratedShape {
+  readonly fields: readonly string[]
+  readonly required: readonly string[]
 }
 
 export interface GeneratedInput {
@@ -108,6 +141,21 @@ export interface GeneratedOperation {
   /** The command's words after the CLI's name. */
   readonly command: readonly string[]
   readonly description: string
+  /**
+   * The response field that holds the items of a list that doesn't page,
+   * which text output shows as a table.
+   */
+  /**
+   * The lines help shows under EXAMPLES. A line that starts with `$ ` is a
+   * command without the CLI's name.
+   */
+  readonly examples?: readonly string[]
+  readonly items?: string
+  /**
+   * What the command needs that the production test's new project doesn't
+   * have, so the production test skips it.
+   */
+  readonly needs?: string
   readonly operationId: string
   readonly options: readonly GeneratedOption[]
   readonly paging?: {
@@ -121,6 +169,8 @@ export interface GeneratedOperation {
   readonly scope?: {
     readonly field: string
     readonly kind: 'organization' | 'project'
+    /** The path field a project's organization fills, when its path has one. */
+    readonly organization?: string
   }
   readonly write?: GeneratedWrite
 }
@@ -136,10 +186,12 @@ export type GeneratedParams = PhotonCommandParams<Args>
 const WORD_BOUNDARY = /([a-z0-9])([A-Z])/gu
 const ACRONYM_BOUNDARY = /([A-Z]+)([A-Z][a-z])/gu
 const SENTENCE_END = /[.!?]$/u
+const ID_OPTION = /(?:^|-)id$/u
 // Words a label writes in capitals.
 const ACRONYMS: Readonly<Record<string, string>> = {
   id: 'ID',
   ids: 'IDs',
+  ip: 'IP',
   url: 'URL',
   urls: 'URLs'
 }
@@ -210,6 +262,19 @@ const helpOf = (option: GeneratedOption): string =>
       : [])
   ].join(' ')
 
+// A value that goes in the URL's path, or an ID, keeps the contract's
+// pattern, or, without one, can't be "." or ".." or end the path segment.
+const pathSafety = (option: GeneratedOption) => {
+  const label = `--${option.name}`
+  if (option.pattern !== undefined) {
+    return { parse: exactFormat(option.pattern, label) }
+  }
+  return option.type === 'string' &&
+    (option.in === 'path' || ID_OPTION.test(option.name))
+    ? { parse: (value: string) => validateOpaqueId(value, label) }
+    : {}
+}
+
 const optionSchema = (option: GeneratedOption) => ({
   description: helpOf(option),
   ...optionType(option),
@@ -219,9 +284,7 @@ const optionSchema = (option: GeneratedOption) => ({
     ? {}
     : { required: true as const }),
   ...(option.type === 'boolean' ? { negatable: true } : {}),
-  ...(option.pattern === undefined
-    ? {}
-    : { parse: exactFormat(option.pattern, `--${option.name}`) })
+  ...pathSafety(option)
 })
 
 const inputArg = {
@@ -230,7 +293,7 @@ const inputArg = {
   type: 'string'
 } as const
 
-const waitArg = {
+export const waitArg = {
   description:
     'Wait for the work to finish (the default); --no-wait prints the operation Photon accepted',
   negatable: true,
@@ -261,7 +324,10 @@ export const generatedArgs = (operation: GeneratedOperation): Args => ({
       argument.name,
       {
         description: argument.description,
-        parse: exactFormat(argument.pattern, argument.label),
+        parse:
+          argument.pattern === undefined
+            ? (value: string) => validateOpaqueId(value, argument.label)
+            : exactFormat(argument.pattern, argument.label),
         type: 'positional' as const
       }
     ])
@@ -273,14 +339,19 @@ export const generatedArgs = (operation: GeneratedOperation): Args => ({
   ...writeArgs(operation.write)
 })
 
-// The production test can't answer a question, so a write that asks first
-// is skipped.
-const productionTestOf = (operation: GeneratedOperation): ProductionTest =>
-  operation.write?.confirm === true
+// The production test runs in a new project and can't answer a question, so
+// a command that needs what the project doesn't have, or a write that asks
+// first, is skipped.
+const productionTestOf = (operation: GeneratedOperation): ProductionTest => {
+  if (operation.needs !== undefined) {
+    return skip(`needs ${operation.needs}`)
+  }
+  return operation.write?.confirm === true
     ? skip(
         'It asks before it runs: its risk marks say destructive or open-world, or the name table marks it confirm.'
       )
     : runs
+}
 
 /** A generated command: beta, run by the production test, loaded lazily. */
 export const generatedCommand = (operation: GeneratedOperation) =>
@@ -293,6 +364,17 @@ export const generatedCommand = (operation: GeneratedOperation) =>
           {
             args: generatedArgs(operation),
             description: operation.description,
+            ...(operation.examples === undefined
+              ? {}
+              : {
+                  examples: operation.examples
+                    .map((line) =>
+                      line.startsWith('$ ')
+                        ? `$ ${CLI_NAME} ${line.slice(2)}`
+                        : line
+                    )
+                    .join('\n')
+                }),
             name: operation.command.at(-1) ?? operation.operationId
           }
         )

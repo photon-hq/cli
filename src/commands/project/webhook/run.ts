@@ -1,5 +1,5 @@
 import type { CommandRunner } from 'gunshi'
-import { presentList, table } from '../../../core/presenter.ts'
+import { inert, presentList, table } from '../../../core/presenter.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
   WEBHOOK_SIGNING_SECRET_WARNING,
@@ -23,6 +23,7 @@ import type {
   WebhookEditParams,
   WebhookEventTypeListParams,
   WebhookListParams,
+  WebhookRetryParams,
   WebhookRotateSecretParams,
   WebhookViewParams
 } from './definition.ts'
@@ -290,4 +291,44 @@ export const runEventTypeList: CommandRunner<
       ])
     )
   })
+}
+
+export const runRetry: CommandRunner<WebhookRetryParams> = async (context) => {
+  const { photon } = context.extensions
+  const destinationId = context.values['destination-id']
+  const { eventId } = context.values
+  const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `retry the delivery of event ${eventId} to webhook destination ${destinationId} in project ${projectId}`,
+    consequence:
+      "Photon sends it to the destination's URL now, ahead of its backoff.",
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
+  const { result } = await photon.operations.execute(
+    { destinationId, eventId, kind: 'webhook-delivery.retry', projectId },
+    context.values.idempotencyKey,
+    async ({ idempotencyKey }) =>
+      await photon.projects.retryWebhookDelivery(
+        projectId,
+        destinationId,
+        eventId,
+        idempotencyKey
+      )
+  )
+  photon.output.success(result, [
+    photon.output.style(
+      'green',
+      inert(
+        `Photon is retrying the delivery of event ${eventId} to webhook destination ${destinationId}.`
+      )
+    ),
+    photon.output.style(
+      'dim',
+      "This starts the attempt. It doesn't mean the event was delivered."
+    )
+  ])
 }

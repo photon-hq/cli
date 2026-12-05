@@ -16,3 +16,10 @@ supportedArchitectures:
     - darwin
     - linux
     - win32
+
+# Dependabot runs pnpm with a three-day minimumReleaseAge, which pnpm checks
+# against every package it resolves, locked ones included. The CLI pins
+# Photon's own packages as soon as they're published, so they don't wait.
+minimumReleaseAgeExclude:
+  - '@photon-ai/*'
+  - '@photon-hq/*'

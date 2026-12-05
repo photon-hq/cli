@@ -56,8 +56,8 @@ build send nothing, and `photon telemetry status` says so.
 
 ## Internal-only code
 
-Commands that call an operation `@photon-ai/api` doesn't have yet (MFA, 10DLC,
-Call Registry and developer telemetry) live in `src/internal/`. Public code
+Commands that call an operation `@photon-ai/api` doesn't have yet (10DLC, Call
+Registry and developer telemetry) live in `src/internal/`. Public code
 reaches them only through the `#internal` import (`package.json` "imports"):
 builds with the `photon-internal` condition resolve it to
 `src/internal/index.ts`, every other build to `src/app/no-internal.ts`, which

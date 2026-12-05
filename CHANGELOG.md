@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.5.0 (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** remove the staging-only auth mfa command (ENG-7236)
+
+### Features
+
+* **cli:** add account delete, 10DLC brand OTP, message metrics, webhook and API key commands (ENG-6519)
+* **cli:** add commands for the 22 platform operations that had none (ENG-6521)
+* **cli:** add project check-slug and project closure view (ENG-6532)
+* **cli:** add SSO, Service Identity, app installation and organization lifecycle commands (ENG-6520)
+* **cli:** add the message commands (ENG-6518)
+* **cli:** add the space, user and attachment commands (ENG-6517)
+* **cli:** generate the organization and project billing commands (ENG-6516)
+* **cli:** remove the staging-only auth mfa command (ENG-7236)
+* **project:** show dedicated iMessage line removal fees in delete and downgrade confirmations (ENG-6179)
+
+
+### Bug Fixes
+
+* **cli:** read email recommendations' page token from either shape (ENG-6521)
+* **cli:** remove photon installation-request, whose endpoints auth removed (ENG-6520)
+* **cli:** retry the production test's organization edits on a version conflict (ENG-6520)
+* **cli:** send the attachment's media type unchanged from the standalone binary (ENG-6517)
+* **operation:** resume an avatar upload's recorded commit on a rerun with the same key (ENG-7161)
+
 ## 3.4.0 (2026-12-02)
 
 

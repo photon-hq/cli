@@ -73,8 +73,11 @@ export const displayValue = (value: unknown): string => {
     return '—'
   }
   if (Array.isArray(value)) {
-    return value.length === 0
-      ? '—'
+    if (value.length === 0) {
+      return '—'
+    }
+    return value.some((item) => typeof item === 'object' && item !== null)
+      ? inert(JSON.stringify(value))
       : value.map((item) => inert(String(item))).join(', ')
   }
   if (typeof value === 'object') {
