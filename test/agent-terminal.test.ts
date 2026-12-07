@@ -16,6 +16,11 @@ import { photonKey } from './key-support.ts'
 
 const TERMINAL = join(import.meta.dirname, 'support', 'terminal.py')
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
+const RESOURCES_PATH = `/v1/projects/${PROJECT_ID}/platforms/resources`
+const PREFLIGHT_REQUESTS = [
+  `GET /v1/projects/${PROJECT_ID}`,
+  `GET ${RESOURCES_PATH}`
+]
 const PROJECT_NAME = 'Alpha Project'
 const QUESTION = `Delete project "${PROJECT_NAME}" (${PROJECT_ID})?`
 const TYPE_TO_CONFIRM = `Type ${PROJECT_NAME} to confirm: `
@@ -47,10 +52,11 @@ const requests: string[] = []
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), 'photon-agent-terminal-'))
   server = createServer((request, response) => {
-    requests.push(`${request.method} ${request.url}`)
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+    requests.push(`${request.method} ${url.pathname}`)
     if (
       request.method === 'GET' &&
-      request.url === `/v1/projects/${PROJECT_ID}`
+      url.pathname === `/v1/projects/${PROJECT_ID}`
     ) {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(
@@ -69,6 +75,11 @@ beforeAll(async () => {
           updatedAt: '2026-07-31T18:00:00.000Z'
         } satisfies Declared<GetProjectOutput>)
       )
+      return
+    }
+    if (request.method === 'GET' && url.pathname === RESOURCES_PATH) {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ resources: [] }))
       return
     }
     response.writeHead(404, { 'content-type': 'application/json' })
@@ -182,7 +193,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
       expect(run.exitCode).toBe(2)
       expect(run.stdout).toBe('')
       expect(run.stderr).toBe(agentBlocked(agent))
-      expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+      expect(requests).toEqual(PREFLIGHT_REQUESTS)
     }
   )
 
@@ -199,7 +210,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
     expect(run.timedOut).toBe(false)
     expect(run.exitCode).toBe(1)
     expect(run.stderr).toBe(`${QUESTION}\n${TYPE_TO_CONFIRM}Cancelled.\n`)
-    expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+    expect(requests).toEqual(PREFLIGHT_REQUESTS)
   })
 
   test.each(['no', '0', 'false', 'off'])(
@@ -213,7 +224,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
       expect(run.timedOut).toBe(false)
       expect(run.exitCode).toBe(1)
       expect(run.stderr).toBe(`${QUESTION}\n${TYPE_TO_CONFIRM}Cancelled.\n`)
-      expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+      expect(requests).toEqual(PREFLIGHT_REQUESTS)
     }
   )
 
@@ -228,7 +239,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
       expect(run.exitCode).toBe(2)
       expect(run.stdout).toBe('')
       expect(run.stderr).toBe(agentBlocked('codex'))
-      expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+      expect(requests).toEqual(PREFLIGHT_REQUESTS)
     }
   )
 
@@ -250,7 +261,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
         `Photon can't ask because ${reason}.`
       )
       expect(`${run.stdout}${run.stderr}`).not.toContain(ASK_THE_USER)
-      expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+      expect(requests).toEqual(PREFLIGHT_REQUESTS)
     }
   )
 
@@ -265,7 +276,7 @@ describe.runIf(supported)('project delete in a terminal', () => {
     expect(run.exitCode).toBe(1)
     expect(run.stdout).toBe('')
     expect(run.stderr).toBe(`${QUESTION}\n${TYPE_TO_CONFIRM}Cancelled.\n`)
-    expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+    expect(requests).toEqual(PREFLIGHT_REQUESTS)
   })
 
   test('with standard output piped and AI_AGENT=codex asks nothing and fails at once, naming codex', async () => {
@@ -278,6 +289,6 @@ describe.runIf(supported)('project delete in a terminal', () => {
     expect(run.exitCode).toBe(2)
     expect(run.stdout).toBe('')
     expect(run.stderr).toBe(agentBlocked('codex'))
-    expect(requests).toEqual([`GET /v1/projects/${PROJECT_ID}`])
+    expect(requests).toEqual(PREFLIGHT_REQUESTS)
   })
 })

@@ -1,8 +1,16 @@
 import { execFile } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile
+} from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, test } from 'vitest'
@@ -79,7 +87,8 @@ const terminalReadsOverride = async (): Promise<BiomeOverride> => {
 
 /**
  * Lints a scratch project that has only the terminal-reads check of this
- * repository's biome.json, and returns the file and line of each report.
+ * repository's biome.json, and returns the file, relative to the project, and
+ * line of each report. Biome's GitHub reporter writes absolute paths.
  */
 const lintWithTerminalCheck = async (
   files: Record<string, string>
@@ -107,8 +116,10 @@ const lintWithTerminalCheck = async (
   ).catch((error: unknown) => ({
     stdout: (error as { stdout?: string }).stdout ?? ''
   }))
+  const project = await realpath(directory)
   return [...stdout.matchAll(PLUGIN_DIAGNOSTIC)].map(
-    ([, file, line]) => `${file}:${line}`
+    ([, file = '', line]) =>
+      `${relative(project, resolve(project, file))}:${line}`
   )
 }
 

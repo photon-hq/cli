@@ -10,7 +10,12 @@ import {
   safeRequestId,
   transportCode
 } from './api-problem.ts'
-import { CliError, type NextStep, SIGN_IN_EXIT_CODE } from './errors.ts'
+import {
+  CliError,
+  type CliErrorOptions,
+  type NextStep,
+  SIGN_IN_EXIT_CODE
+} from './errors.ts'
 import { NetworkError } from './network.ts'
 
 export interface SdkErrorOptions {
@@ -22,6 +27,17 @@ export interface SdkErrorOptions {
   sensitive?: boolean
   signal?: AbortSignal
 }
+
+/**
+ * The CLI's error for a successful response that isn't what this version of
+ * the CLI reads.
+ */
+export const apiProtocolError = (options: CliErrorOptions = {}): CliError =>
+  new CliError(
+    'API_PROTOCOL_ERROR',
+    "Photon's response didn't match what this version of the CLI expects.",
+    options
+  )
 
 const SIGN_IN_STEP: NextStep = {
   description: 'Sign in again',
@@ -96,14 +112,10 @@ const sdkCliError = (
   }
   if (error instanceof ResponseValidationError) {
     const requestId = safeRequestId(error.requestId)
-    return new CliError(
-      'API_PROTOCOL_ERROR',
-      "Photon's response didn't match what this version of the CLI expects.",
-      {
-        ...diagnosticOptions(error, sensitive),
-        ...(requestId === undefined ? {} : { requestId })
-      }
-    )
+    return apiProtocolError({
+      ...diagnosticOptions(error, sensitive),
+      ...(requestId === undefined ? {} : { requestId })
+    })
   }
   if (error instanceof TransportError) {
     return new CliError(
@@ -164,11 +176,7 @@ export const responseApiError = (
  */
 export const responseBody = <Body>(body: Body): Exclude<Body, undefined> => {
   if (body === undefined) {
-    throw new CliError(
-      'API_PROTOCOL_ERROR',
-      "Photon's response didn't match what this version of the CLI expects.",
-      { detail: 'The response had no body.' }
-    )
+    throw apiProtocolError({ detail: 'The response had no body.' })
   }
   return body as Exclude<Body, undefined>
 }

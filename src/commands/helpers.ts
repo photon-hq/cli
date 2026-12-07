@@ -6,6 +6,7 @@ import {
   inert,
   rerunCommand
 } from '../core/presenter.ts'
+import { CLI_NAME } from '../meta.ts'
 
 /**
  * What a command asks about before doing it: something that costs money,
@@ -109,4 +110,22 @@ export const confirmRiskyAction = async (
 export const cancelled = (photon: PhotonCommandServices): void => {
   photon.output.notice('Cancelled.')
   photon.setExitCode(1)
+}
+
+/**
+ * After an account is deleted, by `account delete` or a replay of it, removes
+ * its local session and says so, or says how to remove it by hand.
+ */
+export const removeDeletedAccountSession = async (
+  photon: PhotonCommandServices
+): Promise<void> => {
+  try {
+    if (await photon.account.removeDeletedSession()) {
+      photon.output.notice('Local credentials were removed.')
+    }
+  } catch {
+    photon.output.warning(
+      `The account was deleted, but its local credentials could not be removed. Run "${CLI_NAME} logout --force" before another command.`
+    )
+  }
 }

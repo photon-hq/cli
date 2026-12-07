@@ -1,12 +1,18 @@
 import type { CommandRunner } from 'gunshi'
 import { accountDetails } from '../../account/presenter.ts'
 import { validateAccountChanges } from '../../account/validation.ts'
+import { inert } from '../../core/presenter.ts'
 import { validateFilePath } from '../../core/validation.ts'
-import { cancelled, confirmRiskyAction } from '../helpers.ts'
+import {
+  cancelled,
+  confirmRiskyAction,
+  removeDeletedAccountSession
+} from '../helpers.ts'
 import type { PhotonCommandParams } from '../types.ts'
 import type {
   AccountAvatarResetParams,
   AccountAvatarUploadParams,
+  AccountDeleteParams,
   AccountEditParams
 } from './definition.ts'
 
@@ -78,4 +84,32 @@ export const runAvatarReset: CommandRunner<AccountAvatarResetParams> = async (
     account,
     photon.output.style('green', 'Reset the account avatar.')
   )
+}
+
+export const runDelete: CommandRunner<AccountDeleteParams> = async (
+  context
+) => {
+  const { photon } = context.extensions
+  if (context.values.yes !== true) {
+    const account = await photon.account.get()
+    const confirmed = await confirmRiskyAction(context, {
+      action: `delete account ${account.email} (${account.accountId})`,
+      consequence: "This can't be undone.",
+      typed: account.email
+    })
+    if (!confirmed) {
+      cancelled(photon)
+      return
+    }
+  }
+  const { result } = await photon.operations.execute(
+    { kind: 'account.delete' },
+    undefined,
+    async () => await photon.account.delete()
+  )
+  photon.output.success(
+    result,
+    photon.output.style('green', inert(`Deleted account ${result.email}.`))
+  )
+  await removeDeletedAccountSession(photon)
 }

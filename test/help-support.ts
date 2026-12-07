@@ -80,10 +80,22 @@ export const printed = async (
   return text.endsWith('\n') ? text.slice(0, -1) : text
 }
 
-// The help of the CLI and of every group, one after the other.
+// Commands whose own help says what they cost, or which command to use
+// instead, so the snapshot shows it.
+const LEAF_HELP = [
+  ['project', 'message', 'create'],
+  ['project', 'message', 'send'],
+  ['project', 'platform', 'filtered-otp', 'count'],
+  ['project', 'platform', 'filtered-otp', 'list'],
+  ['project', 'platform', 'resource', 'filtered-otp', 'count'],
+  ['project', 'platform', 'resource', 'filtered-otp', 'list']
+]
+
+// The help of the CLI, of every group, and of the commands in LEAF_HELP, one
+// after the other.
 export const helpDump = async (): Promise<string> => {
   const sections: string[] = []
-  for (const path of [[], ...groupPaths()]) {
+  for (const path of [[], ...groupPaths(), ...LEAF_HELP]) {
     const args = [...path, '--help']
     // biome-ignore lint/performance/noAwaitInLoops: the sections stay in the order of the runs.
     sections.push(`$ ${[CLI_NAME, ...args].join(' ')}\n${await printed(args)}`)

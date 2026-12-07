@@ -1,5 +1,5 @@
 import type { CommandRunner } from 'gunshi'
-import { presentList, table } from '../../../core/presenter.ts'
+import { inert, presentList, table } from '../../../core/presenter.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
   WEBHOOK_SIGNING_SECRET_WARNING,
@@ -15,6 +15,10 @@ import {
   validateWebhookDestinationCreateInput,
   validateWebhookOverlapSeconds
 } from '../../../project/validation.ts'
+import {
+  IGNORED_RETRY_IDEMPOTENCY_KEY_WARNING,
+  warnIgnoredIdempotencyKey
+} from '../../args.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   WebhookApiVersionListParams,
@@ -23,6 +27,7 @@ import type {
   WebhookEditParams,
   WebhookEventTypeListParams,
   WebhookListParams,
+  WebhookRetryParams,
   WebhookRotateSecretParams,
   WebhookViewParams
 } from './definition.ts'
@@ -103,14 +108,18 @@ export const runCreate: CommandRunner<WebhookCreateParams> = async (
       url: input.url
     },
     context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
-      withSafeWebhookSigningSecret(
-        await photon.projects.createWebhookDestination(
-          projectId,
-          input,
-          idempotencyKey
-        )
+    async ({ idempotencyKey }) => {
+      const created = await photon.projects.createWebhookDestination(
+        projectId,
+        input,
+        idempotencyKey
       )
+      return withSafeWebhookSigningSecret(
+        created,
+        created.destination,
+        'created'
+      )
+    }
   )
   const human = webhookDestinationCreationDetails(photon.output, result)
   photon.output.warning(WEBHOOK_SIGNING_SECRET_WARNING)
@@ -121,6 +130,7 @@ export const runCreate: CommandRunner<WebhookCreateParams> = async (
 
 export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const destinationId = context.values['destination-id']
   const changes = validateWebhookDestinationChanges({
     allEvents: context.values.allEvents ?? false,
@@ -145,13 +155,12 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
       kind: 'webhook-destination.update',
       projectId
     },
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
+    undefined,
+    async () =>
       await photon.projects.updateWebhookDestination(
         projectId,
         destinationId,
-        changes,
-        idempotencyKey
+        changes
       )
   )
   photon.output.success(
@@ -230,7 +239,9 @@ export const runRotateSecret: CommandRunner<WebhookRotateSecretParams> = async (
           destinationId,
           overlapSeconds,
           idempotencyKey
-        )
+        ),
+        { destinationId, projectId },
+        'rotated'
       )
   )
   const human = webhookSigningSecretRotationDetails(
@@ -290,4 +301,48 @@ export const runEventTypeList: CommandRunner<
       ])
     )
   })
+}
+
+export const runRetry: CommandRunner<WebhookRetryParams> = async (context) => {
+  const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(
+    photon.output,
+    context.values.idempotencyKey,
+    IGNORED_RETRY_IDEMPOTENCY_KEY_WARNING
+  )
+  const destinationId = context.values['destination-id']
+  const { eventId } = context.values
+  const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `retry the delivery of event ${eventId} to webhook destination ${destinationId} in project ${projectId}`,
+    consequence:
+      "Photon sends it to the destination's URL now, ahead of its backoff.",
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
+  const { result } = await photon.operations.execute(
+    { destinationId, eventId, kind: 'webhook-delivery.retry', projectId },
+    undefined,
+    async () =>
+      await photon.projects.retryWebhookDelivery(
+        projectId,
+        destinationId,
+        eventId
+      )
+  )
+  photon.output.success(result, [
+    photon.output.style(
+      'green',
+      inert(
+        `Photon is retrying the delivery of event ${eventId} to webhook destination ${destinationId}.`
+      )
+    ),
+    photon.output.style(
+      'dim',
+      "This starts the attempt. It doesn't mean the event was delivered."
+    )
+  ])
 }

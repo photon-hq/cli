@@ -28,18 +28,7 @@ export const deleteWebhookDestination = generatedCommand({
   },
   "write": {
     "confirm": true,
-    "journal": "none",
-    "view": {
-      "arguments": [
-        "destinationId"
-      ],
-      "command": [
-        "project",
-        "webhook",
-        "destination",
-        "view"
-      ]
-    }
+    "journal": "natural"
   },
   call: async (api, input, options) =>
     await api.raw.projects.deleteWebhookDestination(input as Parameters<typeof api.raw.projects.deleteWebhookDestination>[0], options)

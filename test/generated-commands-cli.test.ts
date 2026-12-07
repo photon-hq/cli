@@ -426,7 +426,7 @@ describe('generated commands in help, completion, the docs reference and the pro
     log.mockRestore()
     expect(result.exitCodes).toEqual([])
     expect(printed).toBe(
-      'list\tList Spaces (beta)\nview\tGet a Space (beta)\n:4'
+      'list\tList Spaces (beta)\ntyping\tSet typing in a Space (beta)\nview\tGet a Space (beta)\n:4'
     )
   })
 
@@ -483,11 +483,13 @@ describe('a generated integer flag', () => {
     })
     const errorOf = (value: string): unknown => {
       try {
+        // biome-ignore lint/suspicious/noUnnecessaryConditions: Biome ignores noUncheckedIndexedAccess (biomejs/biome#11277); TypeScript types this as possibly undefined.
         depth?.parse?.(value)
       } catch (error) {
         return error
       }
     }
+    // biome-ignore lint/suspicious/noUnnecessaryConditions: Biome ignores noUncheckedIndexedAccess (biomejs/biome#11277); TypeScript types this as possibly undefined.
     expect(depth?.parse?.('3')).toBe(3)
     for (const value of ['1.5', '', 'three']) {
       expect(errorOf(value)).toMatchObject({

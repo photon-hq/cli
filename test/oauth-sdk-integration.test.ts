@@ -76,6 +76,24 @@ const grants = {
       organizationId: 'pho_org_00000000000000000000000001',
       projectScope: { mode: 'all' },
       scopes: ['account:read']
+    },
+    {
+      client: {
+        id: 'pho_app_01h455vb4pex5vsknk084sn02q',
+        idHost: null,
+        name: 'Photon App',
+        privacyPolicyUrl: null,
+        redirectHost: 'app.example',
+        source: 'app',
+        termsOfServiceUrl: null,
+        verified: true,
+        websiteUrl: null
+      },
+      createdAt: timestamp,
+      id: 'pho_grt_01h455vb4pex5vsknk084sn02r',
+      organizationId: 'pho_org_00000000000000000000000001',
+      projectScope: { mode: 'all' },
+      scopes: ['account:read']
     }
   ]
 } satisfies Declared<ListOAuthGrantsOutput>

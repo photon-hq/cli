@@ -11,6 +11,8 @@ import {
   CreateProjectOutputSchema,
   type CreateWebhookDestinationOutput,
   CreateWebhookDestinationOutputSchema,
+  type DeleteAccountOutput,
+  DeleteAccountOutputSchema,
   type GetBillingOperationOutput,
   GetBillingOperationOutputSchema,
   type GetOperationOutput,
@@ -18,12 +20,17 @@ import {
   type GetProjectOutput,
   type GetResourceOutput,
   GetResourceOutputSchema,
+  type RetryWebhookDeliveryOutput,
+  RetryWebhookDeliveryOutputSchema,
   type RevokeAccountServiceKeyOutput,
   RevokeAccountServiceKeyOutputSchema,
   type RotateVoiceProfileOutboundCredentialOutput,
   RotateVoiceProfileOutboundCredentialOutputSchema,
   type RotateWebhookSigningSecretOutput,
-  RotateWebhookSigningSecretOutputSchema
+  RotateWebhookSigningSecretOutputSchema,
+  type TriggerTenDlcBrandOtpOutput,
+  TriggerTenDlcBrandOtpOutputSchema,
+  UpdateProjectApiKeyOutputSchema
 } from '@photon-ai/api-public'
 import { z } from 'zod'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
@@ -82,6 +89,35 @@ const REPLAYED = `Replayed operation ${OPERATION_ID}.`
 const createdAt = new Date(TEST_NOW).toISOString()
 const updatedAt = '2026-08-01T18:00:00.000Z'
 const DAY_MS = 24 * 60 * 60 * 1000
+const EVENT_ID = 'evt_01h455vb4pex5vsknk084sn02q'
+const BRAND_ID = 'pho_brd_00000000000000000000000001'
+
+const deletedAccount = {
+  accountId: ACCOUNT_ID,
+  createdAt,
+  deletedAt: updatedAt,
+  email: 'ada@example.test',
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  phoneNumber: null,
+  phoneVerifiedAt: null,
+  pictureUrl: 'https://images.example.test/accounts/ada.png',
+  updatedAt
+} satisfies Declared<DeleteAccountOutput>
+
+const retriedDelivery = {
+  destinationId: DESTINATION_ID,
+  eventId: EVENT_ID
+} satisfies Declared<RetryWebhookDeliveryOutput>
+
+const sentOtp = {
+  data: withNewField({
+    attemptsRemaining: 3,
+    brandId: BRAND_ID,
+    phoneLast4: '0123',
+    status: 'sent'
+  })
+} satisfies Declared<TriggerTenDlcBrandOtpOutput>
 
 // A mutation the API answered with a 503, as the journal keeps it.
 const failed = (
@@ -1109,6 +1145,77 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     route: outboundRotationRoute(rotatedOutboundWithoutPassword),
     schema: RotateVoiceProfileOutboundCredentialOutputSchema,
     shows: 'Unavailable; rotate to issue a new password',
+    showsNoApiText: true
+  }),
+  // A permission change whose answer the CLI never got is sent again with
+  // the same complete list, which changes nothing more.
+  replaysResponse({
+    record: failed({
+      apiKeyId: API_KEY_ID,
+      kind: 'api-key.update',
+      permissions: ['insights:read', 'project:read'],
+      projectId: PROJECT_ID
+    }),
+    route: {
+      body: withNewField({
+        apiKey: withNewField({
+          ...apiKey,
+          permissions: ['insights:read', 'project:read'],
+          permissionsUpdatedAt: updatedAt
+        })
+      }),
+      method: 'PATCH',
+      path: `${PROJECT_PATH}/api-keys/${API_KEY_ID}`,
+      requestBody: { permissions: ['insights:read', 'project:read'] }
+    },
+    schema: UpdateProjectApiKeyOutputSchema,
+    showsNoApiText: true
+  }),
+  // A deletion whose answer the CLI never got is sent again: deleting a
+  // deleted account changes nothing more.
+  replaysResponse({
+    record: failed({ kind: 'account.delete' }),
+    route: {
+      body: withNewField(deletedAccount),
+      method: 'DELETE',
+      path: '/v1/account'
+    },
+    schema: DeleteAccountOutputSchema,
+    showsNoApiText: true
+  }),
+  replaysResponse({
+    record: failed({
+      destinationId: DESTINATION_ID,
+      eventId: EVENT_ID,
+      kind: 'webhook-delivery.retry',
+      projectId: PROJECT_ID
+    }),
+    route: {
+      body: withNewField(retriedDelivery),
+      method: 'POST',
+      path: `${DESTINATION}/retries`,
+      requestBody: { eventId: EVENT_ID },
+      status: 202
+    },
+    schema: RetryWebhookDeliveryOutputSchema,
+    showsNoApiText: true
+  }),
+  replaysResponse({
+    record: failed(
+      {
+        brandId: BRAND_ID,
+        kind: 'ten-dlc-brand-otp.trigger',
+        organizationId: ORGANIZATION_ID
+      },
+      keyed('otp-send')
+    ),
+    route: {
+      body: withNewField(sentOtp),
+      method: 'POST',
+      path: `/v1/organizations/${ORGANIZATION_ID}/10dlc/brands/${BRAND_ID}/otp`,
+      status: 202
+    },
+    schema: TriggerTenDlcBrandOtpOutputSchema,
     showsNoApiText: true
   })
 ]

@@ -1250,25 +1250,44 @@ describe('generated project SDK integration', () => {
     expect(idempotentMethods.map(({ pathname }) => pathname)).toEqual(
       expect.arrayContaining([
         '/v1/organizations/pho_org_00000000000000000000000001/projects',
-        '/v1/projects/pho_prj_00000000000000000000000001',
         '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/purchase',
         '/v1/projects/pho_prj_00000000000000000000000001/platforms/imessage/dedicated',
-        '/v1/projects/pho_prj_00000000000000000000000001/platforms/sms/numbers',
-        '/v1/projects/pho_prj_00000000000000000000000001/agent-profile/avatar'
+        '/v1/projects/pho_prj_00000000000000000000000001/platforms/sms/numbers'
       ])
     )
+    // The project's edit and delete and the avatar commit are safe to send
+    // again, so the CLI sends no key, and the contract takes none.
+    const unkeyedRequests = captured.filter(
+      ({ method, pathname }) =>
+        (pathname === '/v1/projects/pho_prj_00000000000000000000000001' &&
+          (method === 'PATCH' || method === 'DELETE')) ||
+        (pathname ===
+          '/v1/projects/pho_prj_00000000000000000000000001/agent-profile/avatar' &&
+          method === 'PUT')
+    )
+    expect(
+      unkeyedRequests
+        .map(({ method }) => method)
+        .sort((left, right) => left.localeCompare(right))
+    ).toEqual(['DELETE', 'PATCH', 'PUT'])
+    for (const { headers } of unkeyedRequests) {
+      expect(headers['idempotency-key']).toBeUndefined()
+    }
     expect(timeoutSpy).toHaveBeenCalledWith(60_000)
     await authenticated.remove()
   })
 
-  test('reads the plan-change preview before it confirms a cancel, and stops there without --yes', async () => {
-    const PROJECT_PATH = '/v1/projects/pho_prj_00000000000000000000000001'
-    const PREVIEW_PATH =
+  const startBillingPreviewHarness = async (options: {
+    resources?: Declared<NonNullable<ListResourcesOutput>>['resources']
+    unsoldFixedCharges: { fixedChargeCode: string; quantity: number }[]
+  }) => {
+    const projectPath = '/v1/projects/pho_prj_00000000000000000000000001'
+    const previewPath =
       '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/preview'
     const captured: CapturedRequest[] = []
     const routes: Record<string, unknown> = {
-      [`GET ${PROJECT_PATH}`]: project('pho_prj_00000000000000000000000001'),
-      [`GET ${PROJECT_PATH}/billing`]: {
+      [`GET ${projectPath}`]: project('pho_prj_00000000000000000000000001'),
+      [`GET ${projectPath}/billing`]: {
         entitlementsVersion: 1,
         subscriptions: [
           {
@@ -1288,21 +1307,22 @@ describe('generated project SDK integration', () => {
         ],
         usage: []
       } satisfies Declared<GetBillingOverviewOutput>,
-      [`GET ${PROJECT_PATH}/billing/plans`]: {
+      [`GET ${projectPath}/billing/plans`]: {
         plans: {
           platforms: [billingPlan('free', true), billingPlan('business', false)]
         }
       } satisfies Declared<ListBillingPlansOutput>,
-      [`POST ${PREVIEW_PATH}`]: {
+      [`GET ${projectPath}/platforms/resources`]: {
+        resources: options.resources ?? []
+      } satisfies Declared<ListResourcesOutput>,
+      [`POST ${previewPath}`]: {
         balanceAfterCents: null,
         change: {
           effectiveAt: periodEnd,
           minimumCommitment: null,
           timing: 'period_end',
           type: 'plan_change',
-          unsoldFixedCharges: [
-            { fixedChargeCode: 'imessage_dedicated_line', quantity: 2 }
-          ],
+          unsoldFixedCharges: options.unsoldFixedCharges,
           unusedTimeCredit: null
         },
         dueLater: { currency: 'USD', lines: [], totalCents: 0 },
@@ -1345,23 +1365,11 @@ describe('generated project SDK integration', () => {
     const address = server.address() as AddressInfo
     const origin = `http://127.0.0.1:${address.port.toString()}`
     const authenticated = await createAuthenticatedConfig('user_ada', origin)
-    const stdout = collector()
-    const stderr = collector()
-    const exitCodes: number[] = []
-
-    await runCli(
-      [
-        'project',
-        'billing',
-        'subscription',
-        'cancel',
-        '--category',
-        'platforms',
-        '--project',
-        'pho_prj_00000000000000000000000001',
-        '--json'
-      ],
-      {
+    const run = async (args: string[]) => {
+      const stdout = collector()
+      const stderr = collector()
+      const exitCodes: number[] = []
+      await runCli(args, {
         baseUrl: origin,
         clock: instantPollClock(),
         configDirectory: authenticated.configDirectory,
@@ -1371,18 +1379,46 @@ describe('generated project SDK integration', () => {
         setExitCode: (code) => exitCodes.push(code),
         stderr,
         stdout
-      }
-    )
+      })
+      return { exitCodes, stderr: stderr.value(), stdout: stdout.value() }
+    }
+    return {
+      captured,
+      cleanup: authenticated.remove,
+      previewPath,
+      projectPath,
+      run
+    }
+  }
 
-    expect(exitCodes).toEqual([2])
-    expect(stderr.value()).toBe('')
-    expect(JSON.parse(stdout.value())).toMatchObject({
+  test('reads the plan-change preview before it confirms a cancel, and stops there without --yes', async () => {
+    const harness = await startBillingPreviewHarness({
+      unsoldFixedCharges: [
+        { fixedChargeCode: 'imessage_dedicated_line', quantity: 2 }
+      ]
+    })
+
+    const result = await harness.run([
+      'project',
+      'billing',
+      'subscription',
+      'cancel',
+      '--category',
+      'platforms',
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--json'
+    ])
+
+    expect(result.exitCodes).toEqual([2])
+    expect(result.stderr).toBe('')
+    expect(JSON.parse(result.stdout)).toMatchObject({
       error: {
         code: 'CONFIRMATION_REQUIRED',
         detail: `It moves to Free on ${periodEnd}, and Photon then releases imessage_dedicated_line x2. Photon can't ask because --json is set.`
       }
     })
-    const preview = captured.filter(({ method }) => method === 'POST')
+    const preview = harness.captured.filter(({ method }) => method === 'POST')
     expect(
       preview.map(({ body, pathname }) => ({
         body: JSON.parse(body) as unknown,
@@ -1391,13 +1427,97 @@ describe('generated project SDK integration', () => {
     ).toEqual([
       {
         body: { category: 'platforms', planCode: 'free' },
-        pathname: PREVIEW_PATH
+        pathname: harness.previewPath
       }
     ])
     expect(preview[0]?.headers['idempotency-key']).toBeUndefined()
     expect(
-      captured.some(({ pathname }) => pathname.endsWith('/purchase'))
+      harness.captured.some(({ pathname }) => pathname.endsWith('/purchase'))
     ).toBe(false)
-    await authenticated.remove()
+    await harness.cleanup()
+  })
+
+  test('preserves detail.removalFee through the SDK for project delete and subscription cancel confirmations', async () => {
+    const harness = await startBillingPreviewHarness({
+      resources: [
+        {
+          abilities: ['imessage', 'pstn_voice'],
+          createdAt: timestamp,
+          detail: {
+            phoneNumber: '+14155550126',
+            removalFee: {
+              amountCents: 10_000,
+              currency: 'USD',
+              reason: 'tos_violation'
+            }
+          },
+          id: 'pho_res_00000000000000000000000011',
+          projectId: 'pho_prj_00000000000000000000000001',
+          state: 'active',
+          type: 'cosmos_line',
+          updatedAt: timestamp
+        }
+      ],
+      unsoldFixedCharges: [
+        { fixedChargeCode: 'imessage_dedicated_line', quantity: 1 }
+      ]
+    })
+
+    const deleted = await harness.run([
+      'project',
+      'delete',
+      'pho_prj_00000000000000000000000001',
+      '--json'
+    ])
+    expect(deleted.exitCodes).toEqual([2])
+    expect(JSON.parse(deleted.stdout)).toMatchObject({
+      error: {
+        code: 'CONFIRMATION_REQUIRED',
+        detail:
+          "Deleting this project costs a one-off $100 removal fee because one of its dedicated iMessage lines violated the Terms of Service. Photon can't ask because --json is set."
+      }
+    })
+
+    const cancelled = await harness.run([
+      'project',
+      'billing',
+      'subscription',
+      'cancel',
+      '--category',
+      'platforms',
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--json'
+    ])
+    expect(cancelled.exitCodes).toEqual([2])
+    expect(JSON.parse(cancelled.stdout)).toMatchObject({
+      error: {
+        code: 'CONFIRMATION_REQUIRED',
+        detail: `It moves to Free on ${periodEnd}, and Photon then releases imessage_dedicated_line x1. Releasing one of those dedicated iMessage lines costs a one-off $100 removal fee because it violated the Terms of Service, unless it is restored before the plan changes. Photon can't ask because --json is set.`
+      }
+    })
+
+    const resourceQueries = harness.captured
+      .filter(
+        ({ method, pathname }) =>
+          method === 'GET' &&
+          pathname === `${harness.projectPath}/platforms/resources`
+      )
+      .map(({ searchParams }) => Object.fromEntries(searchParams.entries()))
+    expect(resourceQueries).toEqual([
+      {
+        ability: 'imessage',
+        pageSize: '200',
+        state: 'active',
+        type: 'cosmos_line'
+      },
+      {
+        ability: 'imessage',
+        pageSize: '200',
+        state: 'active',
+        type: 'cosmos_line'
+      }
+    ])
+    await harness.cleanup()
   })
 })

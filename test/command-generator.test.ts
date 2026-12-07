@@ -2,10 +2,17 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, test } from 'vitest'
 import { Contract } from '../scripts/commands/contract.ts'
 import { handWritten } from '../scripts/commands/hand-written.ts'
-import { parityReport, staleFiles } from '../scripts/commands/index.ts'
+import {
+  coverageErrors,
+  parityReport,
+  staleFiles
+} from '../scripts/commands/index.ts'
 import { compareLock, lockOf } from '../scripts/commands/lock.ts'
 import { type PlanInput, plan } from '../scripts/commands/model.ts'
-import type { NameTable } from '../scripts/commands/name-table.ts'
+import type {
+  NameTable,
+  NameTableEntry
+} from '../scripts/commands/name-table.ts'
 import { NAME_TABLE } from '../scripts/commands/name-table.ts'
 import { fileNameErrors, renderFiles } from '../scripts/commands/render.ts'
 import { publicSdkFunctions } from '../scripts/commands/sdk.ts'
@@ -91,7 +98,7 @@ const contractOf = (paths: Json): Contract =>
 const generated = (
   operations: Readonly<Record<string, NameTable['operations'][string]>>,
   groups: Readonly<Record<string, string>> = { 'project widget': 'Widgets' }
-): NameTable => ({ groups, operations })
+): NameTable => ({ groups, operations, withoutCommand: {} })
 
 const sdkOf = (operationIds: readonly string[]) =>
   new Map(
@@ -177,6 +184,67 @@ describe('the naming rule', () => {
     })
   })
 
+  test('scopes a project path under its organization to the project, and fills the organization from the project', () => {
+    const result = planFor(
+      {
+        '/v1/organizations/{organizationId}/gadgets/projects/{projectId}/terms':
+          get('getGadgetTerms', [
+            { ...projectScope, name: 'organizationId' },
+            { ...projectScope, name: 'projectId' }
+          ])
+      },
+      generated(
+        {
+          getGadgetTerms: {
+            command: ['project', 'gadget', 'terms'],
+            kind: 'generated'
+          }
+        },
+        { 'project gadget': 'Gadgets' }
+      )
+    )
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]).toMatchObject({
+      arguments: [],
+      options: [],
+      scope: {
+        field: 'projectId',
+        kind: 'project',
+        organization: 'organizationId'
+      }
+    })
+  })
+
+  test("shows a list that doesn't page as a table when its response holds one array of objects, and as fields otherwise", () => {
+    const listing = (response: Json) =>
+      planFor(
+        {
+          '/v1/projects/{id}/widgets': get(
+            'listHeldWidgets',
+            [projectScope],
+            json(response)
+          )
+        },
+        generated({
+          listHeldWidgets: {
+            command: ['project', 'widget', 'list'],
+            kind: 'generated'
+          }
+        })
+      ).generated[0]
+    const widgets = { items: widget, type: 'array' }
+    expect(listing(object({ widgets }))).toMatchObject({
+      columns: ['firstName', 'widgetId'],
+      items: 'widgets'
+    })
+    for (const response of [
+      object({ tags: { items: text, type: 'array' }, widgets }),
+      object({ tags: { items: text, type: 'array' } })
+    ]) {
+      expect(listing(response)).not.toHaveProperty('items')
+    }
+  })
+
   test('makes a flag the kebab-case of its field, and a pho_ path ID a positional argument', () => {
     const result = planFor(widgetPaths, widgetTable)
     const list = result.generated.find(
@@ -198,6 +266,73 @@ describe('the naming rule', () => {
       }
     ])
     expect(view?.scope).toEqual({ field: 'id', kind: 'project' })
+  })
+
+  test('makes a path ID without a pattern a positional argument too, and keeps another path parameter a flag', () => {
+    const result = planFor(
+      {
+        '/v1/projects/{id}/widgets/{widgetId}/parts/{part}': get(
+          'getWidgetPart',
+          [
+            projectScope,
+            { ...widgetId, schema: text },
+            {
+              description: 'The part',
+              in: 'path',
+              name: 'part',
+              required: true,
+              schema: text
+            }
+          ]
+        )
+      },
+      generated({
+        getWidgetPart: {
+          command: ['project', 'widget', 'part'],
+          kind: 'generated'
+        }
+      })
+    )
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]?.arguments).toEqual([
+      {
+        description: 'Widget ID',
+        field: 'widgetId',
+        label: 'Widget ID',
+        name: 'widget-id'
+      }
+    ])
+    expect(result.generated[0]?.options.map(({ name }) => name)).toEqual([
+      'part'
+    ])
+  })
+
+  test("makes a path parameter whose name ends in Id a positional argument whatever its pattern, as an OAuth client's clientId", () => {
+    const result = planFor(
+      {
+        '/v1/projects/{id}/widgets/{clientId}': get('getWidget', [
+          projectScope,
+          {
+            description: 'Client ID',
+            in: 'path',
+            name: 'clientId',
+            required: true,
+            schema: { pattern: '^client_[A-Za-z0-9]+$', type: 'string' }
+          }
+        ])
+      },
+      generated({ getWidget: { kind: 'generated' } })
+    )
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]?.arguments).toEqual([
+      {
+        description: 'Client ID',
+        field: 'clientId',
+        label: 'Client ID',
+        name: 'client-id'
+      }
+    ])
+    expect(result.generated[0]?.options).toEqual([])
   })
 
   test('takes the name table exceptions for words, flags and columns', () => {
@@ -308,6 +443,27 @@ describe('the check', () => {
     ])
   })
 
+  test('skips an optional parameter the contract deprecates, on itself or on its schema, and keeps a required one', () => {
+    const page = described('page', { deprecated: true, type: 'integer' })
+    const cursor = { ...described('cursor'), deprecated: true }
+    expect(gapOf([...paging, page, cursor])).toBeUndefined()
+    const list = planFor(
+      {
+        '/v1/projects/{id}/widgets': get(
+          'listWidgets',
+          [projectScope, ...paging, page, cursor],
+          widgetPage
+        )
+      },
+      widgetTable
+    ).generated.find(({ operationId }) => operationId === 'listWidgets')
+    expect(list?.options.map(({ field }) => field)).not.toContain('page')
+    expect(list?.options.map(({ field }) => field)).not.toContain('cursor')
+    expect(gapOf([...paging, { ...page, required: true }])).toEqual([
+      'paging: query parameter page (use pageToken and pageSize)'
+    ])
+  })
+
   test('reports paging on a write, which runs once and pages nothing', () => {
     expect(
       planFor(
@@ -386,6 +542,30 @@ describe('the check', () => {
       listWidgets: ['not in the name table']
     })
     expect(result.generated).toEqual([])
+  })
+
+  test('fails when the contract and the installed public SDK name different operations', () => {
+    const twoWidgetPaths = Object.fromEntries(
+      Object.entries(widgetPaths).filter(([path]) => !path.endsWith('/count'))
+    )
+    const twoWidgets = generated({
+      getWidget: { kind: 'generated' },
+      listWidgets: { kind: 'generated' }
+    })
+    const allThree = sdkOf(['countWidgets', 'getWidget', 'listWidgets'])
+    const differ =
+      'the contract and the installed public SDK name different operations; copy openapi/openapi.json from photon-hq/api at the tag of the @photon-ai/api-public version that package.json pins.'
+    expect(planFor(widgetPaths, twoWidgets, { sdk: allThree }).errors).toEqual(
+      []
+    )
+    expect(
+      planFor(twoWidgetPaths, twoWidgets, { sdk: allThree }).errors
+    ).toEqual([differ, '  in the SDK only: countWidgets (test.countWidgets)'])
+    expect(
+      planFor(widgetPaths, twoWidgets, {
+        sdk: sdkOf(['getWidget', 'listWidgets'])
+      }).errors
+    ).toEqual([differ, '  in the contract only: countWidgets'])
   })
 
   test('fails on a name table entry the contract lacks', () => {
@@ -693,20 +873,109 @@ describe('the parity report', () => {
       generated({ listWidgets: { kind: 'generated' } })
     )
     expect(
-      parityReport(result, { operations: new Set(['getWidget']), unknown: [] })
+      parityReport(
+        result,
+        { operations: new Set(['getWidget']), unknown: [] },
+        {}
+      )
     ).toEqual([
       'covered 2 of 4 public operations',
       'gap countWidgets: not in the name table',
       'gap refreshWidget: 202 without Location'
     ])
     expect(
-      parityReport(result, {
-        operations: new Set(['getWidget']),
-        unknown: ['projects.retiredWidget']
-      })[1]
+      parityReport(
+        result,
+        {
+          operations: new Set(['getWidget']),
+          unknown: ['projects.retiredWidget']
+        },
+        {}
+      )[1]
     ).toBe(
       'not in the public SDK, so not counted: projects.retiredWidget (from config/sdk-methods.json)'
     )
+  })
+})
+
+describe('the coverage check', () => {
+  const twoWidgetPaths = Object.fromEntries(
+    Object.entries(widgetPaths).filter(([path]) => !path.endsWith('/count'))
+  )
+  const twoWidgets = generated({
+    getWidget: { kind: 'generated' },
+    listWidgets: { kind: 'generated' }
+  })
+  const nothingCalled = { operations: new Set<string>(), unknown: [] }
+  const errorsFor = (
+    paths: Json,
+    nameTable: NameTable,
+    called = nothingCalled
+  ) =>
+    coverageErrors(planFor(paths, nameTable), called, nameTable.withoutCommand)
+  const noReason =
+    "countWidgets: no command covers it, and withoutCommand gives no reason. Add it to the name table's operations and run pnpm generate:commands, or say in withoutCommand why it has no command (scripts/commands/name-table.ts)."
+
+  test('fails on an operation added to the contract, until the name table generates its command or says why it has none', () => {
+    expect(errorsFor(twoWidgetPaths, twoWidgets)).toEqual([])
+    expect(errorsFor(widgetPaths, twoWidgets)).toEqual([noReason])
+    expect(errorsFor(widgetPaths, widgetTable)).toEqual([])
+    expect(
+      errorsFor(widgetPaths, {
+        ...twoWidgets,
+        withoutCommand: { countWidgets: 'Its service drops it next month.' }
+      })
+    ).toEqual([])
+  })
+
+  test('counts an operation the source calls, and not one the name table keeps for a hand-written command nobody wrote', () => {
+    expect(
+      errorsFor(widgetPaths, twoWidgets, {
+        operations: new Set(['countWidgets']),
+        unknown: []
+      })
+    ).toEqual([])
+    expect(
+      errorsFor(
+        widgetPaths,
+        generated({
+          ...twoWidgets.operations,
+          countWidgets: { kind: 'hand-written' }
+        })
+      )
+    ).toEqual([noReason])
+  })
+
+  test('fails on a reason for an operation a command covers or the contract lacks, and on an empty one', () => {
+    expect(
+      errorsFor(widgetPaths, {
+        ...widgetTable,
+        withoutCommand: { countWidgets: 'Not yet.', deleteWidget: 'Not yet.' }
+      })
+    ).toEqual([
+      'countWidgets: withoutCommand lists it, but a command covers it now. Remove its entry (scripts/commands/name-table.ts).',
+      'deleteWidget: withoutCommand lists it, but the contract has no such operation. Remove its entry (scripts/commands/name-table.ts).'
+    ])
+    expect(
+      errorsFor(widgetPaths, {
+        ...twoWidgets,
+        withoutCommand: { countWidgets: ' ' }
+      })
+    ).toEqual([
+      'countWidgets: withoutCommand lists it without a reason (scripts/commands/name-table.ts).'
+    ])
+  })
+
+  test("prints the name table's reason under its gap in the parity report", () => {
+    expect(
+      parityReport(planFor(widgetPaths, twoWidgets), nothingCalled, {
+        countWidgets: 'Its service drops it next month.'
+      })
+    ).toEqual([
+      'covered 2 of 3 public operations',
+      'gap countWidgets: not in the name table',
+      '  why: Its service drops it next month.'
+    ])
   })
 })
 
@@ -734,11 +1003,14 @@ describe('the freshness check', () => {
 // with a fixture name table: the reads listSpaces, getSpace,
 // getOrganizationCredit and getWebhookDestination, and the writes
 // previewOrganizationChange (a nested body), changePlan (an Idempotency-Key,
-// and a 202 whose Location is the billing operation), connectTelegramBot (a
-// 202 whose Location holds the operation in its response) and
-// deleteWebhookDestination (a path ID, no Idempotency-Key, and
-// getWebhookDestination to check it with). The files are committed, so both
-// type checks compile what the generator writes.
+// a 202 whose Location is the billing operation, and a project's path that
+// names its organization), connectTelegramBot (a 202 whose Location holds the
+// operation in its response), deleteWebhookDestination (a path ID, no
+// Idempotency-Key, and getWebhookDestination to check it with),
+// resendOrganizationInvitation (a path flag in the question),
+// setSpaceTyping (a 202 whose Location is the Message it dispatched) and
+// updateServiceIdentity (a path flag beside a body). The files are committed,
+// so both type checks compile what the generator writes.
 const FIXTURE_NAME_TABLE: NameTable = {
   groups: {
     'org billing credit': "Read the current organization's credit",
@@ -755,8 +1027,12 @@ const FIXTURE_NAME_TABLE: NameTable = {
     getSpace: { kind: 'generated' },
     getWebhookDestination: { kind: 'generated' },
     listSpaces: { kind: 'generated' },
-    previewOrganizationChange: { kind: 'generated' }
-  }
+    previewOrganizationChange: { kind: 'generated' },
+    resendOrganizationInvitation: { kind: 'generated' },
+    setSpaceTyping: { kind: 'generated' },
+    updateServiceIdentity: { kind: 'generated' }
+  },
+  withoutCommand: {}
 }
 
 describe('the generated files', () => {
@@ -805,7 +1081,10 @@ describe('the generated files', () => {
       'get-webhook-destination.gen.ts',
       'index.gen.ts',
       'list-spaces.gen.ts',
-      'preview-organization-change.gen.ts'
+      'preview-organization-change.gen.ts',
+      'resend-organization-invitation.gen.ts',
+      'set-space-typing.gen.ts',
+      'update-service-identity.gen.ts'
     ])
     for (const [name, source] of files) {
       // biome-ignore lint/performance/noAwaitInLoops: each file is compared in turn.
@@ -835,7 +1114,7 @@ describe('the generated files', () => {
 
   test('read the operation map from the public SDK the CLI pins', async () => {
     const sdk = await publicSdkFunctions()
-    expect(sdk.size).toBe(190)
+    expect(sdk.size).toBe(209)
     expect(sdk.get('getSpace')).toEqual(['projects', 'getSpace'])
   })
 })
@@ -926,6 +1205,33 @@ describe('generated writes', () => {
     }
   )
 
+  test("reads a release's removal fee from the line it names, and fails on one that names no line", () => {
+    const destructive = { ...MARKED, destructive: true }
+    const quoted = planFor(
+      deleteWidget(destructive),
+      deleteTable({ line: 'widgetId', removalFee: true })
+    )
+    expect(quoted.errors).toEqual([])
+    expect(quoted.generated[0]?.write).toMatchObject({
+      line: 'widgetId',
+      removalFee: true
+    })
+    expect(
+      planFor(deleteWidget(destructive), deleteTable({ removalFee: true }))
+        .errors
+    ).toContain(
+      'deleteWidget: the name table marks its removal fee, but names no line field to read it from.'
+    )
+    expect(
+      planFor(
+        deleteWidget(MARKED),
+        deleteTable({ line: 'widgetId', removalFee: true })
+      ).errors
+    ).toContain(
+      'deleteWidget: the name table names its removalFee, but it never asks, so no question names it.'
+    )
+  })
+
   test('routes a write the name table generates no command for, with its confirm mark, and no read', () => {
     const result = planFor(
       {
@@ -956,7 +1262,7 @@ describe('generated writes', () => {
     ])
   })
 
-  test('route every write of the pinned contract, and confirm the charges the name table marks', async () => {
+  test('route every write of the pinned contract, and confirm the four that charge money', async () => {
     const { apiRoutes } = await import(
       '../src/commands/generated/routes.gen.ts'
     )
@@ -974,24 +1280,20 @@ describe('generated writes', () => {
     expect(
       apiRoutes.map(({ method, path }) => `${method} ${path}`).sort()
     ).toEqual(writes.sort())
+    const charges = [
+      'provisionImessageDedicatedLine',
+      'provisionWhatsappDedicatedLine',
+      'purchaseSmsNumber',
+      'subscribeSso'
+    ]
     expect(
       apiRoutes
-        .filter(
-          ({ operationId }) =>
-            NAME_TABLE.operations[operationId]?.confirm === true
-        )
+        .filter(({ operationId }) => charges.includes(operationId))
         .map(({ confirm, operationId }) => ({ confirm, operationId }))
         .sort((first, second) =>
           first.operationId.localeCompare(second.operationId)
         )
-    ).toEqual(
-      [
-        'provisionImessageDedicatedLine',
-        'provisionWhatsappDedicatedLine',
-        'purchaseSmsNumber',
-        'subscribeSso'
-      ].map((operationId) => ({ confirm: true, operationId }))
-    )
+    ).toEqual(charges.map((operationId) => ({ confirm: true, operationId })))
   })
 
   test('confirms a charge the name table marks, and fails on a read-only or read one it marks', () => {
@@ -1017,7 +1319,7 @@ describe('generated writes', () => {
     )
   })
 
-  test('marks the four operations that charge money without being destructive or open-world', () => {
+  test('marks the two operations that charge money without being destructive or open-world', () => {
     expect(
       Object.entries(NAME_TABLE.operations)
         .filter(([, entry]) => entry.confirm === true)
@@ -1026,9 +1328,7 @@ describe('generated writes', () => {
     ).toEqual(
       expect.arrayContaining([
         'provisionImessageDedicatedLine',
-        'provisionWhatsappDedicatedLine',
-        'purchaseSmsNumber',
-        'subscribeSso'
+        'provisionWhatsappDedicatedLine'
       ])
     )
   })
@@ -1050,6 +1350,33 @@ describe('generated writes', () => {
         flags: ['idempotency-key', 'yes']
       }
     })
+  })
+
+  test('keeps a hidden --idempotency-key the name table marks ignored where the contract dropped the header, and fails where it still has it', () => {
+    const idempotent = { ...MARKED, idempotent: true }
+    const [operation] = planFor(
+      deleteWidget(idempotent),
+      deleteTable({ ignoredIdempotencyKey: true })
+    ).generated
+    expect(operation?.write).toEqual({
+      confirm: false,
+      ignoredIdempotencyKey: true,
+      journal: 'natural'
+    })
+    expect(lockOf(operation === undefined ? [] : [operation])).toEqual({
+      deleteWidget: {
+        command: ['project', 'widget', 'delete'],
+        flags: ['idempotency-key', 'yes']
+      }
+    })
+    expect(
+      planFor(
+        deleteWidget(idempotent, [idempotencyKey]),
+        deleteTable({ ignoredIdempotencyKey: true })
+      ).errors
+    ).toContain(
+      'deleteWidget: the name table marks its --idempotency-key ignored, but its contract takes Idempotency-Key.'
+    )
   })
 
   const post = (operationId: string, parameters: readonly Json[]): Json => ({
@@ -1224,7 +1551,7 @@ describe('generated writes', () => {
       }
     ])
     expect(
-      parityReport(result, { operations: new Set(), unknown: [] })
+      parityReport(result, { operations: new Set(), unknown: [] }, {})
     ).toEqual([
       'covered 1 of 3 public operations',
       'gap createWidget: not in the name table',
@@ -1233,18 +1560,26 @@ describe('generated writes', () => {
       "warning archiveWidget: x-photon-behavior has no idempotent, openWorld, readOnly, so MCP's default applies to each until its service sets them"
     ])
     expect(
-      parityReport(result, {
-        operations: new Set(['archiveWidget']),
-        unknown: []
-      }).filter((line) => line.startsWith('warning'))
+      parityReport(
+        result,
+        {
+          operations: new Set(['archiveWidget']),
+          unknown: []
+        },
+        {}
+      ).filter((line) => line.startsWith('warning'))
     ).toEqual([
       'warning deleteWidget: no risk marks, so it confirms until its service sets them in x-photon-behavior'
     ])
     expect(
-      parityReport(result, {
-        operations: new Set(['archiveWidget', 'deleteWidget']),
-        unknown: []
-      }).filter((line) => line.startsWith('warning'))
+      parityReport(
+        result,
+        {
+          operations: new Set(['archiveWidget', 'deleteWidget']),
+          unknown: []
+        },
+        {}
+      ).filter((line) => line.startsWith('warning'))
     ).toEqual([
       'warning deleteWidget: no risk marks, so it confirms until its service sets them in x-photon-behavior'
     ])
@@ -1318,6 +1653,111 @@ describe('generated writes', () => {
     expect(lockOf(operation === undefined ? [] : [operation])).toMatchObject({
       createWidget: { flags: ['input', 'name', 'settings', 'tags', 'yes'] }
     })
+  })
+
+  test("names the body field of the Space a send goes to, and fails on one that never asks or isn't in the body", () => {
+    const body = {
+      properties: { spaceId: { description: 'Its space', ...text } },
+      type: 'object'
+    }
+    const table = (entry: NameTableEntry) =>
+      generated({ createWidget: { kind: 'generated', ...entry } })
+    const asks = planFor(
+      createWidget(body),
+      table({ channel: 'spaceId', confirm: true })
+    )
+    expect(asks.errors).toEqual([])
+    expect(asks.generated[0]?.write).toMatchObject({
+      channel: 'spaceId',
+      confirm: true
+    })
+    expect(
+      planFor(createWidget(body), table({ channel: 'spaceId' })).errors
+    ).toContain(
+      'createWidget: the name table names its channel, but it never asks, so no question names it.'
+    )
+    expect(
+      planFor(createWidget(body), table({ channel: 'roomId', confirm: true }))
+        .errors
+    ).toContain(
+      "createWidget: the name table's channel field roomId isn't in every shape of its request body."
+    )
+  })
+
+  test('takes a body of several shapes, each field required only where every shape requires it, and records the shapes', () => {
+    const shape = (properties: Json, required: string[]): Json => ({
+      properties,
+      required,
+      type: 'object'
+    })
+    const name = { description: 'Its name', ...text }
+    const result = planFor(
+      createWidget({
+        anyOf: [
+          shape({ name, shade: { description: 'Its shade', ...text } }, [
+            'name',
+            'shade'
+          ]),
+          shape({ name, size: { description: 'Its size', type: 'integer' } }, [
+            'name',
+            'size'
+          ])
+        ]
+      }),
+      createTable
+    )
+    expect(result.errors).toEqual([])
+    const [operation] = result.generated
+    expect(
+      operation?.options.map(({ name: flag, required }) => [
+        flag,
+        required === true
+      ])
+    ).toEqual([
+      ['name', true],
+      ['shade', false],
+      ['size', false]
+    ])
+    expect(operation?.write?.shapes).toEqual([
+      { fields: ['name', 'shade'], required: ['name', 'shade'] },
+      { fields: ['name', 'size'], required: ['name', 'size'] }
+    ])
+  })
+
+  test('reports a field two body shapes take different values for, whatever the order of its keywords', () => {
+    const shape = (finish: Json, extra: Json): Json => ({
+      properties: { finish, ...extra },
+      required: ['finish'],
+      type: 'object'
+    })
+    const gapOf = (first: Json, second: Json) =>
+      planFor(
+        createWidget({
+          anyOf: [
+            shape(first, { shade: { description: 'Its shade', ...text } }),
+            shape(second, {
+              size: { description: 'Its size', type: 'integer' }
+            })
+          ]
+        }),
+        createTable
+      ).gaps.get('createWidget')
+    expect(
+      gapOf(
+        { description: 'Its finish', enum: ['painted'], type: 'string' },
+        { description: 'Its finish', enum: ['sized'], type: 'string' }
+      )
+    ).toEqual(['body shapes take different values for: finish'])
+    expect(
+      gapOf(
+        { description: 'How it is painted', maxLength: 8, type: 'string' },
+        Object.fromEntries([
+          ['type', 'string'],
+          ['maxLength', 8],
+          ['description', 'How it is sized']
+        ])
+      )
+    ).toBeUndefined()
   })
 
   test('keeps --input for itself, and reports a body that is not one JSON object', () => {
@@ -1436,6 +1876,52 @@ describe('generated writes', () => {
       ).gaps.get('refreshWidget')
     ).toEqual([
       "its 202 response doesn't require state, so a response without it can't say whether the work is running"
+    ])
+  })
+
+  test('follows a dispatched message through the GET whose response extends the same schema', () => {
+    const message = {
+      properties: {
+        messageId: text,
+        status: { enum: ['dispatched', 'accepted', 'failed'], type: 'string' }
+      },
+      required: ['status'],
+      type: 'object'
+    }
+    const extending = (base: string, constraint: Json): Json => ({
+      allOf: [{ $ref: `#/components/schemas/${base}` }, constraint]
+    })
+    const schemas = {
+      Message: message,
+      OtherMessage: message,
+      PlatformMessage: extending('Message', object({ platform: text })),
+      WidgetJob: extending('Message', {
+        properties: { status: { const: 'dispatched', type: 'string' } },
+        required: ['status'],
+        type: 'object'
+      })
+    }
+    const result = refreshPlan(
+      refreshContract(
+        jobPath('getMessage', { $ref: '#/components/schemas/PlatformMessage' }),
+        schemas
+      )
+    )
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]?.write?.accepted).toEqual({
+      field: 'status',
+      path: '/v1/projects/{id}/getMessage/{jobId}',
+      pending: ['dispatched']
+    })
+    expect(
+      refreshPlan(
+        refreshContract(
+          jobPath('getMessage', extending('OtherMessage', object({}))),
+          schemas
+        )
+      ).gaps.get('refreshWidget')
+    ).toEqual([
+      "no one GET operation returns its 202 response, so its Location can't be followed"
     ])
   })
 

@@ -28,7 +28,9 @@ export const ID_FORMATS = {
   account: typeId('pho_acc_'),
   accountServiceKey: typeId('pho_ask_'),
   apiKey: typeId('pho_sk_'),
+  app: typeId('pho_app_'),
   assignment: typeId('pho_asg_'),
+  attachment: typeId('pho_att_'),
   // The billing service derives these from a SHA-256 of the request.
   billingOperation: {
     format: 'pho_bop_ followed by 64 lowercase hexadecimal characters',
@@ -52,6 +54,9 @@ export const ID_FORMATS = {
   platformOperation: typeId('pho_opr_'),
   project: typeId('pho_prj_'),
   resource: typeId('pho_res_'),
+  serviceCredential: typeId('pho_scred_'),
+  tenDlcBrand: typeId('pho_brd_'),
+  user: typeId('pho_usr_'),
   voiceProfile: typeId('pho_vpf_'),
   webhookDestination: typeId('pho_whd_')
 } as const satisfies Record<string, IdFormat>

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { Photon } from '@photon-ai/api'
+import type { Photon, RetryContext } from '@photon-ai/api'
 import {
   createInternalServices,
   type InternalCommandServices,
@@ -40,6 +40,7 @@ import {
   type SelectionHandler
 } from '../core/input.ts'
 import { CliOutput, type WritableOutput } from '../core/output.ts'
+import { retryNotice } from '../core/retry-notice.ts'
 import {
   type OauthCatalogScope,
   type OauthRawScope,
@@ -64,7 +65,8 @@ import {
   type ProjectOrganizationRawScope,
   type ProjectRawScope,
   type ProjectScope,
-  ProjectService
+  ProjectService,
+  type ProjectTolerantScope
 } from '../project/service.ts'
 import { type VoiceScope, VoiceService } from '../project/voice-service.ts'
 import { TelemetryControl } from '../telemetry/control.ts'
@@ -150,13 +152,10 @@ export interface PhotonCommandServices {
 // What src/internal/services.ts builds the internal-only services from.
 export interface InternalServiceContext {
   account: AccountService
-  auth: AuthLifecycleService
-  input: CliInput
   options: PhotonServiceOptions
   organizationScope: OrganizationScope
   photon: Photon
   projectScope: ProjectScope
-  repository: AuthRepository
   request: AuthenticatedRequest
 }
 
@@ -306,12 +305,15 @@ const createProjectContext = (
 const createOrganizationService = (
   options: PhotonServiceOptions,
   request: AuthenticatedRequest,
-  scope: OrganizationScope
+  scope: OrganizationScope,
+  fetch: typeof globalThis.fetch | undefined
 ): OrganizationService =>
   new OrganizationService({
+    ...(fetch === undefined ? {} : { fetch }),
     request,
     scope,
-    ...(options.signal === undefined ? {} : { signal: options.signal })
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs })
   })
 
 const createOrganizationContext = (
@@ -347,6 +349,7 @@ const createProjectService = (
   defaultRawScope: ProjectRawScope,
   defaultOrganizationRawScope: ProjectOrganizationRawScope,
   scope: ProjectScope,
+  defaultTolerantScope: ProjectTolerantScope,
   organizationScope: OrganizationScope,
   fetch: typeof globalThis.fetch | undefined
 ): ProjectService =>
@@ -361,7 +364,10 @@ const createProjectService = (
     request,
     scope,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs })
+    ...(options.timeoutMs === undefined
+      ? {}
+      : { timeoutMs: options.timeoutMs }),
+    tolerantScope: options.projectScope ?? defaultTolerantScope
   })
 
 const createUpdateService = (
@@ -444,14 +450,8 @@ const createTelemetryControl = (
 export const createPhotonCommandServices = (
   options: PhotonServiceOptions
 ): PhotonCommandServices => {
-  const {
-    apiOrigin,
-    createApiClient,
-    createApiFetch,
-    fetch,
-    httpTrace,
-    oauthScopeCatalog
-  } = createPhotonTransport(options)
+  const { apiOrigin, createApiClient, createApiFetch, fetch, httpTrace } =
+    createPhotonTransport(options)
   const output = createOutput(options, httpTrace)
   const warning = (message: string): void => output.warning(message)
   const repository = createRepository(options, apiOrigin)
@@ -468,8 +468,11 @@ export const createPhotonCommandServices = (
     credentialProvider,
     options.signal
   )
+  const onRetry = (retry: RetryContext): void =>
+    output.waitNotice(retryNotice(retry))
   const authenticatedPhoton = createApiClient({
-    getBearer: () => credentialProvider.getBearer()
+    getBearer: () => credentialProvider.getBearer(),
+    onRetry
   })
   const browserLauncher = options.browserLauncher ?? launchBrowser
   const organizationScope =
@@ -510,7 +513,7 @@ export const createPhotonCommandServices = (
   const oauth = createOauthService(
     options,
     authenticatedRequest,
-    oauthScopeCatalog,
+    createApiClient({ retry: false }).auth,
     authenticatedPhoton.raw.organizations,
     { ...authenticatedPhoton.account, ...organizationScope },
     apiOrigin,
@@ -519,7 +522,8 @@ export const createPhotonCommandServices = (
   const organizations = createOrganizationService(
     options,
     authenticatedRequest,
-    organizationScope
+    organizationScope,
+    fetch
   )
   const folder = new ProjectFolderRepository({
     apiOrigin,
@@ -546,6 +550,11 @@ export const createPhotonCommandServices = (
     authenticatedPhoton.raw.projects,
     authenticatedPhoton.raw.organizations,
     projectScope,
+    createApiClient({
+      getBearer: () => credentialProvider.getBearer(),
+      onRetry,
+      strictResponseValidation: false
+    }).projects,
     organizationScope,
     fetch
   )
@@ -558,13 +567,10 @@ export const createPhotonCommandServices = (
   const input = createInput(options, targetNotice)
   const internal = createInternalServices({
     account: accountService,
-    auth,
-    input,
     options,
     organizationScope,
     photon: authenticatedPhoton,
     projectScope,
-    repository,
     request: authenticatedRequest
   })
   const voice = new VoiceService({
@@ -598,6 +604,14 @@ export const createPhotonCommandServices = (
         updateRemoteOperationId
       ),
     internal,
+    messageSend: async (intent, idempotencyKey, updateRemoteOperationId) =>
+      await (await import('../commands/project/message/run.ts')).sendToHandle(
+        api,
+        intent,
+        idempotencyKey,
+        true,
+        updateRemoteOperationId
+      ),
     ...(options.now === undefined ? {} : { now: options.now }),
     organizationContext,
     organizations,

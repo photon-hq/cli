@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import {
   appendFile,
   mkdir,
@@ -19,6 +18,7 @@ import {
 } from './docs-links.ts'
 import { type VerifiedFile, verifyFiles } from './files.ts'
 import { latestReleaseSkip } from './latest.ts'
+import { cleanupStep, PhotonApi, sweepMode, sweepStep } from './leftovers.ts'
 import { planPass, planProblems } from './plan.ts'
 import {
   commandSkew,
@@ -37,8 +37,9 @@ import {
 } from './report.ts'
 import {
   childEnvironment,
+  jobPasses,
+  namePrefix,
   PASSES,
-  type Pass,
   processExecutor,
   runScenarios
 } from './runner.ts'
@@ -56,6 +57,14 @@ const writeSummary = async (lines: readonly string[]) => {
   if (file !== undefined && file.length > 0) {
     await appendFile(file, `${lines.join('\n')}\n`)
   }
+}
+
+const testServiceKey = (): string => {
+  const serviceKey = process.env.PHOTON_TEST_SERVICE_KEY ?? ''
+  if (serviceKey.length === 0) {
+    fail('PHOTON_TEST_SERVICE_KEY is not set.')
+  }
+  return serviceKey
 }
 
 const check = async () => {
@@ -221,10 +230,7 @@ const run = async (args: string[]) => {
   const target = values.target ?? fail('--target <label> is required')
   const reportDirectory =
     values.report ?? fail('--report <directory> is required')
-  const serviceKey = process.env.PHOTON_TEST_SERVICE_KEY ?? ''
-  if (serviceKey.length === 0) {
-    fail('PHOTON_TEST_SERVICE_KEY is not set.')
-  }
+  const serviceKey = testServiceKey()
   const commands = await publicCommands()
   const problems = await planProblems(commands, scenarios)
   if (problems.length > 0) {
@@ -241,22 +247,14 @@ const run = async (args: string[]) => {
     values.files === undefined
       ? []
       : JSON.parse(await readFile(values.files, 'utf8'))
-  // --environment-key: the job that signs in through the API token variable
-  // runs the environment pass; every other job runs the two login passes.
-  const jobPasses: readonly Pass[] =
-    values['environment-key'] === true ? ['environment'] : ['first', 'second']
+  const runId = values.run ?? Date.now().toString()
   const startedAt = new Date().toISOString()
   const root = await mkdtemp(join(tmpdir(), 'photon-production-test-'))
   const passes: PassReport[] = []
   try {
-    for (const pass of jobPasses) {
+    for (const pass of jobPasses(values['environment-key'] === true)) {
       const home = join(root, pass)
-      // Short enough for a project slug (63 characters) with the longest
-      // label a scenario adds, and different for every job and pass.
-      const namePrefix = `photon-cli-test-${createHash('sha256')
-        .update(`${values.run ?? Date.now().toString()} ${target} ${pass}`)
-        .digest('hex')
-        .slice(0, 12)}`
+      const prefix = namePrefix(runId, target, pass)
       // biome-ignore lint/performance/noAwaitInLoops: the second pass starts only after the first one's teardown.
       await mkdir(home, { recursive: true })
       const planned = new Set(
@@ -272,7 +270,7 @@ const run = async (args: string[]) => {
           timeoutMs: COMMAND_TIMEOUT_MS
         }),
         ...(failAfter === undefined ? {} : { failAfter }),
-        namePrefix,
+        namePrefix: prefix,
         organizationId,
         pass,
         scenarios,
@@ -282,7 +280,7 @@ const run = async (args: string[]) => {
       const report = passReport(pass, commands, planned, invocations)
       passes.push(report)
       process.stdout.write(
-        `${target}, ${pass} pass, names starting ${namePrefix}: ${countsLine(report)}\n`
+        `${target}, ${pass} pass, names starting ${prefix}: ${countsLine(report)}\n`
       )
     }
   } finally {
@@ -314,6 +312,70 @@ const run = async (args: string[]) => {
   }
 }
 
+const writeLine = (line: string) => {
+  process.stdout.write(`${line}\n`)
+}
+
+// Deletes what one job of the test made and didn't delete, such as a project
+// Photon created whose create answer the tested build couldn't read. It finds
+// them by the name prefixes run derives from the same --run, --target and
+// passes, so it needs nothing the test step wrote, and it runs this
+// checkout's code, never the build under test.
+const cleanup = async (args: string[]) => {
+  const { values } = parseArgs({
+    args,
+    options: {
+      'environment-key': { type: 'boolean' },
+      organization: { type: 'string' },
+      run: { type: 'string' },
+      target: { type: 'string' }
+    }
+  })
+  const organizationId =
+    values.organization ?? fail('--organization <id> is required')
+  const runId = values.run ?? fail('--run <run ID>-<attempt> is required')
+  const target = values.target ?? fail('--target <label> is required')
+  const serviceKey = testServiceKey()
+  const { exitCode, summary } = await cleanupStep({
+    api: new PhotonApi({ serviceKey }),
+    organizationId,
+    prefixes: jobPasses(values['environment-key'] === true).map((pass) =>
+      namePrefix(runId, target, pass)
+    ),
+    serviceKey,
+    target,
+    write: writeLine
+  })
+  if (summary.length > 0) {
+    await writeSummary(summary)
+  }
+  process.exitCode = exitCode
+}
+
+// Lists every project and OAuth client in the organization, and every service
+// key of the account the test signs in as, that a run of the test named and
+// made more than 2 hours ago, and deletes them only when
+// PRODUCTION_TEST_SWEEP is delete.
+const sweep = async (args: string[]) => {
+  const { values } = parseArgs({
+    args,
+    options: { organization: { type: 'string' } }
+  })
+  const organizationId =
+    values.organization ?? fail('--organization <id> is required')
+  const serviceKey = testServiceKey()
+  const { exitCode, summary } = await sweepStep({
+    api: new PhotonApi({ serviceKey }),
+    mode: sweepMode(process.env.PRODUCTION_TEST_SWEEP),
+    now: new Date(),
+    organizationId,
+    serviceKey,
+    write: writeLine
+  })
+  await writeSummary(summary)
+  process.exitCode = exitCode
+}
+
 const [subcommand, ...rest] = process.argv.slice(2)
 switch (subcommand) {
   case 'check':
@@ -340,8 +402,14 @@ switch (subcommand) {
   case 'run':
     await run(rest)
     break
+  case 'cleanup':
+    await cleanup(rest)
+    break
+  case 'sweep':
+    await sweep(rest)
+    break
   default:
     fail(
-      'Usage: production-test check | plan | files <directory> | latest <version> | source-tag <version> | skew | run | docs-links'
+      'Usage: production-test check | plan | files <directory> | latest <version> | source-tag <version> | skew | run | cleanup | sweep | docs-links'
     )
 }

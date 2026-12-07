@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import {
   INTERNAL_OPERATION_DEFINITIONS,
@@ -7,11 +8,18 @@ import {
 import { MAXIMUM_AVATAR_BYTES } from '../core/avatar.ts'
 import { CliError } from '../core/errors.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
+import { MAX_FILE_PATH_LENGTH } from '../core/validation.ts'
 import {
   apiKeyPermissionsSchema,
   projectSlugSchema,
   smsPurchaseInputSchema
 } from '../project/api-contract.ts'
+import {
+  ATTACHMENT_CONTENT_TYPE_PATTERN,
+  isAttachmentFilename,
+  MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH
+} from '../project/attachment.ts'
+import { MAXIMUM_HANDLE_LENGTH, MESSAGE_PLATFORMS } from '../project/message.ts'
 import { VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS } from '../project/voice-outbound-authentication.ts'
 import {
   identifier,
@@ -28,6 +36,7 @@ export const ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS =
   24 * 60 * 60 * 1000 - 15 * 60 * 1000
 
 const BILLING_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u
+const CURRENCY_CODE_PATTERN = /^[A-Za-z]{3}$/u
 const BILLING_PLAN_CODE_PATTERN = /^(?!\s)(?!.*\s$)[^\p{Cc}\p{Cf}]{1,64}$/u
 const LEGACY_BILLING_VALUE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u
 const E164_PATTERN = /^\+[1-9]\d{1,14}$/u
@@ -139,6 +148,13 @@ const apiKeyCreateIntentSchema = z.strictObject({
   projectId: identifier
 })
 
+const apiKeyUpdateIntentSchema = z.strictObject({
+  apiKeyId: identifier,
+  kind: z.literal('api-key.update'),
+  permissions: apiKeyPermissionsSchema,
+  projectId: identifier
+})
+
 const apiKeyRevokeIntentSchema = z.strictObject({
   apiKeyId: identifier,
   kind: z.literal('api-key.revoke'),
@@ -200,6 +216,13 @@ const webhookDestinationUpdateIntentSchema = z.strictObject({
 const webhookDestinationDeleteIntentSchema = z.strictObject({
   destinationId: z.string().regex(WEBHOOK_DESTINATION_ID_PATTERN),
   kind: z.literal('webhook-destination.delete'),
+  projectId: identifier
+})
+
+const webhookDeliveryRetryIntentSchema = z.strictObject({
+  destinationId: z.string().regex(WEBHOOK_DESTINATION_ID_PATTERN),
+  eventId: identifier,
+  kind: z.literal('webhook-delivery.retry'),
   projectId: identifier
 })
 
@@ -275,6 +298,24 @@ const agentAvatarUploadIntentSchema = z
   })
   .superRefine(validateStoredAvatar)
 
+// A file upload: the file's absolute path and SHA-256, never its bytes. A
+// replay reads the file again and sends it only if it is unchanged.
+const attachmentUploadIntentSchema = z.strictObject({
+  contentType: z
+    .string()
+    .max(MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH)
+    .regex(ATTACHMENT_CONTENT_TYPE_PATTERN),
+  filename: z.string().refine(isAttachmentFilename),
+  kind: z.literal('attachment.upload'),
+  path: z
+    .string()
+    .max(MAX_FILE_PATH_LENGTH)
+    .refine((value) => isAbsolute(value) && !value.includes('\0')),
+  projectId: identifier,
+  sha256: z.string().regex(SHA256_PATTERN),
+  sizeBytes: z.number().int().positive()
+})
+
 const agentAvatarResetIntentSchema = z.strictObject({
   kind: z.literal('agent-avatar.reset'),
   projectId: identifier
@@ -310,6 +351,10 @@ const accountAvatarUploadIntentSchema = z
 
 const accountAvatarResetIntentSchema = z.strictObject({
   kind: z.literal('account-avatar.reset')
+})
+
+const accountDeleteIntentSchema = z.strictObject({
+  kind: z.literal('account.delete')
 })
 
 // Project membership and invitations were replaced by organization
@@ -382,10 +427,108 @@ const organizationMemberRemoveIntentSchema = z.strictObject({
   organizationId: identifier
 })
 
+const tenDlcBrandOtpTriggerIntentSchema = z.strictObject({
+  brandId: z.string().regex(ID_FORMATS.tenDlcBrand.pattern),
+  kind: z.literal('ten-dlc-brand-otp.trigger'),
+  organizationId: identifier
+})
+
 const organizationLeaveIntentSchema = z.strictObject({
   expectedVersion: membershipVersion,
   kind: z.literal('organization.leave'),
   organizationId: identifier
+})
+
+const organizationVersion = safeText(512)
+
+// The version the deletion check returned, which the delete sends.
+const organizationDeleteIntentSchema = z.strictObject({
+  expectedVersion: organizationVersion,
+  kind: z.literal('organization.delete'),
+  organizationId: identifier
+})
+
+const organizationTransferIntentSchema = z.strictObject({
+  expectedVersion: organizationVersion,
+  kind: z.literal('organization.transfer'),
+  newOwnerAccountId: identifier,
+  organizationId: identifier
+})
+
+const organizationAvatarUploadIntentSchema = z
+  .strictObject({
+    contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    expectedVersion: organizationVersion,
+    fileContents: avatarContents.optional(),
+    fileDigest: z.string().regex(SHA256_PATTERN),
+    fileName: safeText(1024),
+    kind: z.literal('organization-avatar.upload'),
+    organizationId: identifier,
+    phase: z.enum(['upload', 'commit']),
+    uploadId: identifier.optional()
+  })
+  .superRefine(validateStoredAvatar)
+
+const organizationAvatarResetIntentSchema = z.strictObject({
+  expectedVersion: organizationVersion,
+  kind: z.literal('organization-avatar.reset'),
+  organizationId: identifier
+})
+
+// The quote the person accepted, sent back as it was read. A replay sends
+// the same quote, so a changed price still fails.
+const organizationSsoSubscribeIntentSchema = z.strictObject({
+  expectedAmount: safeText(64),
+  expectedCurrency: z.string().regex(CURRENCY_CODE_PATTERN),
+  expectedCurrentPeriodEnd: z.iso.datetime({ offset: true }),
+  kind: z.literal('organization-sso.subscribe'),
+  organizationId: identifier
+})
+
+const organizationSsoUnsubscribeIntentSchema = z.strictObject({
+  kind: z.literal('organization-sso.unsubscribe'),
+  organizationId: identifier
+})
+
+// The key's label and the identity's version, never the key. A replay with
+// the same Idempotency-Key gets the key's record without it.
+const serviceIdentityApiKeyCreateIntentSchema = z.strictObject({
+  expectedIdentityVersion: organizationVersion,
+  kind: z.literal('service-identity-api-key.create'),
+  label: safeText(256),
+  organizationId: identifier,
+  serviceIdentityId: identifier
+})
+
+// The client's label and the identity's version, never its secret. A replay
+// with the same Idempotency-Key gets the client's record without it. Once
+// Photon answers, the client's IDs join them, so operation view names the
+// client while its output waits.
+const serviceIdentityM2MClientCreateIntentSchema = z.strictObject({
+  clientId: z
+    .string()
+    .max(256)
+    .regex(ID_FORMATS.oauthClient.pattern)
+    .optional(),
+  credentialId: z
+    .string()
+    .regex(ID_FORMATS.serviceCredential.pattern)
+    .optional(),
+  expectedIdentityVersion: organizationVersion,
+  kind: z.literal('service-identity-m2m-client.create'),
+  label: safeText(256),
+  organizationId: identifier,
+  serviceIdentityId: identifier
+})
+
+// The credential and how long the replaced secret keeps working, never the
+// new secret. A replay with the same Idempotency-Key answers without it.
+const serviceIdentityCredentialSecretRotateIntentSchema = z.strictObject({
+  credentialId: z.string().regex(ID_FORMATS.serviceCredential.pattern),
+  expirePreviousSecretIn: z.number().int().min(0).max(604_800),
+  kind: z.literal('service-identity-credential-secret.rotate'),
+  organizationId: identifier,
+  serviceIdentityId: identifier
 })
 
 const organizationInvitationAcceptIntentSchema = z
@@ -546,6 +689,22 @@ const generatedIntentSchema = z.strictObject({
 
 export type GeneratedIntent = z.infer<typeof generatedIntentSchema>
 
+// A send to a handle: the recipient, the platform, the sending Agent and the
+// request's content and email options, as sent. A replay finds or creates the
+// same User and Space again, which returns the ones the first send made, and
+// sends the same Message with the same key.
+const messageSendIntentSchema = z.strictObject({
+  content: generatedFieldsSchema,
+  email: generatedFieldsSchema.optional(),
+  kind: z.literal('message.send'),
+  platform: z.enum(MESSAGE_PLATFORMS),
+  projectId: identifier,
+  senderId: z.string().regex(ID_FORMATS.user.pattern),
+  to: safeText(MAXIMUM_HANDLE_LENGTH)
+})
+
+export type MessageSendIntent = z.infer<typeof messageSendIntentSchema>
+
 const API_PATH_PATTERN = /^\/v1\/[^\s#]*$/u
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u
 
@@ -577,6 +736,7 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   accountUpdateIntentSchema,
   accountAvatarUploadIntentSchema,
   accountAvatarResetIntentSchema,
+  accountDeleteIntentSchema,
   projectCreateIntentSchema,
   projectUpdateIntentSchema,
   projectDeleteIntentSchema,
@@ -584,11 +744,15 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   agentProfileUpdateIntentSchema,
   agentAvatarUploadIntentSchema,
   agentAvatarResetIntentSchema,
+  attachmentUploadIntentSchema,
+  messageSendIntentSchema,
   apiKeyCreateIntentSchema,
+  apiKeyUpdateIntentSchema,
   apiKeyRevokeIntentSchema,
   webhookDestinationCreateIntentSchema,
   webhookDestinationUpdateIntentSchema,
   webhookDestinationDeleteIntentSchema,
+  webhookDeliveryRetryIntentSchema,
   webhookSigningSecretRotateIntentSchema,
   memberInviteIntentSchema,
   memberUpdateIntentSchema,
@@ -599,6 +763,16 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   organizationMemberUpdateIntentSchema,
   organizationMemberRemoveIntentSchema,
   organizationLeaveIntentSchema,
+  organizationDeleteIntentSchema,
+  organizationTransferIntentSchema,
+  organizationAvatarUploadIntentSchema,
+  organizationAvatarResetIntentSchema,
+  organizationSsoSubscribeIntentSchema,
+  organizationSsoUnsubscribeIntentSchema,
+  serviceIdentityApiKeyCreateIntentSchema,
+  serviceIdentityCredentialSecretRotateIntentSchema,
+  serviceIdentityM2MClientCreateIntentSchema,
+  tenDlcBrandOtpTriggerIntentSchema,
   organizationInvitationAcceptIntentSchema,
   organizationInvitationRevokeIntentSchema,
   billingPurchaseIntentSchema,
@@ -632,6 +806,18 @@ export type OperationReplayPolicy =
 
 export interface OperationDefinition {
   command: string
+  /**
+   * The policy older builds journaled this kind with, when Photon has since
+   * dropped its Idempotency-Key. Their records load with the current policy,
+   * without the key, so a replay sends none.
+   */
+  formerReplayPolicy?: 'avatar' | 'keyed'
+  /**
+   * Set on a natural write that changes or acts on a resource in place: a 404
+   * means the resource is gone, so a replay can't succeed. A natural removal
+   * leaves it unset, since its 404 may mean an earlier attempt removed it.
+   */
+  notFoundIsFinal?: true
   replayPolicy: OperationReplayPolicy
 }
 
@@ -652,21 +838,31 @@ export const OPERATION_DEFINITIONS = {
     command: 'account service-key revoke',
     replayPolicy: 'keyed'
   },
+  'account.delete': {
+    command: 'account delete',
+    replayPolicy: 'natural'
+  },
   'account.update': {
     command: 'account edit',
     replayPolicy: 'keyed'
   },
   'agent-avatar.reset': {
     command: 'project agent-profile avatar reset',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'agent-avatar.upload': {
     command: 'project agent-profile avatar upload',
-    replayPolicy: 'avatar'
+    formerReplayPolicy: 'avatar',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'agent-profile.update': {
     command: 'project agent-profile edit',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'api-key.create': {
     command: 'project api-key create',
@@ -674,7 +870,15 @@ export const OPERATION_DEFINITIONS = {
   },
   'api-key.revoke': {
     command: 'project api-key revoke',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
+  },
+  'api-key.update': {
+    command: 'project api-key edit',
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'assignment.create': {
     command: 'project platform imessage assignment create',
@@ -683,6 +887,10 @@ export const OPERATION_DEFINITIONS = {
   'assignment.release': {
     command: 'project platform imessage assignment release',
     replayPolicy: 'natural'
+  },
+  'attachment.upload': {
+    command: 'project attachment upload',
+    replayPolicy: 'keyed'
   },
   'billing.plan.purchase': {
     command: 'project billing plan purchase',
@@ -728,6 +936,18 @@ export const OPERATION_DEFINITIONS = {
     command: 'project member edit',
     replayPolicy: 'keyed'
   },
+  'message.send': {
+    command: 'project message send',
+    replayPolicy: 'keyed'
+  },
+  'organization-avatar.reset': {
+    command: 'org avatar reset',
+    replayPolicy: 'keyed'
+  },
+  'organization-avatar.upload': {
+    command: 'org avatar upload',
+    replayPolicy: 'avatar'
+  },
   'organization-invitation.accept': {
     command: 'org invitation accept',
     replayPolicy: 'secret-keyed'
@@ -748,8 +968,24 @@ export const OPERATION_DEFINITIONS = {
     command: 'org member edit',
     replayPolicy: 'keyed'
   },
+  'organization-sso.subscribe': {
+    command: 'org sso subscribe',
+    replayPolicy: 'keyed'
+  },
+  'organization-sso.unsubscribe': {
+    command: 'org sso unsubscribe',
+    replayPolicy: 'keyed'
+  },
+  'organization.delete': {
+    command: 'org delete',
+    replayPolicy: 'keyed'
+  },
   'organization.leave': {
     command: 'org leave',
+    replayPolicy: 'keyed'
+  },
+  'organization.transfer': {
+    command: 'org transfer-ownership',
     replayPolicy: 'keyed'
   },
   'project.create': {
@@ -766,6 +1002,20 @@ export const OPERATION_DEFINITIONS = {
   },
   'project.update': {
     command: 'project edit',
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
+  },
+  'service-identity-api-key.create': {
+    command: 'org service-identity credential api-key create',
+    replayPolicy: 'keyed'
+  },
+  'service-identity-credential-secret.rotate': {
+    command: 'org service-identity credential secret rotate',
+    replayPolicy: 'keyed'
+  },
+  'service-identity-m2m-client.create': {
+    command: 'org service-identity credential m2m-client create',
     replayPolicy: 'keyed'
   },
   'sms-number.delete': {
@@ -784,6 +1034,10 @@ export const OPERATION_DEFINITIONS = {
     command: 'project platform telegram disconnect',
     replayPolicy: 'natural'
   },
+  'ten-dlc-brand-otp.trigger': {
+    command: 'org 10dlc brand otp send',
+    replayPolicy: 'keyed'
+  },
   'voice-profile-outbound.enable': {
     command: 'project platform voice profile outbound enable',
     replayPolicy: 'keyed'
@@ -791,6 +1045,12 @@ export const OPERATION_DEFINITIONS = {
   'voice-profile-outbound.rotate': {
     command: 'project platform voice profile outbound rotate',
     replayPolicy: 'keyed'
+  },
+  'webhook-delivery.retry': {
+    command: 'project webhook retry',
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'webhook-destination.create': {
     command: 'project webhook create',
@@ -802,7 +1062,9 @@ export const OPERATION_DEFINITIONS = {
   },
   'webhook-destination.update': {
     command: 'project webhook edit',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'webhook-signing-secret.rotate': {
     command: 'project webhook rotate-secret',
@@ -858,6 +1120,38 @@ const canonicalJsonValue = (value: unknown): unknown => {
 export const requestFingerprint = (intent: OperationIntent): string =>
   sha256(JSON.stringify(canonicalJsonValue(intent)))
 
+const AVATAR_UPLOAD_KINDS = [
+  'account-avatar.upload',
+  'agent-avatar.upload',
+  'organization-avatar.upload'
+] as const
+
+type AvatarUploadIntent = Extract<
+  OperationIntent,
+  { kind: (typeof AVATAR_UPLOAD_KINDS)[number] }
+>
+
+const isAvatarUpload = (
+  intent: OperationIntent
+): intent is AvatarUploadIntent =>
+  AVATAR_UPLOAD_KINDS.some((kind) => kind === intent.kind)
+
+// An avatar upload records its progress in its intent: once the file is sent,
+// the upload ID replaces the file's contents, which the digest still names. So
+// the same request matches its record in either phase.
+export const logicalRequestFingerprint = (intent: OperationIntent): string => {
+  if (!isAvatarUpload(intent)) {
+    return requestFingerprint(intent)
+  }
+  const {
+    fileContents: _fileContents,
+    phase: _phase,
+    uploadId: _uploadId,
+    ...request
+  } = intent
+  return sha256(JSON.stringify(canonicalJsonValue(request)))
+}
+
 export const secretFingerprint = (kind: string, value: string): string =>
   sha256(`${kind}\0${value}`)
 
@@ -873,6 +1167,9 @@ export const OUTPUT_ACKNOWLEDGEMENT_KINDS: ReadonlySet<OperationKind> = new Set(
     'account-service-key.create',
     'account-service-key.revoke',
     'api-key.create',
+    'service-identity-api-key.create',
+    'service-identity-credential-secret.rotate',
+    'service-identity-m2m-client.create',
     'voice-profile-outbound.enable',
     'voice-profile-outbound.rotate',
     'webhook-destination.create',
@@ -897,32 +1194,42 @@ const failureSnapshotSchema = z.strictObject({
 
 export type OperationFailureSnapshot = z.infer<typeof failureSnapshotSchema>
 
-export const operationRecordSchema = z
-  .strictObject({
-    apiOrigin: z.url(),
-    attemptCount: z.number().int().positive(),
-    createdAt: z.iso.datetime(),
-    credentialKind: z.enum(['account_service_key', 'device']).optional(),
-    expiresAt: z.iso.datetime(),
-    failure: failureSnapshotSchema.optional(),
-    idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_PATTERN).optional(),
-    identityId: identifier,
-    intent: operationIntentSchema,
-    operationId: z.string().regex(OPERATION_ID_PATTERN),
-    remoteOperationId: identifier.optional(),
-    replayable: z.boolean(),
-    replayExpiresAt: z.iso.datetime().optional(),
-    replayPolicy: z.enum([
-      'avatar',
-      'keyed',
-      'natural',
-      'none',
-      'secret-keyed'
-    ]),
-    requestFingerprint: z.string().regex(SHA256_PATTERN),
-    status: operationStatusSchema,
-    updatedAt: z.iso.datetime()
-  })
+const storedRecordSchema = z.strictObject({
+  apiOrigin: z.url(),
+  attemptCount: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
+  credentialKind: z.enum(['account_service_key', 'device']).optional(),
+  expiresAt: z.iso.datetime(),
+  failure: failureSnapshotSchema.optional(),
+  idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_PATTERN).optional(),
+  identityId: identifier,
+  intent: operationIntentSchema,
+  operationId: z.string().regex(OPERATION_ID_PATTERN),
+  remoteOperationId: identifier.optional(),
+  replayable: z.boolean(),
+  replayExpiresAt: z.iso.datetime().optional(),
+  replayPolicy: z.enum(['avatar', 'keyed', 'natural', 'none', 'secret-keyed']),
+  requestFingerprint: z.string().regex(SHA256_PATTERN),
+  status: operationStatusSchema,
+  updatedAt: z.iso.datetime()
+})
+
+// A record an older build journaled with a key Photon no longer takes reads
+// as its kind's current policy, without the key, so it still lists and its
+// replay sends no key.
+const withCurrentReplayPolicy = (
+  record: z.infer<typeof storedRecordSchema>
+): z.infer<typeof storedRecordSchema> => {
+  const definition = operationDefinition(record.intent)
+  if (record.replayPolicy !== definition.formerReplayPolicy) {
+    return record
+  }
+  const { idempotencyKey: _idempotencyKey, ...withoutKey } = record
+  return { ...withoutKey, replayPolicy: definition.replayPolicy }
+}
+
+export const operationRecordSchema = storedRecordSchema
+  .transform(withCurrentReplayPolicy)
   .superRefine((record, context) => {
     const expectedPolicy = operationDefinition(record.intent).replayPolicy
     if (record.replayPolicy !== expectedPolicy) {

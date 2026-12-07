@@ -281,6 +281,43 @@ describe('the API token variable', () => {
     expect(keychain.calls).toEqual([])
   })
 
+  test("leaves a stored sign-in alone when account delete runs with the key, which can be another account's", async () => {
+    const api = await fakeApi((request, response) =>
+      writeJson(
+        response,
+        request.method === 'DELETE'
+          ? { ...ACCOUNT, deletedAt: '2026-07-04T00:00:00.000Z' }
+          : ACCOUNT
+      )
+    )
+    const { configDirectory } = await createAuthenticatedConfig(
+      'user_ada',
+      api.origin
+    )
+
+    const deleted = await run(['account', 'delete', '--yes', '--no-color'], {
+      baseUrl: api.origin,
+      configDirectory,
+      env: { [API_TOKEN_VARIABLE]: ACCOUNT_KEY }
+    })
+    const stored = await run(['account', 'view', '--json'], {
+      baseUrl: api.origin,
+      configDirectory,
+      env: {}
+    })
+
+    expect(deleted.exitCodes).toEqual([])
+    expect(deleted.stdout).toBe(`Deleted account ${ACCOUNT.email}.\n`)
+    expect(deleted.stderr).not.toContain('Local credentials')
+    expect(stored.exitCodes).toEqual([])
+    expect(
+      api.exchanges.map(({ authorization, method }) => [method, authorization])
+    ).toEqual([
+      ['DELETE', `Bearer ${ACCOUNT_KEY}`],
+      ['GET', 'Bearer project-access-token']
+    ])
+  })
+
   test('exits 4 after a 401, with a step to replace the key and the key nowhere in the output', async () => {
     const configDirectory = await emptyConfig()
     const api = await fakeApi(problem(401, 'The credential is invalid.'))

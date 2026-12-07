@@ -40,18 +40,48 @@ const MAXIMUM_WEBHOOK_SECRET_BYTES = 64
 export const API_KEY_SECRET_WARNING =
   'Save this API key secret now. It cannot be retrieved again.'
 
-const isSafeApiKeySecret = (value: unknown): value is string =>
+export const isSafeApiKeySecret = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length > 0 &&
   value.length <= MAXIMUM_API_KEY_SECRET_LENGTH &&
   API_KEY_SECRET_PATTERN.test(value)
 
+// Photon returns a one-time secret only to the request that minted it. A
+// retry with the same idempotency key, the SDK's own or an operation replay,
+// reads the outcome with the secret null.
+
 // Checks the one-time secret before anything prints it, and returns the
-// response unchanged.
-export const withSafeApiKeySecret = (
-  result: CreateProjectApiKeyOutput
-): CreateProjectApiKeyOutput => {
-  if (!isSafeApiKeySecret(result.secret)) {
+// response with it.
+export const withSafeApiKeySecret = <
+  Result extends {
+    apiKey: { apiKeyId: string; projectId: string }
+    secret: null | string
+  }
+>(
+  result: Result
+): Result & { secret: string } => {
+  const { secret } = result
+  if (secret === null) {
+    const { apiKeyId, projectId } = result.apiKey
+    throw new CliError(
+      'API_KEY_SECRET_NOT_DELIVERED',
+      'Photon did not return the API key secret.',
+      {
+        detail:
+          'An earlier request with this idempotency key created the API key, and its secret is gone.',
+        next: [
+          {
+            description: 'Revoke the key',
+            run: `${CLI_NAME} project api-key revoke ${apiKeyId} --project ${projectId}`
+          },
+          {
+            description: 'Create another key with the same name and permissions'
+          }
+        ]
+      }
+    )
+  }
+  if (!isSafeApiKeySecret(secret)) {
     throw new CliError(
       'PROJECT_PROTOCOL_ERROR',
       'Photon returned an invalid project response.',
@@ -67,7 +97,7 @@ export const withSafeApiKeySecret = (
       }
     )
   }
-  return result
+  return { ...result, secret }
 }
 
 const nullableString = (value: unknown): value is null | string =>
@@ -164,15 +194,37 @@ const isSafeWebhookSigningSecret = (value: unknown): value is string => {
 
 /**
  * A create or rotate response as Photon sent it, once its signing secret is
- * safe to show.
+ * safe to show. `destination` is the destination whose secret it is, and
+ * `minted` what the request did to the secret.
  */
 export const withSafeWebhookSigningSecret = <
-  Result extends { signingSecret: string }
+  Result extends { signingSecret: null | string }
 >(
-  result: Result
-): Result => {
-  if (isSafeWebhookSigningSecret(result.signingSecret)) {
-    return result
+  result: Result,
+  destination: { destinationId: string; projectId: string },
+  minted: 'created' | 'rotated'
+): Result & { signingSecret: string } => {
+  const { signingSecret } = result
+  if (signingSecret === null) {
+    throw new CliError(
+      'WEBHOOK_SIGNING_SECRET_NOT_DELIVERED',
+      'Photon did not return the webhook signing secret.',
+      {
+        detail:
+          minted === 'created'
+            ? 'An earlier request with this idempotency key created the destination, and its signing secret is gone.'
+            : 'An earlier request with this idempotency key rotated the signing secret, and the new secret is gone.',
+        next: [
+          {
+            description: 'Replace it',
+            run: `${CLI_NAME} project webhook rotate-secret ${destination.destinationId} --project ${destination.projectId}`
+          }
+        ]
+      }
+    )
+  }
+  if (isSafeWebhookSigningSecret(signingSecret)) {
+    return { ...result, signingSecret }
   }
   throw new CliError(
     'PROJECT_PROTOCOL_ERROR',

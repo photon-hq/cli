@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { BUILD_CONFIG } from '../src/build-config.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
@@ -23,11 +24,14 @@ import {
 // The writes generated from the pinned contract (test/generated/, written by
 // test/command-generator.test.ts) run through the registry, runCli and the
 // SDK against a local API: previewOrganizationChange for a nested body and
-// --input, changePlan for Idempotency-Key, the journal and a 202 whose
-// Location is the billing operation, connectTelegramBot for a 202 whose
-// Location's response holds the operation, and deleteWebhookDestination for
-// a path ID in the question. One more command, made here, gives a body array
-// the most items a contract allows and a body ID field its pattern, which
+// --input, changePlan for Idempotency-Key, the journal, a 202 whose
+// Location is the billing operation and a project's path that names its
+// organization, connectTelegramBot for a 202 whose Location's response holds
+// the operation, deleteWebhookDestination for a path ID in the question,
+// resendOrganizationInvitation for a path ID without a pattern in the
+// question, and updateServiceIdentity for one beside --input. Two more
+// commands, made here, give a body array the most items a contract allows
+// and a body ID field its pattern, and put a path flag in the question, which
 // none of those has.
 vi.mock('../src/commands/generated/index.gen.ts', async () => {
   const fixture = await import('./generated/index.gen.ts')
@@ -88,9 +92,90 @@ vi.mock('../src/commands/generated/index.gen.ts', async () => {
       journal: 'keyed'
     }
   })
+  const resendByFlag = command({
+    arguments: [],
+    call: async (api, input, options) =>
+      await api.raw.organizations.resendOrganizationInvitation(
+        input as Parameters<
+          typeof api.raw.organizations.resendOrganizationInvitation
+        >[0],
+        options
+      ),
+    columns: [],
+    command: ['org', 'invitation', 'resend-by-flag'],
+    description: 'Resend an organization invitation',
+    operationId: 'resendOrganizationInvitation',
+    options: [
+      {
+        description: "The invitation's ID",
+        field: 'invitationId',
+        in: 'path',
+        name: 'invitation-id',
+        required: true,
+        type: 'string'
+      }
+    ],
+    scope: { field: 'organizationId', kind: 'organization' },
+    write: {
+      confirm: true,
+      idempotencyKey: 'Idempotency-Key',
+      journal: 'keyed'
+    }
+  })
+  // A DELETE whose contract dropped its Idempotency-Key, under a group the
+  // fixture has.
+  const disconnect = command({
+    arguments: [],
+    call: async (api, input, options) =>
+      await api.raw.projects.platforms.disconnectWhatsappBusinessAccount(
+        input as Parameters<
+          typeof api.raw.projects.platforms.disconnectWhatsappBusinessAccount
+        >[0],
+        options
+      ),
+    columns: [],
+    command: ['project', 'platform', 'telegram', 'bot', 'disconnect'],
+    description: 'Disconnect the WhatsApp Business account',
+    operationId: 'disconnectWhatsappBusinessAccount',
+    options: [],
+    poll: async (api, input, options) =>
+      await api.raw.projects.platforms.getOperation(
+        input as Parameters<typeof api.raw.projects.platforms.getOperation>[0],
+        options
+      ),
+    scope: { field: 'projectId', kind: 'project' },
+    write: {
+      accepted: {
+        field: 'state',
+        holder: 'operation',
+        path: '/v1/projects/{projectId}/platforms/operations/{operationId}',
+        pending: ['pending', 'running']
+      },
+      confirm: true,
+      ignoredIdempotencyKey: true,
+      journal: 'natural'
+    }
+  })
+  // The contract marks deleteWebhookDestination idempotent. Without its
+  // marks, it's a write that can't be replayed, with a command to check it.
+  const unreplayable = fixture.generatedCommands.map((entry) =>
+    entry.generated.operationId === 'deleteWebhookDestination'
+      ? command({
+          ...entry.generated,
+          write: {
+            confirm: true,
+            journal: 'none',
+            view: {
+              arguments: ['destinationId'],
+              command: ['project', 'webhook', 'destination', 'view']
+            }
+          }
+        })
+      : entry
+  )
   return {
     ...fixture,
-    generatedCommands: [...fixture.generatedCommands, createSpace]
+    generatedCommands: [...unreplayable, createSpace, resendByFlag, disconnect]
   }
 })
 
@@ -102,16 +187,118 @@ const projectId = 'pho_prj_00000000000000000000000001'
 const destinationId = 'pho_whd_01h455vb4pex5vsknk084sn02q'
 const platformOperationId = 'pho_opr_01h455vb4pex5vsknk084sn02q'
 const billingOperationId = 'bop_01h455vb4pex5vsknk084sn02q'
+const invitationId = 'pho_oinv_01h455vb4pex5vsknk084sn02q'
+const serviceIdentityId = 'pho_sid_01h455vb4pex5vsknk084sn02q'
 const ORG = `/v1/organizations/${organizationId}`
 const PROJECT = `/v1/projects/${projectId}`
 const PREVIEW = `POST ${ORG}/billing/preview`
+const READ_PROJECT = `GET ${PROJECT}`
 const PURCHASE = `POST ${ORG}/billing/projects/${projectId}/purchase`
+const EDIT_IDENTITY = `PATCH ${ORG}/service-identities/${serviceIdentityId}`
 const BILLING_OPERATION = `GET ${PROJECT}/billing/operations/${billingOperationId}`
 const TELEGRAM = `POST ${PROJECT}/platforms/telegram/bots`
 const PLATFORM_OPERATION = `GET ${PROJECT}/platforms/operations/${platformOperationId}`
 const DESTINATION = `DELETE ${PROJECT}/webhooks/destinations/${destinationId}`
 const SPACES = `POST ${PROJECT}/spaces`
+const spaceId = 'pho_spc_00000000000000000000000001'
+const messageId = 'pho_msg_00000000000000000000000001'
+const TYPING = `POST ${PROJECT}/spaces/${spaceId}/typing`
+const MESSAGE = `GET ${PROJECT}/messages/${messageId}`
+const SET_TYPING = [
+  'project',
+  'space',
+  'typing',
+  spaceId,
+  '--sender-id',
+  'pho_usr_00000000000000000000000001',
+  '--typing',
+  '--project',
+  projectId,
+  '--yes',
+  '--json'
+]
+const dispatchedAt = '2026-01-01T00:00:00.000Z'
+const typingMessage = {
+  content: { type: 'space.typing.update', typing: true },
+  createdAt: dispatchedAt,
+  id: messageId,
+  metadata: {},
+  platform: 'whatsapp',
+  projectId,
+  sentBy: {
+    details: {
+      resourceId: 'pho_res_00000000000000000000000001',
+      type: 'dedicated'
+    },
+    handle: '+14155550123',
+    id: 'pho_usr_00000000000000000000000001',
+    kind: 'agent',
+    metadata: {},
+    platform: 'whatsapp',
+    projectId
+  },
+  space: {
+    details: {},
+    id: spaceId,
+    kind: 'direct',
+    metadata: {},
+    participantIds: [
+      'pho_usr_00000000000000000000000001',
+      'pho_usr_00000000000000000000000002'
+    ],
+    platform: 'whatsapp',
+    projectId
+  },
+  status: 'dispatched',
+  timestamps: { dispatchedAt },
+  updatedAt: dispatchedAt
+}
+const acceptedTyping = {
+  ...typingMessage,
+  acceptance: {
+    code: 'delivery_confirmation_not_applicable',
+    message: 'Typing has no delivery confirmation.'
+  },
+  status: 'accepted',
+  timestamps: { acceptedAt: '2026-01-01T00:00:01.000Z', dispatchedAt }
+}
 
+// changePlan's path names the project's organization, which the CLI reads
+// from the project.
+const projectRead = {
+  [READ_PROJECT]: [
+    {
+      body: {
+        agentProfile: {
+          avatarUrl: 'https://images.example.test/avatar.png',
+          firstName: 'Acme',
+          lastName: null
+        },
+        billingInitialization: 'completed',
+        createdAt: timestamp,
+        deletedAt: null,
+        name: 'Acme Support',
+        organizationId,
+        projectId,
+        slug: 'acme-support',
+        updatedAt: timestamp
+      }
+    }
+  ]
+}
+const serviceIdentity = {
+  appInstallationManaged: false,
+  createdAt: timestamp,
+  createdByAccountId: 'user_ada',
+  name: 'Deploy bot',
+  organizationId,
+  permissions: ['projects:read'],
+  serviceIdentityId,
+  status: 'active',
+  updatedAt: timestamp,
+  updatedByAccountId: 'user_ada',
+  version: '4'
+}
 const fixedCharge = { fixedChargeCode: 'imessage_dedicated_line', increment: 1 }
 const preview = {
   balanceAfterCents: null,
@@ -384,10 +571,33 @@ const PURCHASE_PLAN = [
   'billing',
   'project',
   'purchase',
-  '--org',
-  organizationId,
-  '--project-id',
+  '--project',
   projectId
+]
+const RESEND_INVITATION = [
+  'org',
+  'invitation',
+  'resend',
+  invitationId,
+  '--org',
+  organizationId
+]
+const RESEND_BY_FLAG = [
+  'org',
+  'invitation',
+  'resend-by-flag',
+  '--invitation-id',
+  invitationId,
+  '--org',
+  organizationId
+]
+const EDIT_SERVICE_IDENTITY = [
+  'org',
+  'service-identity',
+  'edit',
+  serviceIdentityId,
+  '--org',
+  organizationId
 ]
 const PLAN_FLAGS = ['--category', 'platforms', '--plan-code', 'business']
 const CONNECT_BOT = [
@@ -448,20 +658,55 @@ describe('a generated write that confirms', () => {
   test('says which IDs a path flag gives, with the organization', async () => {
     const api = await fakeApi({})
 
-    const result = await api.run(
+    const result = await api.run(RESEND_BY_FLAG, { answer: false })
+    expect(result.questions).toEqual([
+      `Resend an organization invitation for invitation ID ${invitationId} in organization ${organizationId}?`
+    ])
+    expect(api.received).toEqual([])
+  })
+
+  test('names a path ID without a pattern, with the organization', async () => {
+    const api = await fakeApi({})
+
+    const result = await api.run(RESEND_INVITATION, { answer: false })
+    expect(result.questions).toEqual([
+      `Resend an organization invitation ${invitationId} in organization ${organizationId}?`
+    ])
+    expect(api.received).toEqual([])
+  })
+
+  test("asks in the project, and reads the project's organization only once it goes ahead", async () => {
+    const api = await fakeApi({
+      ...projectRead,
+      [PURCHASE]: [{ body: billingOperation('pending'), status: 202 }]
+    })
+
+    const declined = await api.run(
       [...PURCHASE_PLAN, ...PLAN_FLAGS, '--no-wait'],
       { answer: false }
     )
-    expect(result.questions).toEqual([
-      `Change plan for project ID ${projectId} in organization ${organizationId}?`
-    ])
+    expect(declined.questions).toEqual([`Change plan in project ${projectId}?`])
     expect(api.received).toEqual([])
+
+    const confirmed = await api.run([
+      ...PURCHASE_PLAN,
+      ...PLAN_FLAGS,
+      '--no-wait',
+      '--yes',
+      '--json'
+    ])
+    expect(confirmed.exitCodes).toEqual([])
+    expect(api.received.map(({ route }) => route)).toEqual([
+      READ_PROJECT,
+      PURCHASE
+    ])
   })
 })
 
 describe("a generated write's Idempotency-Key and journal record", () => {
   test('sends the key, records the write under the generated kind, and replays it with the same key', async () => {
     const api = await fakeApi({
+      ...projectRead,
       [BILLING_OPERATION]: [{ body: billingOperation('succeeded') }],
       [PURCHASE]: [
         {
@@ -489,9 +734,12 @@ describe("a generated write's Idempotency-Key and journal record", () => {
       '--json'
     ])
     expect(failed.exitCodes).toEqual([1])
-    expect(api.received).toHaveLength(1)
-    expect(api.received[0]?.headers['idempotency-key']).toBe('plan-change-1')
-    expect(api.received[0]?.body).toEqual({
+    expect(api.received.map(({ route }) => route)).toEqual([
+      READ_PROJECT,
+      PURCHASE
+    ])
+    expect(api.received[1]?.headers['idempotency-key']).toBe('plan-change-1')
+    expect(api.received[1]?.body).toEqual({
       category: 'platforms',
       planCode: 'business'
     })
@@ -534,16 +782,18 @@ describe("a generated write's Idempotency-Key and journal record", () => {
       result: billingOperation('succeeded')
     })
     expect(api.received.map(({ route }) => route)).toEqual([
+      READ_PROJECT,
       PURCHASE,
       PURCHASE,
       BILLING_OPERATION
     ])
-    expect(api.received[1]?.headers['idempotency-key']).toBe('plan-change-1')
-    expect(api.received[1]?.body).toEqual(api.received[0]?.body)
+    expect(api.received[2]?.headers['idempotency-key']).toBe('plan-change-1')
+    expect(api.received[2]?.body).toEqual(api.received[1]?.body)
   })
 
   test('makes a key when none is given', async () => {
     const api = await fakeApi({
+      ...projectRead,
       [PURCHASE]: [{ body: billingOperation('pending'), status: 202 }]
     })
 
@@ -555,7 +805,60 @@ describe("a generated write's Idempotency-Key and journal record", () => {
       '--json'
     ])
     expect(result.exitCodes).toEqual([])
-    expect(api.received[0]?.headers['idempotency-key']).toMatch(GENERATED_KEY)
+    expect(api.received[1]?.headers['idempotency-key']).toMatch(GENERATED_KEY)
+  })
+})
+
+describe('a generated write whose contract dropped its Idempotency-Key', () => {
+  const DISCONNECT = ['project', 'platform', 'telegram', 'bot', 'disconnect']
+  const DISCONNECT_ROUTE = `DELETE ${PROJECT}/platforms/whatsapp-business/account`
+  const accepted = {
+    body: platformOperation('pending'),
+    headers: {
+      location: `${PROJECT}/platforms/operations/${platformOperationId}`
+    },
+    status: 202
+  }
+
+  test('still takes --idempotency-key, says on stderr that it is ignored, and sends no key', async () => {
+    const api = await fakeApi({ [DISCONNECT_ROUTE]: [accepted, accepted] })
+
+    const given = await api.run([
+      ...DISCONNECT,
+      '--project',
+      projectId,
+      '--idempotency-key',
+      'disconnect-1',
+      '--no-wait',
+      '--yes',
+      '--json'
+    ])
+    expect(given.exitCodes).toEqual([])
+    expect(given.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(JSON.parse(given.stdout)).toEqual(platformOperation('pending'))
+
+    const omitted = await api.run([
+      ...DISCONNECT,
+      '--project',
+      projectId,
+      '--no-wait',
+      '--yes',
+      '--json'
+    ])
+    expect(omitted.exitCodes).toEqual([])
+    expect(omitted.stderr).toBe('')
+    expect(
+      api.received.map(({ headers }) => headers['idempotency-key'])
+    ).toEqual([undefined, undefined])
+  })
+
+  test('hides --idempotency-key from --help', async () => {
+    const api = await fakeApi({})
+
+    const result = await api.run([...DISCONNECT, '--help'])
+    expect(result.exitCodes).toEqual([])
+    expect(result.stdout).not.toContain('--idempotency-key')
+    expect(result.stdout).toContain('--yes')
   })
 })
 
@@ -595,6 +898,7 @@ describe('a generated write that loses its connection', () => {
 describe('a generated write that Photon accepts with a 202', () => {
   test('follows its Location through the poller, waiting what each Retry-After says, and prints the result', async () => {
     const api = await fakeApi({
+      ...projectRead,
       [BILLING_OPERATION]: [
         {
           body: billingOperation('pending'),
@@ -625,6 +929,7 @@ describe('a generated write that Photon accepts with a 202', () => {
     expect(JSON.parse(result.stdout)).toEqual(billingOperation('succeeded'))
     expect(result.sleeps).toEqual([3000, 0, 1000])
     expect(api.received.map(({ route }) => route)).toEqual([
+      READ_PROJECT,
       PURCHASE,
       BILLING_OPERATION,
       BILLING_OPERATION,
@@ -634,6 +939,7 @@ describe('a generated write that Photon accepts with a 202', () => {
 
   test('prints the operation Photon accepted with --no-wait', async () => {
     const api = await fakeApi({
+      ...projectRead,
       [PURCHASE]: [
         {
           body: billingOperation('pending'),
@@ -654,11 +960,15 @@ describe('a generated write that Photon accepts with a 202', () => {
     ])
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual(billingOperation('pending'))
-    expect(api.received.map(({ route }) => route)).toEqual([PURCHASE])
+    expect(api.received.map(({ route }) => route)).toEqual([
+      READ_PROJECT,
+      PURCHASE
+    ])
   })
 
   test('records the work its Location names as the remote operation, so a wait that fails still names it', async () => {
     const api = await fakeApi({
+      ...projectRead,
       [BILLING_OPERATION]: [
         {
           body: unavailable,
@@ -762,6 +1072,84 @@ describe('a generated write that Photon accepts with a 202', () => {
       detail: rejected.detail,
       message: 'Photon could not complete the work it accepted.'
     })
+  })
+
+  test('follows a dispatched Message through the Message its Location names, past the 404 a new Message answers at first', async () => {
+    const dispatched = {
+      body: typingMessage,
+      headers: { location: `${PROJECT}/messages/${messageId}` },
+      status: 202
+    }
+    const notFound = {
+      body: {
+        code: 'MESSAGE_NOT_FOUND',
+        status: 404,
+        title: 'Message Not Found',
+        type: 'https://photon.codes/docs/problems/message-not-found'
+      },
+      status: 404
+    }
+    const api = await fakeApi({
+      [MESSAGE]: [notFound, { body: typingMessage }, { body: acceptedTyping }],
+      [TYPING]: [dispatched]
+    })
+
+    const result = await api.run(SET_TYPING)
+    expect(result.exitCodes).toEqual([])
+    expect(JSON.parse(result.stdout)).toEqual(acceptedTyping)
+    expect(api.received.map(({ route }) => route)).toEqual([
+      TYPING,
+      MESSAGE,
+      MESSAGE,
+      MESSAGE
+    ])
+    expect(api.received[0]?.body).toEqual({
+      senderId: 'pho_usr_00000000000000000000000001',
+      typing: true
+    })
+
+    const failing = await fakeApi({
+      [MESSAGE]: [
+        {
+          body: {
+            ...typingMessage,
+            failure: {
+              code: 'recipient_unreachable',
+              message: 'The recipient could not be reached.'
+            },
+            status: 'failed',
+            timestamps: { dispatchedAt, failedAt: '2026-01-01T00:00:01.000Z' }
+          }
+        }
+      ],
+      [TYPING]: [dispatched]
+    })
+    const failed = await failing.run(SET_TYPING)
+    expect(failed.exitCodes).toEqual([1])
+    expect(errorOf(failed.stdout)).toMatchObject({
+      code: 'recipient_unreachable',
+      detail: 'The recipient could not be reached.',
+      message: 'Photon could not complete the work it accepted.'
+    })
+  })
+
+  test('stops following after five 404s, so a Location that never answers fails', async () => {
+    const api = await fakeApi({
+      [TYPING]: [
+        {
+          body: typingMessage,
+          headers: { location: `${PROJECT}/messages/${messageId}` },
+          status: 202
+        }
+      ]
+    })
+
+    const result = await api.run(SET_TYPING)
+    expect(result.exitCodes).toEqual([1])
+    expect(api.received.map(({ route }) => route)).toEqual([
+      TYPING,
+      ...Array.from({ length: 6 }, () => MESSAGE)
+    ])
   })
 
   test("fails when its Location doesn't name the operation it is followed through", async () => {
@@ -1105,43 +1493,38 @@ describe('--input', () => {
     expect(api.received.map(({ body: sent }) => sent)).toEqual([body, body])
   })
 
-  test("takes path flags beside it, and fails with a body field's flag, naming both", async () => {
-    const api = await fakeApi({
-      [PURCHASE]: [{ body: billingOperation('pending'), status: 202 }]
-    })
+  test("takes the path ID beside it, and fails with a body field's flag, naming both", async () => {
+    const api = await fakeApi({ [EDIT_IDENTITY]: [{ body: serviceIdentity }] })
     const file = await jsonFile(
-      'plan.json',
-      '{"category":"platforms","planCode":"business"}'
+      'identity.json',
+      '{"expectedVersion":"3","name":"Deploy bot"}'
     )
 
     const both = await api.run([
-      ...PURCHASE_PLAN,
+      ...EDIT_SERVICE_IDENTITY,
       '--input',
       file,
-      '--plan-code',
-      'business',
-      '--yes',
+      '--name',
+      'Deploy bot',
       '--json'
     ])
     expect(both.exitCodes).toEqual([2])
     expect(errorOf(both.stdout)).toMatchObject({
       code: 'ARGUMENT_VALIDATION',
       detail:
-        "--input gives the whole request body, so it can't be used with --plan-code."
+        "--input gives the whole request body, so it can't be used with --name."
     })
     expect(api.received).toEqual([])
 
     const pathBeside = await api.run([
-      ...PURCHASE_PLAN,
+      ...EDIT_SERVICE_IDENTITY,
       '--input',
       file,
-      '--no-wait',
-      '--yes',
       '--json'
     ])
     expect(pathBeside.exitCodes).toEqual([])
     expect(api.received.map(({ body: sent, route }) => [route, sent])).toEqual([
-      [PURCHASE, { category: 'platforms', planCode: 'business' }]
+      [EDIT_IDENTITY, { expectedVersion: '3', name: 'Deploy bot' }]
     ])
   })
 
@@ -1161,6 +1544,7 @@ describe('--input', () => {
 
   test('checks the body, then fails with CONFIRMATION_REQUIRED naming --yes under --no-input, and goes ahead with --yes', async () => {
     const api = await fakeApi({
+      ...projectRead,
       [PURCHASE]: [{ body: billingOperation('pending'), status: 202 }]
     })
     const plan = { category: 'platforms', planCode: 'business' }
@@ -1175,7 +1559,7 @@ describe('--input', () => {
     ])
     expect(refused.exitCodes).toEqual([2])
     expect(refused.stderr).toContain(
-      `This would change plan for project ID ${projectId} in organization ${organizationId}. Confirm it with --yes.`
+      `This would change plan in project ${projectId}. Confirm it with --yes.`
     )
     expect(api.received).toEqual([])
 
@@ -1189,6 +1573,9 @@ describe('--input', () => {
       '--json'
     ])
     expect(confirmed.exitCodes).toEqual([])
-    expect(api.received.map(({ body: sent }) => sent)).toEqual([plan])
+    expect(api.received.map(({ body: sent, route }) => [route, sent])).toEqual([
+      [READ_PROJECT, undefined],
+      [PURCHASE, plan]
+    ])
   })
 })

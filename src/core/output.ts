@@ -17,7 +17,12 @@ import {
 } from './http-debug.ts'
 import { CLI_ERROR_REFERENCE_URL, lastFlagValue } from './output-basics.ts'
 import { inert } from './presenter.ts'
-import { canShowSpinner, canUseColor } from './terminal.ts'
+import {
+  canShowSpinner,
+  canShowWaitNotice,
+  canUseColor,
+  isTerminal
+} from './terminal.ts'
 
 export interface WritableOutput {
   clearLine?: (direction: -1 | 0 | 1) => unknown
@@ -297,6 +302,11 @@ export class CliOutput {
     return this.#json
   }
 
+  /** Whether standard output is a terminal, which raw bytes would garble. */
+  get stdoutIsTerminal(): boolean {
+    return isTerminal(this.#stdout)
+  }
+
   style(
     style: TextStyle,
     text: string,
@@ -424,6 +434,22 @@ export class CliOutput {
     }
   }
 
+  /**
+   * Writes a line for a person watching the terminal while the command waits,
+   * such as a retry, to stderr. It shows only where `canShowWaitNotice`
+   * allows, so `--json`, CI and redirected stderr don't change.
+   */
+  waitNotice(message: string): void {
+    if (
+      canShowWaitNotice(this.#stderr, {
+        env: this.#env,
+        json: this.#json
+      })
+    ) {
+      this.#write(this.#stderr, message)
+    }
+  }
+
   async withLoading<Result>(
     message: string,
     action: () => Promise<Result>,
@@ -492,6 +518,7 @@ export class CliOutput {
     const reportedError = apiVersionOverrideError(error, this.#env)
     if (this.#json) {
       this.#write(
+        // biome-ignore lint/suspicious/noUnnecessaryConditions: Biome types #wroteDocument as its initializer, false, though other methods set it to true (the same bug as biomejs/biome#11174, on a class field).
         this.#wroteDocument ? this.#stderr : this.#stdout,
         JSON.stringify({ error: this.#errorPayload(reportedError) })
       )

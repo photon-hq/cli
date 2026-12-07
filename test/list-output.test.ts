@@ -678,7 +678,6 @@ const storeOutcomeUnknownOperations = async (
       attemptCount: 1,
       createdAt: at,
       expiresAt: new Date(TEST_NOW + 86_400_000).toISOString(),
-      idempotencyKey: `key-${index.toString()}`,
       intent,
       operationId: `op_${randomUUID()}`,
       replayable: true,

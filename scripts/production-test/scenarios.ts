@@ -1,6 +1,7 @@
 import { crc32, deflateSync } from 'node:zlib'
 import {
   API_TOKEN_VARIABLE,
+  type Output,
   type Scenario,
   type ScenarioContext
 } from './runner.ts'
@@ -17,6 +18,7 @@ const EDITED_SIP_URI = 'sip:photon-cli-test-edited@example.com'
 const EMAIL_DOMAIN = 'photon-cli-test.example.com'
 const BILLING_CATEGORY = 'messaging'
 const PAID_PLAN = 'messaging_pro'
+const ORGANIZATION_FIXED_CHARGE = 'organization_sso'
 const BILLING_ATTEMPTS = 12
 const BILLING_WAIT_MS = 10_000
 const DAY_MS = 86_400_000
@@ -27,18 +29,31 @@ type JsonRecord = Record<string, unknown>
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const fieldOf = (json: unknown, key: string): unknown =>
+// A command's parsed JSON. An Output is not one: its fields are the runner's,
+// so read output.json or use context.value.
+type Json<T> = T & (T extends Output ? never : unknown)
+
+const fieldOf = <T>(json: Json<T>, key: string): unknown =>
   isRecord(json) ? json[key] : undefined
 
-const recordAt = (json: unknown, key: string): JsonRecord => {
+const recordAt = <T>(json: Json<T>, key: string): JsonRecord => {
   const value = fieldOf(json, key)
   return isRecord(value) ? value : {}
 }
 
-const listAt = (json: unknown, key: string): JsonRecord[] => {
+const listAt = <T>(json: Json<T>, key: string): JsonRecord[] => {
   const list = fieldOf(json, key)
   return Array.isArray(list) ? list.filter(isRecord) : []
 }
+
+// org sso edit's flag for the JIT setting org sso view printed.
+const jitFlag = (context: ScenarioContext, sso: Output): string =>
+  context.select(sso, 'ssoJitEnabled', (json) => {
+    const enabled = fieldOf(json, 'ssoJitEnabled')
+    return typeof enabled === 'boolean' ? String(enabled) : undefined
+  }) === 'true'
+    ? '--jit'
+    : '--no-jit'
 
 const lists =
   (key: string, field: string, value: string) =>
@@ -350,6 +365,54 @@ const organization: Scenario = {
     await context.photon(['org', 'member', 'list'])
     await context.photon(['org', 'invitation', 'list'])
     await context.photon(['org', 'billing', 'payment-method', 'status'])
+    await context.photon(['org', 'billing', 'overview'])
+    await context.photon(['org', 'billing', 'credit', 'view'])
+    await context.photon(['org', 'billing', 'credit', 'activity', 'list'])
+    await context.photon(['org', 'billing', 'terms', 'view'])
+    await context.photon(['org', 'connection', 'view'])
+    // A retry reconciles what Photon already holds, and changes nothing.
+    await context.photon(['org', 'connection', 'sync'])
+    await context.photon(['org', 'sso', 'subscription'])
+    await context.photon(['org', 'sso', 'refresh'])
+    // The edits write the values the organization and its SSO policy already
+    // have, at the versions just read, as account edit does.
+    await context.writeAtReadVersion(
+      async () => await context.photon(['org', 'sso', 'view']),
+      (sso) => [
+        'org',
+        'sso',
+        'edit',
+        '--expected-version',
+        context.value(sso, 'version'),
+        jitFlag(context, sso)
+      ],
+      'ORGANIZATION_SSO_CONFLICT'
+    )
+    await context.writeAtReadVersion(
+      async () => await context.photon(['org', 'show']),
+      (current) => [
+        'org',
+        'edit',
+        '--expected-version',
+        context.value(current, 'organization.version'),
+        '--name',
+        context.value(current, 'organization.name')
+      ],
+      'ORGANIZATION_VERSION_CONFLICT'
+    )
+    await context.photon(['org', 'service-identity', 'list'])
+    await context.photon(['org', 'service-identity', 'permission', 'list'])
+    // A preview prices a change without making it.
+    await context.photon([
+      'org',
+      'billing',
+      'preview',
+      '--fixed-charge',
+      JSON.stringify({
+        fixedChargeCode: ORGANIZATION_FIXED_CHARGE,
+        increment: 1
+      })
+    ])
     const raw = await context.photon([
       'api',
       `/v1/organizations/${context.organizationId}`
@@ -417,7 +480,35 @@ const projectReads = async (
   projectId: string,
   inProject: (...argv: string[]) => string[]
 ): Promise<void> => {
-  await context.photon(inProject('project', 'view'))
+  const viewed = await context.photon(inProject('project', 'view'))
+  const slug = context.value(viewed, 'slug')
+  const checked = await context.photon([
+    'project',
+    'check-slug',
+    '--slug',
+    slug
+  ])
+  context.check(
+    checked,
+    "the new project's slug is taken",
+    (json) =>
+      fieldOf(json, 'available') === false &&
+      fieldOf(json, 'reason') === 'taken'
+  )
+  const closure = await context.photon([
+    'project',
+    'closure',
+    'view',
+    '--project-id',
+    projectId
+  ])
+  context.check(
+    closure,
+    'a live project is not ready to close',
+    (json) =>
+      fieldOf(json, 'projectId') === projectId &&
+      fieldOf(json, 'ready') === false
+  )
   const listed = await context.photon(['project', 'list', '--search', name])
   context.check(
     listed,
@@ -482,6 +573,38 @@ const agentProfile = async (
   )
 }
 
+const attachments = async (
+  context: ScenarioContext,
+  inProject: (...argv: string[]) => string[]
+): Promise<void> => {
+  const attachment = (...argv: string[]) =>
+    inProject('project', 'attachment', ...argv)
+  const bytes = new TextEncoder().encode(`${context.name('attachment')}\n`)
+  const file = await context.file('attachment.txt', bytes)
+  const uploaded = await context.photon(attachment('upload', file))
+  context.check(
+    uploaded,
+    'the attachment has the size of the file',
+    (json) => fieldOf(json, 'sizeBytes') === bytes.length
+  )
+  const attachmentId = context.value(uploaded, 'id')
+  const listed = await context.photon(attachment('list'))
+  context.check(
+    listed,
+    'the new attachment is listed',
+    lists('items', 'id', attachmentId)
+  )
+  await context.photon(attachment('view', attachmentId))
+  const downloaded = await context.photon(
+    attachment('download', attachmentId, '--output', `${file}.download`)
+  )
+  context.check(
+    downloaded,
+    'the download has the bytes uploaded',
+    (json) => fieldOf(json, 'bytes') === bytes.length
+  )
+}
+
 const apiKeys = async (
   context: ScenarioContext,
   inProject: (...argv: string[]) => string[]
@@ -507,6 +630,22 @@ const apiKeys = async (
     'the new API key is listed',
     lists('apiKeys', 'apiKeyId', apiKeyId)
   )
+  const edited = await context.photon(
+    inProject(
+      'project',
+      'api-key',
+      'edit',
+      apiKeyId,
+      '--permission',
+      'project:read',
+      '--permission',
+      'insights:read'
+    )
+  )
+  context.check(edited, 'the API key has its new permissions', (json) => {
+    const permissions = fieldOf(recordAt(json, 'apiKey'), 'permissions')
+    return Array.isArray(permissions) && permissions.includes('insights:read')
+  })
 }
 
 const webhooks = async (
@@ -523,8 +662,32 @@ const webhooks = async (
       listAt(json, 'apiVersions').find(({ selectable }) => selectable === true)
         ?.version
   )
-  await context.photon(
+  const catalog = await context.photon(
     webhook('event-type', 'list', '--api-version', apiVersion)
+  )
+  const eventType = context.select(
+    catalog,
+    'an event type',
+    (json) => listAt(json, 'events')[0]?.type
+  )
+  await context.photon(
+    webhook(
+      'event-type',
+      'schema',
+      '--event-type',
+      eventType,
+      '--api-version',
+      apiVersion
+    )
+  )
+  const egress = await context.photon(webhook('egress-address', 'list'))
+  context.check(
+    egress,
+    'webhooks are sent from at least one address',
+    (json) => {
+      const addresses = fieldOf(json, 'ipAddresses')
+      return Array.isArray(addresses) && addresses.length > 0
+    }
   )
   const created = await context.photon(
     webhook(
@@ -559,6 +722,29 @@ const webhooks = async (
     (json) => fieldOf(json, 'name') === renamed
   )
   await context.photon(webhook('rotate-secret', destinationId, '--yes'))
+}
+
+// A new project has no message events, so a count of them is zero.
+const metricsReads = async (
+  context: ScenarioContext,
+  inProject: (...argv: string[]) => string[]
+): Promise<void> => {
+  const metrics = (...argv: string[]) =>
+    inProject('project', 'metrics', ...argv)
+  const schema = await context.photon(metrics('schema'))
+  context.check(
+    schema,
+    'the metrics schema has the message_events table',
+    lists('tables', 'name', 'message_events')
+  )
+  await context.photon(metrics('backfill', 'view'))
+  const counted = await context.photon(
+    metrics('query', '--sql', 'SELECT count() AS events FROM message_events')
+  )
+  context.check(counted, 'the new project has no message events', (json) => {
+    const [row] = (fieldOf(json, 'rows') ?? []) as unknown[][]
+    return row?.[0] === 0 || row?.[0] === '0'
+  })
 }
 
 const voiceProfiles = async (
@@ -608,6 +794,18 @@ const billing = async (
     inProject('project', 'billing', 'subscription', ...argv)
   await waitForBilling(context, inProject)
   await context.photon(inProject('project', 'billing', 'invoice', 'list'))
+  await context.photon(subscription('list'))
+  await context.photon(
+    inProject(
+      'project',
+      'billing',
+      'preview',
+      '--category',
+      BILLING_CATEGORY,
+      '--plan-code',
+      PAID_PLAN
+    )
+  )
   // On the default plan, cancel and resume find nothing to change.
   await context.photon(
     subscription('cancel', '--category', BILLING_CATEGORY, '--yes')
@@ -631,10 +829,47 @@ const platformReads = async (
     ['telegram', 'list'],
     ['voice', 'list'],
     ['whatsapp-business', 'account', 'list'],
-    ['whatsapp-business', 'number', 'list']
+    ['whatsapp-business', 'number', 'list'],
+    ['whatsapp', 'view'],
+    ['whatsapp', 'assignment', 'list'],
+    ['email', 'metrics', 'view'],
+    ['email', 'sending-policy', 'view'],
+    ['email', 'recommendation', 'list'],
+    ['sms', 'number', 'country', 'list'],
+    ['sms', 'number', 'area-code', 'list', '--country-code', 'US'],
+    ['filtered-otp', 'list']
   ]) {
     // biome-ignore lint/performance/noAwaitInLoops: the test runs one command at a time.
     await context.photon(platform(...argv))
+  }
+  const codes = await context.photon(platform('filtered-otp', 'count'))
+  context.check(
+    codes,
+    'the new project has kept no verification codes',
+    (json) => fieldOf(json, 'count') === 0
+  )
+}
+
+// A new project has no Spaces, Users or Messages: each list is empty and each
+// count is zero.
+const conversationReads = async (
+  context: ScenarioContext,
+  inProject: (...argv: string[]) => string[]
+): Promise<void> => {
+  const isEmpty = (json: unknown): boolean => {
+    const items = fieldOf(json, 'items')
+    return Array.isArray(items) && items.length === 0
+  }
+  for (const group of ['space', 'user', 'message']) {
+    // biome-ignore lint/performance/noAwaitInLoops: the test runs one command at a time.
+    const listed = await context.photon(inProject('project', group, 'list'))
+    context.check(listed, `the new project lists no ${group}`, isEmpty)
+    const counted = await context.photon(inProject('project', group, 'count'))
+    context.check(
+      counted,
+      `the new project counts no ${group}`,
+      (json) => fieldOf(json, 'count') === 0
+    )
   }
 }
 
@@ -765,6 +1000,10 @@ const project: Scenario = {
       async () => await agentProfile(context, inProject)
     )
     await context.part(
+      'attachments',
+      async () => await attachments(context, inProject)
+    )
+    await context.part(
       'API keys',
       async () => await apiKeys(context, inProject)
     )
@@ -784,6 +1023,16 @@ const project: Scenario = {
     await context.part(
       'platforms',
       async () => await platformReads(context, inProject),
+      firstPass
+    )
+    await context.part(
+      'spaces, users and messages',
+      async () => await conversationReads(context, inProject),
+      firstPass
+    )
+    await context.part(
+      'message metrics',
+      async () => await metricsReads(context, inProject),
       firstPass
     )
     await context.part(

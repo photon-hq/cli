@@ -210,6 +210,89 @@ const leftoverScenario: Scenario = {
   }
 }
 
+const versionedCommands: PublicCommand[] = [
+  { options: globals, path: 'thing view', productionTest: runs },
+  {
+    options: [
+      ...globals,
+      option('expected-version', 'string', { required: true })
+    ],
+    path: 'thing edit',
+    productionTest: runs
+  }
+]
+
+// A thing that another job writes right after each of the first `writes`
+// reads, so a write at the version just read gets the conflict. Reads after
+// the first `reads` fail.
+const contendedThing = (
+  writes: number,
+  { code = 'THING_VERSION_CONFLICT', reads = Number.POSITIVE_INFINITY } = {}
+) => {
+  let version = 1
+  let left = writes
+  let readsLeft = reads
+  const edits: string[] = []
+  const executor: Executor = {
+    dryRun: false,
+    run: async (argv) => {
+      if (argv[1] === 'view') {
+        if (readsLeft === 0) {
+          return await Promise.resolve(refusal({ code: 'THING_UNAVAILABLE' }))
+        }
+        readsLeft -= 1
+        const read = ok({ version: version.toString() })
+        if (left > 0) {
+          left -= 1
+          version += 1
+        }
+        return await Promise.resolve(read)
+      }
+      const expected = argv[argv.indexOf('--expected-version') + 1] ?? ''
+      edits.push(expected)
+      if (expected !== version.toString()) {
+        return await Promise.resolve(refusal({ code }))
+      }
+      version += 1
+      return await Promise.resolve(ok({ version: version.toString() }))
+    }
+  }
+  return { edits, executor }
+}
+
+const editScenario: Scenario = {
+  name: 'edit',
+  passes: ['first'],
+  async run(context) {
+    await context.writeAtReadVersion(
+      async () => await context.photon(['thing', 'view']),
+      (current) => [
+        'thing',
+        'edit',
+        '--expected-version',
+        context.value(current, 'version')
+      ],
+      'THING_VERSION_CONFLICT'
+    )
+  }
+}
+
+const runEdit = async (executor: Executor): Promise<Invocation[]> =>
+  await runScenarios({
+    commands: versionedCommands,
+    executor,
+    namePrefix: 'photon-cli-test-1',
+    organizationId: ORGANIZATION,
+    pass: 'first',
+    scenarios: [editScenario],
+    serviceKey: SERVICE_KEY
+  })
+
+const editResult = (invocations: readonly Invocation[]) =>
+  passReport('first', versionedCommands, new Set(), invocations).commands.find(
+    ({ command }) => command === 'thing edit'
+  )
+
 const runFixture = async (
   executor: Executor,
   extra: { failAfter?: string; pass?: Pass } = {}
@@ -655,6 +738,76 @@ describe('production test runner', () => {
     })
     expect(invocations[0]?.error?.message).toBe('bad [REDACTED]')
     expect(JSON.stringify(invocations)).not.toContain(key)
+  })
+
+  it('reads and writes again when another job writes between the read and the write', async () => {
+    const thing = contendedThing(2)
+
+    const invocations = await runEdit(thing.executor)
+
+    expect(thing.edits).toEqual(['1', '2', '3'])
+    expect(
+      outcomes(invocations).map(({ argv, outcome }) => [argv, outcome])
+    ).toEqual([
+      ['thing view', 'passed'],
+      ['thing edit', 'retried'],
+      ['thing view', 'passed'],
+      ['thing edit', 'retried'],
+      ['thing view', 'passed'],
+      ['thing edit', 'passed']
+    ])
+    expect(
+      invocations
+        .filter(({ outcome }) => outcome === 'retried')
+        .map(({ note }) => note)
+    ).toEqual([
+      'THING_VERSION_CONFLICT: another job wrote it after the read, so it was read and written again',
+      'THING_VERSION_CONFLICT: another job wrote it after the read, so it was read and written again'
+    ])
+    expect(editResult(invocations)).toMatchObject({
+      note: 'written again after 2 version conflicts with another job',
+      runs: 3,
+      status: 'passed'
+    })
+  })
+
+  it('fails the write after five version conflicts', async () => {
+    const thing = contendedThing(Number.POSITIVE_INFINITY)
+
+    const invocations = await runEdit(thing.executor)
+
+    expect(thing.edits).toEqual(['1', '2', '3', '4', '5'])
+    expect(invocations.at(-1)?.outcome).toBe('failed')
+    expect(editResult(invocations)).toMatchObject({
+      error: { code: 'THING_VERSION_CONFLICT' },
+      note: 'THING_VERSION_CONFLICT on each of 5 writes',
+      status: 'failed'
+    })
+  })
+
+  it('fails the write when the read to write it again fails', async () => {
+    const thing = contendedThing(1, { reads: 1 })
+
+    const invocations = await runEdit(thing.executor)
+
+    expect(thing.edits).toEqual(['1'])
+    expect(editResult(invocations)).toMatchObject({
+      error: { code: 'THING_VERSION_CONFLICT' },
+      note: 'THING_VERSION_CONFLICT, and the read to write it again failed',
+      status: 'failed'
+    })
+  })
+
+  it('fails the write at once on any other error', async () => {
+    const thing = contendedThing(1, { code: 'THING_UNAVAILABLE' })
+
+    const invocations = await runEdit(thing.executor)
+
+    expect(thing.edits).toEqual(['1'])
+    expect(editResult(invocations)).toMatchObject({
+      error: { code: 'THING_UNAVAILABLE' },
+      status: 'failed'
+    })
   })
 
   it('stops the pass when a required scenario fails', async () => {

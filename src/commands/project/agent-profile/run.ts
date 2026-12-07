@@ -4,6 +4,7 @@ import { detail } from '../../../core/presenter.ts'
 import { validateFilePath } from '../../../core/validation.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import { validateAgentProfileChanges } from '../../../project/validation.ts'
+import { warnIgnoredIdempotencyKey } from '../../args.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 import type {
@@ -40,6 +41,7 @@ export const runEdit: CommandRunner<AgentProfileEditParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const changes = validateAgentProfileChanges({
     clearLastName: context.values.clearLastName ?? false,
     ...(context.values.firstName === undefined
@@ -52,13 +54,8 @@ export const runEdit: CommandRunner<AgentProfileEditParams> = async (
   const projectId = await resolveProjectId(photon)
   const { result: agentProfile } = await photon.operations.execute(
     { changes, kind: 'agent-profile.update', projectId },
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
-      await photon.projects.updateAgentProfile(
-        projectId,
-        changes,
-        idempotencyKey
-      )
+    undefined,
+    async () => await photon.projects.updateAgentProfile(projectId, changes)
   )
   photon.output.success(agentProfile, [
     photon.output.style('green', 'Updated the agent profile.'),
@@ -70,12 +67,12 @@ export const runAvatarUpload: CommandRunner<AvatarUploadParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const file = validateFilePath(context.values.file, 'Avatar file path')
   const projectId = await resolveProjectId(photon)
   const { result: agentProfile } = await photon.operations.executeAvatarUpload(
     projectId,
-    file,
-    context.values.idempotencyKey
+    file
   )
   photon.output.success(agentProfile, [
     photon.output.style('green', 'Uploaded the agent avatar.'),
@@ -87,6 +84,7 @@ export const runAvatarReset: CommandRunner<AvatarResetParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
     action: `reset the agent avatar for project ${projectId}`,
@@ -98,9 +96,8 @@ export const runAvatarReset: CommandRunner<AvatarResetParams> = async (
   }
   const { result } = await photon.operations.execute(
     { kind: 'agent-avatar.reset', projectId },
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
-      await photon.projects.resetAgentAvatar(projectId, idempotencyKey)
+    undefined,
+    async () => await photon.projects.resetAgentAvatar(projectId)
   )
   photon.output.success(
     result,

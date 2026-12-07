@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -31,12 +31,14 @@ import {
   type RevokeAccountServiceKeyOutput,
   type RevokeOrganizationInvitationOutput,
   type RevokeProjectApiKeyOutput,
+  TransportError,
   type UpdateOrganizationMemberRoleOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { CliError } from '../src/core/errors.ts'
 import {
   type InterruptSignal,
@@ -48,6 +50,7 @@ import { CLI_NAME } from '../src/meta.ts'
 import { OperationRepository } from '../src/operation/repository.ts'
 import {
   type OperationIntent,
+  type OperationRecord,
   requestFingerprint
 } from '../src/operation/types.ts'
 import type { Declared } from './golden/support.ts'
@@ -1967,9 +1970,7 @@ describe('recoverable operation CLI', () => {
       'upload',
       avatarFile,
       '--project',
-      'pho_prj_00000000000000000000000001',
-      '--idempotency-key',
-      'avatar-operation-key'
+      'pho_prj_00000000000000000000000001'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string; replayable: boolean }
@@ -1997,9 +1998,9 @@ describe('recoverable operation CLI', () => {
     expect(createAvatarUpload).toHaveBeenCalledTimes(2)
     expect(uploadFetch).toHaveBeenCalledTimes(2)
     expect(commitAvatar).toHaveBeenCalledOnce()
-    expect(commitAvatar.mock.calls[0]?.[0]).toMatchObject({
+    expect(commitAvatar.mock.calls[0]?.[0]).toEqual({
       body: { uploadId: 'upload_2' },
-      headers: { idempotencyKey: 'avatar-operation-key' }
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
     })
     await authenticated.remove()
   })
@@ -2041,9 +2042,7 @@ describe('recoverable operation CLI', () => {
       'upload',
       avatarFile,
       '--project',
-      'pho_prj_00000000000000000000000001',
-      '--idempotency-key',
-      'avatar-commit-key'
+      'pho_prj_00000000000000000000000001'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string }
@@ -2064,11 +2063,334 @@ describe('recoverable operation CLI', () => {
     expect(createAvatarUpload).toHaveBeenCalledOnce()
     expect(uploadFetch).toHaveBeenCalledOnce()
     expect(commitAvatar).toHaveBeenCalledTimes(2)
+    expect(commitAvatar.mock.calls[0]?.[0]).toEqual({
+      body: { uploadId: 'upload_commit' },
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
+    })
     expect(commitAvatar.mock.calls[1]?.[0]).toEqual(
       commitAvatar.mock.calls[0]?.[0]
     )
     await authenticated.remove()
   })
+
+  // Photon takes no key for an agent avatar commit, so a rerun can't be
+  // matched to the lost commit's record: it uploads the file again.
+  // `operation replay` still commits the recorded upload.
+  test('uploads the file again when rerun after a lost agent avatar commit, sending no key', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const avatarFile = join(authenticated.configDirectory, 'agent.webp')
+    await writeFile(
+      avatarFile,
+      Buffer.from([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80]),
+      { mode: 0o600 }
+    )
+    const createAvatarUpload = vi.fn(() =>
+      Promise.resolve({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_commit',
+        uploadUrl: 'https://storage.example.test/upload'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+    )
+    const commitAvatar = vi
+      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .mockRejectedValueOnce(new TransportError('timeout'))
+    const uploadFetch = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const scope = asProjectScope({
+      agentProfile: { commitAvatar, createAvatarUpload }
+    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, {
+      fetch: uploadFetch
+    })
+    const upload = (key: string): string[] => [
+      'project',
+      'agent-profile',
+      'avatar',
+      'upload',
+      avatarFile,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--idempotency-key',
+      key
+    ]
+
+    const lost = await invoke(upload('avatar-rerun-key'))
+    const { operationId } = (
+      JSON.parse(lost.stdout) as { error: { operationId: string } }
+    ).error
+    expect(JSON.parse(lost.stdout)).toMatchObject({
+      error: { code: 'API_CONNECTION_ERROR', replayable: true }
+    })
+
+    const rerun = await invoke(upload('avatar-rerun-key'))
+
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(createAvatarUpload).toHaveBeenCalledTimes(2)
+    expect(uploadFetch).toHaveBeenCalledTimes(2)
+    expect(commitAvatar).toHaveBeenCalledTimes(2)
+    expect(commitAvatar.mock.calls[1]?.[0]).toEqual({
+      body: { uploadId: 'upload_commit' },
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
+    })
+    expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+      operations: [
+        expect.objectContaining({
+          kind: 'agent-avatar.upload',
+          operationId,
+          replayable: true,
+          status: 'outcome-unknown'
+        })
+      ]
+    })
+    const ordinary = await invoke(upload('avatar-ordinary-key'))
+    expect(rerun.stdout).toBe(ordinary.stdout)
+    await authenticated.remove()
+  })
+
+  test('uploads the file again when rerun after an agent avatar upload failed before its commit, sending no key', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const avatarFile = join(authenticated.configDirectory, 'agent.png')
+    await writeFile(
+      avatarFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+      { mode: 0o600 }
+    )
+    const createAvatarUpload = vi
+      .fn()
+      .mockResolvedValueOnce({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_1',
+        uploadUrl: 'https://storage.example.test/upload-1'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+      .mockResolvedValueOnce({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_2',
+        uploadUrl: 'https://storage.example.test/upload-2'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+    const commitAvatar = vi.fn((_input: unknown) =>
+      Promise.resolve(agentProfile)
+    )
+    const uploadFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const scope = asProjectScope({
+      agentProfile: { commitAvatar, createAvatarUpload }
+    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, {
+      fetch: uploadFetch
+    })
+    const upload = [
+      'project',
+      'agent-profile',
+      'avatar',
+      'upload',
+      avatarFile,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--idempotency-key',
+      'avatar-upload-rerun-key'
+    ]
+
+    const failed = await invoke(upload)
+    expect(JSON.parse(failed.stdout)).toMatchObject({
+      error: { replayable: true }
+    })
+    expect(commitAvatar).not.toHaveBeenCalled()
+
+    const rerun = await invoke(upload)
+
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(createAvatarUpload).toHaveBeenCalledTimes(2)
+    expect(uploadFetch).toHaveBeenCalledTimes(2)
+    expect(commitAvatar).toHaveBeenCalledOnce()
+    expect(commitAvatar.mock.calls[0]?.[0]).toEqual({
+      body: { uploadId: 'upload_2' },
+      path: { projectId: 'pho_prj_00000000000000000000000001' }
+    })
+    await authenticated.remove()
+  })
+
+  test('uploads a different file rerun with the key of a lost agent avatar commit, and leaves the lost commit as it was', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const avatarFile = join(authenticated.configDirectory, 'agent.png')
+    await writeFile(
+      avatarFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+      { mode: 0o600 }
+    )
+    const createAvatarUpload = vi.fn(() =>
+      Promise.resolve({
+        expiresAt: timestamp,
+        formFields: {},
+        uploadId: 'upload_commit',
+        uploadUrl: 'https://storage.example.test/upload'
+      } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+    )
+    const commitAvatar = vi
+      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .mockRejectedValueOnce(new TransportError('timeout'))
+    const uploadFetch = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const scope = asProjectScope({
+      agentProfile: { commitAvatar, createAvatarUpload }
+    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, {
+      fetch: uploadFetch
+    })
+    const upload = [
+      'project',
+      'agent-profile',
+      'avatar',
+      'upload',
+      avatarFile,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--idempotency-key',
+      'avatar-conflict-key'
+    ]
+    const lost = await invoke(upload)
+    const { operationId } = (
+      JSON.parse(lost.stdout) as { error: { operationId: string } }
+    ).error
+    await writeFile(
+      avatarFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1]),
+      { mode: 0o600 }
+    )
+
+    const rerun = await invoke(upload)
+
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(JSON.parse(rerun.stdout)).toEqual(agentProfile)
+    expect(createAvatarUpload).toHaveBeenCalledTimes(2)
+    expect(uploadFetch).toHaveBeenCalledTimes(2)
+    expect(commitAvatar).toHaveBeenCalledTimes(2)
+    expect(
+      JSON.parse((await invoke(['operation', 'view', operationId])).stdout)
+    ).toMatchObject({
+      operation: { attemptCount: 1, input: { phase: 'commit' } }
+    })
+    await authenticated.remove()
+  })
+
+  // Older builds sent a key for these kinds and journaled it, as keyed or,
+  // for an agent avatar, as avatar. Photon takes no key for them now, so such
+  // a record reads as natural: it still lists, and its replay sends no key.
+  test.each([
+    {
+      intent: {
+        kind: 'project.update',
+        name: 'Alpha',
+        projectId: 'pho_prj_00000000000000000000000001'
+      },
+      replayPolicy: 'keyed',
+      request: {
+        body: { name: 'Alpha' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
+      },
+      response: newerProject,
+      scope: (call: ReplayCall) => asProjectScope({ update: call })
+    },
+    {
+      intent: {
+        contentType: 'image/png',
+        fileDigest: createHash('sha256').update('agent.png').digest('hex'),
+        fileName: 'agent.png',
+        kind: 'agent-avatar.upload',
+        phase: 'commit',
+        projectId: 'pho_prj_00000000000000000000000001',
+        uploadId: 'upload_1'
+      },
+      replayPolicy: 'avatar',
+      request: {
+        body: { uploadId: 'upload_1' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
+      },
+      response: newerAgentProfile,
+      scope: (call: ReplayCall) =>
+        asProjectScope({ agentProfile: { commitAvatar: call } })
+    }
+  ] satisfies {
+    intent: OperationIntent
+    replayPolicy: 'avatar' | 'keyed'
+    request: object
+    response: object
+    scope: (call: ReplayCall) => ReturnType<typeof asProjectScope>
+  }[])(
+    'lists and replays a $intent.kind record an older build journaled as $replayPolicy with a key, sending no key',
+    async ({ intent, replayPolicy, request, response, scope }) => {
+      const authenticated = await createAuthenticatedConfig()
+      const repository = new OperationRepository({
+        apiOrigin: API_ORIGIN,
+        authRepository: new AuthRepository({
+          configDirectory: authenticated.configDirectory,
+          platform: 'linux'
+        }),
+        now: () => TEST_NOW
+      })
+      const identity = await repository.identity()
+      const created = new Date(TEST_NOW).toISOString()
+      const operationId = `op_${randomUUID()}`
+      const stored: OperationRecord = {
+        apiOrigin: identity.apiOrigin,
+        attemptCount: 1,
+        createdAt: created,
+        expiresAt: new Date(TEST_NOW + 24 * 60 * 60 * 1000).toISOString(),
+        idempotencyKey: 'older-build-key',
+        identityId: identity.identityId,
+        intent,
+        operationId,
+        replayable: true,
+        replayPolicy,
+        requestFingerprint: requestFingerprint(intent),
+        status: 'outcome-unknown',
+        updatedAt: created
+      }
+      await repository.create(stored)
+      // The journal writes records as this build reads them, so write the
+      // file again as the older build left it.
+      const operationsRoot = join(authenticated.configDirectory, 'operations')
+      const [scopeKey = ''] = await readdir(operationsRoot)
+      const recordPath = join(operationsRoot, scopeKey, `${operationId}.json`)
+      await writeFile(recordPath, JSON.stringify(stored), { mode: 0o600 })
+      const call = vi.fn().mockResolvedValue(response)
+      const invoke = cliInvoker(authenticated.configDirectory, scope(call))
+
+      const listed = await invoke(['operation', 'list'])
+      expect(listed.stderr).toBe('')
+      expect(JSON.parse(listed.stdout)).toMatchObject({
+        operations: [{ kind: intent.kind, operationId, replayable: true }]
+      })
+      const viewed = await invoke(['operation', 'view', operationId])
+      expect(JSON.parse(viewed.stdout).operation).not.toHaveProperty(
+        'idempotencyKey'
+      )
+
+      const replayed = await invoke([
+        'operation',
+        'replay',
+        operationId,
+        '--yes'
+      ])
+      expect(replayed.stderr).toBe('')
+      expect(JSON.parse(replayed.stdout)).toEqual({
+        operation: { kind: intent.kind, operationId, status: 'resolved' },
+        result: response
+      })
+      expect(call).toHaveBeenCalledOnce()
+      expect(call.mock.calls[0]?.[0]).toEqual(request)
+      await authenticated.remove()
+    }
+  )
 
   test('serializes concurrent local replays so the mutation runs once', async () => {
     const authenticated = await createAuthenticatedConfig()
@@ -2933,6 +3255,32 @@ describe('recoverable operation CLI', () => {
     await authenticated.remove()
   })
 
+  test('keeps no record of an edit Photon answers with not found, since sending it again cannot succeed', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const update = vi.fn(() => Promise.reject(notFound()))
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({ update })
+    )
+
+    const failed = await invoke([
+      'project',
+      'edit',
+      '--name',
+      'Alpha',
+      ...REPLAY_PROJECT
+    ])
+    const { error } = JSON.parse(failed.stdout) as { error: object }
+    expect(failed.exitCodes).not.toEqual([])
+    expect(update).toHaveBeenCalledOnce()
+    expect(error).not.toHaveProperty('operationId')
+    expect(error).not.toHaveProperty('replayable')
+    expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+      operations: []
+    })
+    await authenticated.remove()
+  })
+
   test('replays an iMessage assignment create and release with the response the commands print', async () => {
     const authenticated = await createAuthenticatedConfig()
     const createdAssignment = {
@@ -3048,15 +3396,7 @@ describe('recoverable operation CLI', () => {
       })
     },
     {
-      args: () => [
-        'project',
-        'edit',
-        '--name',
-        'Alpha',
-        ...REPLAY_PROJECT,
-        '--idempotency-key',
-        'replay-project-edit'
-      ],
+      args: () => ['project', 'edit', '--name', 'Alpha', ...REPLAY_PROJECT],
       kind: 'project.update',
       response: newerProject,
       scopes: (call: ReplayCall) => ({
@@ -3089,9 +3429,7 @@ describe('recoverable operation CLI', () => {
         'edit',
         '--first-name',
         'Photon',
-        ...REPLAY_PROJECT,
-        '--idempotency-key',
-        'replay-agent-profile-edit'
+        ...REPLAY_PROJECT
       ],
       kind: 'agent-profile.update',
       response: newerAgentProfile,
@@ -3106,9 +3444,7 @@ describe('recoverable operation CLI', () => {
         'avatar',
         'reset',
         ...REPLAY_PROJECT,
-        '--yes',
-        '--idempotency-key',
-        'replay-avatar-reset'
+        '--yes'
       ],
       kind: 'agent-avatar.reset',
       response: newerAgentProfile,
@@ -3146,9 +3482,7 @@ describe('recoverable operation CLI', () => {
         'revoke',
         newerApiKey.apiKeyId,
         ...REPLAY_PROJECT,
-        '--yes',
-        '--idempotency-key',
-        'replay-api-key-revoke'
+        '--yes'
       ],
       kind: 'api-key.revoke',
       response: {
@@ -3165,9 +3499,7 @@ describe('recoverable operation CLI', () => {
         'avatar',
         'upload',
         join(folder, 'agent.png'),
-        ...REPLAY_PROJECT,
-        '--idempotency-key',
-        'replay-avatar-upload'
+        ...REPLAY_PROJECT
       ],
       kind: 'agent-avatar.upload',
       response: newerAgentProfile,
@@ -3438,6 +3770,153 @@ describe('recoverable operation CLI', () => {
     }
   )
 
+  // These requests have the same effect when they're sent again, so Photon
+  // takes no key for them. Their hidden --idempotency-key still parses, so a
+  // script that passes it keeps running: the command warns and sends no key.
+  test.each([
+    {
+      args: () => ['project', 'edit', '--name', 'Alpha', ...REPLAY_PROJECT],
+      command: 'project edit',
+      request: {
+        body: { name: 'Alpha' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
+      },
+      response: newerProject,
+      scopes: (call: ReplayCall) => ({
+        projectScope: asProjectScope({ update: call })
+      })
+    },
+    {
+      args: () => [
+        'project',
+        'agent-profile',
+        'edit',
+        '--first-name',
+        'Photon',
+        ...REPLAY_PROJECT
+      ],
+      command: 'project agent-profile edit',
+      request: {
+        body: { firstName: 'Photon' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
+      },
+      response: newerAgentProfile,
+      scopes: (call: ReplayCall) => ({
+        projectScope: asProjectScope({ agentProfile: { update: call } })
+      })
+    },
+    {
+      args: () => [
+        'project',
+        'agent-profile',
+        'avatar',
+        'reset',
+        ...REPLAY_PROJECT,
+        '--yes'
+      ],
+      command: 'project agent-profile avatar reset',
+      request: { path: { projectId: 'pho_prj_00000000000000000000000001' } },
+      response: newerAgentProfile,
+      scopes: (call: ReplayCall) => ({
+        projectScope: asProjectScope({ agentProfile: { resetAvatar: call } })
+      })
+    },
+    {
+      args: (folder: string) => [
+        'project',
+        'agent-profile',
+        'avatar',
+        'upload',
+        join(folder, 'agent.png'),
+        ...REPLAY_PROJECT
+      ],
+      command: 'project agent-profile avatar upload',
+      request: {
+        body: { uploadId: 'upload_1' },
+        path: { projectId: 'pho_prj_00000000000000000000000001' }
+      },
+      response: newerAgentProfile,
+      scopes: (call: ReplayCall) => ({
+        fetch: vi.fn(() =>
+          Promise.resolve(new Response(null, { status: 204 }))
+        ),
+        projectScope: asProjectScope({
+          agentProfile: {
+            commitAvatar: call,
+            createAvatarUpload: vi.fn(() =>
+              Promise.resolve({
+                expiresAt: timestamp,
+                formFields: {},
+                uploadId: 'upload_1',
+                uploadUrl: 'https://storage.example.test/upload-1'
+              } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
+            )
+          }
+        })
+      }),
+      setUp: async (folder: string) => {
+        await writeFile(
+          join(folder, 'agent.png'),
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0])
+        )
+      }
+    },
+    {
+      args: () => [
+        'project',
+        'api-key',
+        'revoke',
+        newerApiKey.apiKeyId,
+        ...REPLAY_PROJECT,
+        '--yes'
+      ],
+      command: 'project api-key revoke',
+      request: {
+        path: {
+          apiKeyId: newerApiKey.apiKeyId,
+          projectId: 'pho_prj_00000000000000000000000001'
+        }
+      },
+      response: {
+        apiKey: { ...newerApiKey, revokedAt: timestamp }
+      } satisfies Declared<RevokeProjectApiKeyOutput>,
+      scopes: (call: ReplayCall) => ({
+        projectScope: asProjectScope({ revokeProjectApiKey: call })
+      })
+    }
+  ])(
+    '$command warns that a given --idempotency-key is ignored, prints the same JSON, and sends no key',
+    async ({ args, request, response, scopes, setUp }) => {
+      const authenticated = await createAuthenticatedConfig()
+      await setUp?.(authenticated.configDirectory)
+      const call = vi.fn().mockResolvedValue(response)
+      const { projectScope, ...overrides } = scopes(call)
+      const invoke = cliInvoker(
+        authenticated.configDirectory,
+        projectScope,
+        overrides
+      )
+
+      const plain = await invoke(args(authenticated.configDirectory))
+      const keyed = await invoke([
+        ...args(authenticated.configDirectory),
+        '--idempotency-key',
+        'script-key-1'
+      ])
+
+      expect(plain.stderr).toBe('')
+      expect(keyed.exitCodes).toEqual([])
+      expect(keyed.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+      expect(JSON.parse(keyed.stdout)).toEqual(response)
+      expect(keyed.stdout).toBe(plain.stdout)
+      expect(call.mock.calls.map(([input]) => input)).toEqual([
+        request,
+        request
+      ])
+      await authenticated.remove()
+    }
+  )
+
   test('replays an edit whose response has a next field with that field in its result', async () => {
     const authenticated = await createAuthenticatedConfig()
     const response = {
@@ -3452,18 +3931,10 @@ describe('recoverable operation CLI', () => {
       .mockRejectedValueOnce(unavailable())
       .mockResolvedValue(response)
     const scope = asProjectScope({ update })
-    const edit = (idempotencyKey: string) => [
-      'project',
-      'edit',
-      '--name',
-      'Alpha',
-      ...REPLAY_PROJECT,
-      '--idempotency-key',
-      idempotencyKey
-    ]
+    const edit = ['project', 'edit', '--name', 'Alpha', ...REPLAY_PROJECT]
     const invoke = cliInvoker(authenticated.configDirectory, scope)
-    const failedJson = await invoke(edit('replay-next-json'))
-    const failedText = await invoke(edit('replay-next-text'))
+    const failedJson = await invoke(edit)
+    const failedText = await invoke(edit)
 
     const json = await invoke([
       'operation',

@@ -444,9 +444,7 @@ describe('project API key CLI', () => {
       revocableApiKeyId,
       '--project',
       'pho_prj_00000000000000000000000001',
-      '--yes',
-      '--idempotency-key',
-      'deploy-key-revoke'
+      '--yes'
     ])
     expect(JSON.parse(revoked.stdout)).toEqual({
       apiKey: {
@@ -469,7 +467,6 @@ describe('project API key CLI', () => {
     expect(revoked.stderr).not.toContain(revocationSecret)
     expect(spies.revokeProjectApiKey).toHaveBeenCalledWith(
       {
-        headers: { idempotencyKey: 'deploy-key-revoke' },
         path: {
           apiKeyId: revocableApiKeyId,
           projectId: 'pho_prj_00000000000000000000000001'
@@ -958,9 +955,7 @@ describe('project API key CLI', () => {
       revocableApiKeyId,
       '--project',
       'pho_prj_00000000000000000000000001',
-      '--yes',
-      '--idempotency-key',
-      'replay-api-key-revoke'
+      '--yes'
     ])
     const {
       error: { operationId }

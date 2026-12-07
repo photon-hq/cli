@@ -1,5 +1,5 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
-import { idempotencyKeyArg, yesArg } from '../../args.ts'
+import { ignoredIdempotencyKeyArg, yesArg } from '../../args.ts'
 import { runs, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
@@ -19,7 +19,7 @@ const editArgs = {
     toKebab: true,
     type: 'string'
   },
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   lastName: {
     conflicts: 'clearLastName',
     description: 'Set the agent last name',
@@ -33,11 +33,11 @@ const uploadArgs = {
     description: 'JPEG, PNG, or WebP avatar file',
     type: 'positional'
   },
-  idempotencyKey: idempotencyKeyArg
+  idempotencyKey: ignoredIdempotencyKeyArg
 } as const
 
 const resetArgs = {
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   yes: yesArg
 } as const
 

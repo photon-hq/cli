@@ -1,5 +1,6 @@
 import type { CommandRunner } from 'gunshi'
 import { inert, presentList, table } from '../../../core/presenter.ts'
+import { validateApiKeyPermissions } from '../../../project/api-contract.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
   API_KEY_SECRET_WARNING,
@@ -11,9 +12,11 @@ import {
   validateApiKeyCreateInput,
   validateApiKeyId
 } from '../../../project/validation.ts'
+import { warnIgnoredIdempotencyKey } from '../../args.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   ApiKeyCreateParams,
+  ApiKeyEditParams,
   ApiKeyListParams,
   ApiKeyRevokeParams
 } from './definition.ts'
@@ -74,8 +77,36 @@ export const runCreate: CommandRunner<ApiKeyCreateParams> = async (context) => {
   )
 }
 
+// The new list replaces the old one. Photon marks the change neither
+// destructive nor open-world, so it doesn't ask.
+export const runEdit: CommandRunner<ApiKeyEditParams> = async (context) => {
+  const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
+  const apiKeyId = validateApiKeyId(
+    context.values['api-key-id'],
+    context._,
+    'Change the key by its ID'
+  )
+  const permissions = validateApiKeyPermissions(context.values.permission)
+  const projectId = await resolveProjectId(photon)
+  const { result } = await photon.operations.execute(
+    { apiKeyId, kind: 'api-key.update', permissions, projectId },
+    undefined,
+    async () =>
+      await photon.projects.updateApiKey(projectId, apiKeyId, permissions)
+  )
+  photon.output.success(result, [
+    photon.output.style(
+      'green',
+      inert(`Updated the permissions of API key ${result.apiKey.apiKeyId}.`)
+    ),
+    ...apiKeyDetails(photon.output, result.apiKey, 'API key')
+  ])
+}
+
 export const runRevoke: CommandRunner<ApiKeyRevokeParams> = async (context) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const apiKeyId = validateApiKeyId(context.values['api-key-id'], context._)
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
@@ -88,9 +119,8 @@ export const runRevoke: CommandRunner<ApiKeyRevokeParams> = async (context) => {
   }
   const { result } = await photon.operations.execute(
     { apiKeyId, kind: 'api-key.revoke', projectId },
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
-      await photon.projects.revokeApiKey(projectId, apiKeyId, idempotencyKey)
+    undefined,
+    async () => await photon.projects.revokeApiKey(projectId, apiKeyId)
   )
   photon.output.success(result, [
     photon.output.style(

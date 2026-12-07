@@ -9,7 +9,6 @@ import {
   oauthClientDetails,
   withDeliveredOauthClientSecret
 } from '../../../oauth/presenter.ts'
-import { oauthScopeName } from '../../../oauth/scope-catalog.ts'
 import {
   validateOauthClientCreateInput,
   validateOauthClientUpdateInput,
@@ -66,7 +65,7 @@ export const runAuthorize: CommandRunner<OauthClientAuthorizeParams> = async (
     ...(context.values.scope === undefined
       ? {}
       : { scopes: context.values.scope }),
-    scopesSupported: scopeCatalog.scopes.map(oauthScopeName),
+    scopesSupported: scopeCatalog.scopes.map(({ name }) => name),
     server
   })
 

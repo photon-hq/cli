@@ -9,7 +9,6 @@ export type InternalCommandServices = Record<never, never>
 
 export const internalCommands = {
   account: {},
-  auth: {},
   'org oauth-client secret': {},
   project: {}
 }

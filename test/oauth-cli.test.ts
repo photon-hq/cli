@@ -10,11 +10,11 @@ import {
 import { describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { CLI_NAME } from '../src/meta.ts'
-import type { OauthScopeCatalog } from '../src/oauth/scope-catalog.ts'
 import {
   type OauthCatalogScope,
   type OauthRawScope,
   type OauthScope,
+  type OauthScopeCatalog,
   OauthService
 } from '../src/oauth/service.ts'
 import { type Declared, withNewField } from './golden/support.ts'
@@ -41,6 +41,9 @@ const supportedScopes = [
   'account:read',
   'project:read'
 ]
+const scopeCatalog = {
+  scopes: supportedScopes.map((name) => ({ description: null, name }))
+} satisfies OauthScopeCatalog
 const describedScopes = {
   scopes: [
     { description: null, name: 'openid' },
@@ -162,11 +165,11 @@ interface OauthMocks {
     typeof vi.fn<OauthScope['getOrganizationOauthClient']>
   >
   listOAuthGrants: ReturnType<typeof vi.fn<OauthScope['listOAuthGrants']>>
+  listOAuthScopes: ReturnType<
+    typeof vi.fn<OauthCatalogScope['listOAuthScopes']>
+  >
   listOauthClients: ReturnType<
     typeof vi.fn<OauthScope['listOrganizationOauthClients']>
-  >
-  listOauthScopes: ReturnType<
-    typeof vi.fn<OauthCatalogScope['listOauthScopes']>
   >
   rawGetOauthClient: ReturnType<
     typeof vi.fn<OauthRawScope['getOrganizationOauthClient']>
@@ -211,10 +214,8 @@ const oauthMocks = (): OauthMocks => {
   const revokeOAuthGrant = vi.fn<OauthScope['revokeOAuthGrant']>(() =>
     Promise.resolve(undefined)
   )
-  const listOauthScopes = vi.fn<OauthCatalogScope['listOauthScopes']>(() =>
-    Promise.resolve({
-      scopes: supportedScopes
-    } satisfies OauthScopeCatalog)
+  const listOAuthScopes = vi.fn<OauthCatalogScope['listOAuthScopes']>(() =>
+    Promise.resolve(scopeCatalog)
   )
   const updateOauthClient = vi.fn<OauthScope['updateOrganizationOauthClient']>(
     () => Promise.resolve(oauthClientFixture)
@@ -229,13 +230,13 @@ const oauthMocks = (): OauthMocks => {
       })
   )
   return {
-    catalogScope: { listOauthScopes },
+    catalogScope: { listOAuthScopes },
     createOauthClient,
     deleteOauthClient,
     getOauthClient,
     listOAuthGrants,
+    listOAuthScopes,
     listOauthClients,
-    listOauthScopes,
     rawGetOauthClient,
     rawScope: { getOrganizationOauthClient: rawGetOauthClient },
     revokeOAuthGrant,
@@ -292,11 +293,11 @@ describe('OAuth CLI', () => {
     const result = await invoke(['account', 'oauth', 'scope', 'list'])
 
     expect(result.exitCodes).toEqual([])
-    expect(JSON.parse(result.stdout)).toEqual({ scopes: supportedScopes })
-    expect(mocks.listOauthScopes).toHaveBeenCalledWith({}, undefined)
+    expect(JSON.parse(result.stdout)).toEqual(scopeCatalog)
+    expect(mocks.listOAuthScopes).toHaveBeenCalledWith({}, undefined)
   })
 
-  test('lists each scope of the string form under SCOPE', async () => {
+  test('leaves the DESCRIPTION column out when no scope has a description', async () => {
     const { invokeText } = await createInvoke()
 
     const result = await invokeText(['account', 'oauth', 'scope', 'list'])
@@ -305,9 +306,9 @@ describe('OAuth CLI', () => {
     expect(result.stdout).toBe(['SCOPE', ...supportedScopes, ''].join('\n'))
   })
 
-  test('lists the names and descriptions of the object form', async () => {
+  test('lists the names and descriptions of the scopes', async () => {
     const { invoke, invokeText, mocks } = await createInvoke()
-    mocks.listOauthScopes.mockResolvedValue(describedScopes)
+    mocks.listOAuthScopes.mockResolvedValue(describedScopes)
 
     const json = await invoke(['account', 'oauth', 'scope', 'list'])
     const text = await invokeText(['account', 'oauth', 'scope', 'list'])
@@ -324,17 +325,6 @@ describe('OAuth CLI', () => {
         ''
       ].join('\n')
     )
-  })
-
-  test('leaves the DESCRIPTION column out when no scope has a description', async () => {
-    const { invokeText, mocks } = await createInvoke()
-    mocks.listOauthScopes.mockResolvedValue({
-      scopes: [{ description: null, name: 'openid' }, { name: 'account:read' }]
-    })
-
-    const text = await invokeText(['account', 'oauth', 'scope', 'list'])
-
-    expect(text.stdout).toBe(['SCOPE', 'openid', 'account:read', ''].join('\n'))
   })
 
   test('opens a discovered authorization request for an owned client', async () => {
@@ -500,9 +490,9 @@ describe('OAuth CLI', () => {
       baseUrl: apiOrigin,
       fetch: discoveryFetch()
     })
-    mocks.listOauthScopes.mockResolvedValueOnce({
-      scopes: ['openid']
-    } satisfies OauthScopeCatalog)
+    mocks.listOAuthScopes.mockResolvedValueOnce({
+      scopes: [{ description: null, name: 'openid' }]
+    })
 
     const rejected = await invoke([
       'org',
@@ -522,12 +512,12 @@ describe('OAuth CLI', () => {
     expect(rejected.exitCodes).toEqual([1])
   })
 
-  test('compares requested scopes with the names in the object form', async () => {
+  test('compares requested scopes with the names in the catalogue', async () => {
     const { invoke, mocks } = await createInvoke({
       baseUrl: apiOrigin,
       fetch: discoveryFetch()
     })
-    mocks.listOauthScopes.mockResolvedValue(describedScopes)
+    mocks.listOAuthScopes.mockResolvedValue(describedScopes)
     const authorize = (scope: string) =>
       invoke([
         'org',
@@ -545,7 +535,7 @@ describe('OAuth CLI', () => {
       authorization: { scopes: ['openid', 'project:read'] }
     })
 
-    mocks.listOauthScopes.mockResolvedValue({
+    mocks.listOAuthScopes.mockResolvedValue({
       scopes: [{ description: null, name: 'openid' }]
     })
     const rejected = await authorize('account:read')
