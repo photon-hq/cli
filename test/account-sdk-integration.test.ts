@@ -31,6 +31,8 @@ interface CapturedRequest {
   url?: string
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
 const servers: ReturnType<typeof createServer>[] = []
 
 const accountResponse = {
@@ -98,6 +100,7 @@ afterEach(async () => {
 describe('generated account SDK integration', () => {
   test('uses exact account profile, avatar, and organization payment wire shapes', async () => {
     const requests: CapturedRequest[] = []
+    let checkouts = 0
     const server = createServer(async (request, response) => {
       try {
         const idempotencyKey = request.headers['idempotency-key']
@@ -148,6 +151,20 @@ describe('generated account SDK integration', () => {
             '/v1/organizations/pho_org_00000000000000000000000001/billing/checkout' &&
           request.method === 'POST'
         ) {
+          checkouts += 1
+          // The first checkout fails at the gateway, and the SDK retries it.
+          if (checkouts === 1) {
+            writeJson(
+              response,
+              {
+                code: 'SERVICE_UNAVAILABLE',
+                status: 503,
+                title: 'Service Unavailable'
+              },
+              503
+            )
+            return
+          }
           writeJson(response, {
             checkoutUrl: 'https://checkout.example.test/session_sdk'
           } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
@@ -258,6 +275,12 @@ describe('generated account SDK integration', () => {
       purchaseRefusal: null
     })
 
+    // org billing isn't a journaled operation, so the CLI sends no key of its
+    // own: the SDK makes one for the checkout and keeps it for its retry.
+    const [checkoutKey] = requests
+      .filter(({ url }) => url?.endsWith('/billing/checkout'))
+      .map(({ idempotencyKey }) => idempotencyKey)
+    expect(checkoutKey).toMatch(UUID_PATTERN)
     expect(requests).toEqual([
       {
         authorization: 'Bearer project-access-token',
@@ -296,6 +319,14 @@ describe('generated account SDK integration', () => {
       {
         authorization: 'Bearer project-access-token',
         body: undefined,
+        idempotencyKey: checkoutKey,
+        method: 'POST',
+        url: '/v1/organizations/pho_org_00000000000000000000000001/billing/checkout'
+      },
+      {
+        authorization: 'Bearer project-access-token',
+        body: undefined,
+        idempotencyKey: checkoutKey,
         method: 'POST',
         url: '/v1/organizations/pho_org_00000000000000000000000001/billing/checkout'
       }

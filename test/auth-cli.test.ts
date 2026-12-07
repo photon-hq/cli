@@ -89,6 +89,7 @@ const deviceScope = (): DeviceAuthScope => ({
 const accountScope = (): AccountScope => ({
   commitProfilePicture: () => Promise.reject(new Error('not used')),
   createProfilePictureUpload: () => Promise.reject(new Error('not used')),
+  delete: () => Promise.reject(new Error('not used')),
   get: vi.fn(() => Promise.resolve(identityFixture)),
   resetProfilePicture: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used'))

@@ -1,6 +1,8 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { internalCommands } from '#internal'
+import { CLI_NAME } from '../../meta.ts'
 import { idempotencyKeyArg, yesArg } from '../args.ts'
+import { beta } from '../beta.ts'
 import { runs, skip, tested } from '../production-test.ts'
 import type { PhotonCommandParams } from '../types.ts'
 import { oauthCommand } from './oauth/definition.ts'
@@ -39,11 +41,14 @@ const avatarUploadArgs = {
   idempotencyKey: idempotencyKeyArg
 } as const
 
+const deleteArgs = { yes: yesArg } as const
+
 const avatarResetArgs = {
   idempotencyKey: idempotencyKeyArg,
   yes: yesArg
 } as const
 
+export type AccountDeleteParams = PhotonCommandParams<typeof deleteArgs>
 export type AccountEditParams = PhotonCommandParams<typeof editArgs>
 export type AccountAvatarUploadParams = PhotonCommandParams<
   typeof avatarUploadArgs
@@ -55,6 +60,17 @@ export type AccountAvatarResetParams = PhotonCommandParams<
 const viewDefinition = defineWithTypes<AccountViewParams>()({
   description: 'View the authenticated Photon account',
   name: 'view'
+})
+
+const deleteDefinition = defineWithTypes<AccountDeleteParams>()({
+  args: deleteArgs,
+  description: 'Delete the authenticated Photon account',
+  examples: [
+    '# Delete the signed-in account. It names the account and asks you to type its email first:',
+    `$ ${CLI_NAME} account delete`,
+    '# Photon refuses while the account still owns an organization: transfer or close it first.'
+  ].join('\n'),
+  name: 'delete'
 })
 
 const editDefinition = defineWithTypes<AccountEditParams>()({
@@ -107,6 +123,15 @@ export const accountCommand = defineWithTypes<AccountParams>()({
   subCommands: {
     ...internalCommands.account,
     avatar: avatarCommand,
+    delete: tested(
+      skip("deletes the signed-in account, which can't be undone"),
+      beta(
+        lazyWithTypes<AccountDeleteParams>()(
+          async () => (await import('./run.ts')).runDelete,
+          deleteDefinition
+        )
+      )
+    ),
     edit: tested(
       runs,
       lazyWithTypes<AccountEditParams>()(

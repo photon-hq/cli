@@ -44,6 +44,7 @@ const deviceScope = (token: DeviceAuthScope['token']): DeviceAuthScope => ({
 const createAccountScope = (get: AccountScope['get']): AccountScope => ({
   commitProfilePicture: () => Promise.reject(new Error('not used')),
   createProfilePictureUpload: () => Promise.reject(new Error('not used')),
+  delete: () => Promise.reject(new Error('not used')),
   get,
   resetProfilePicture: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used'))

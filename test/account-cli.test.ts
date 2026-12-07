@@ -4,6 +4,7 @@ import {
   ApiError,
   type CommitAccountProfilePictureOutput,
   type CreateAccountProfilePictureUploadOutput,
+  type DeleteAccountOutput,
   type GetAccountOutput,
   type ResetAccountProfilePictureOutput,
   TransportError,
@@ -44,6 +45,7 @@ interface AccountMocks {
   createProfilePictureUpload: ReturnType<
     typeof vi.fn<AccountScope['createProfilePictureUpload']>
   >
+  delete: ReturnType<typeof vi.fn<AccountScope['delete']>>
   get: ReturnType<typeof vi.fn<AccountScope['get']>>
   resetProfilePicture: ReturnType<
     typeof vi.fn<AccountScope['resetProfilePicture']>
@@ -54,6 +56,12 @@ interface AccountMocks {
 
 const accountMocks = (): AccountMocks => {
   const get = vi.fn<AccountScope['get']>(() => Promise.resolve(accountFixture))
+  const remove = vi.fn<AccountScope['delete']>(() =>
+    Promise.resolve({
+      ...accountFixture,
+      deletedAt: '2026-07-04T00:00:00.000Z'
+    } satisfies Declared<DeleteAccountOutput>)
+  )
   const update = vi.fn<AccountScope['update']>(() =>
     Promise.resolve(accountFixture)
   )
@@ -82,11 +90,13 @@ const accountMocks = (): AccountMocks => {
   return {
     commitProfilePicture,
     createProfilePictureUpload,
+    delete: remove,
     get,
     resetProfilePicture,
     scope: {
       commitProfilePicture,
       createProfilePictureUpload,
+      delete: remove,
       get,
       resetProfilePicture,
       update
@@ -376,6 +386,114 @@ describe('account CLI contract', () => {
     expect(mocks.createProfilePictureUpload).toHaveBeenCalledTimes(1)
     expect(storageFetch).toHaveBeenCalledTimes(1)
     expect(mocks.commitProfilePicture).toHaveBeenCalledTimes(2)
+  })
+
+  test('resumes a lost avatar commit when rerun with the same file and key, without uploading again', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const avatarPath = join(configDirectory, 'commit-rerun.png')
+    await writeFile(
+      avatarPath,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+    )
+    const mocks = accountMocks()
+    mocks.commitProfilePicture.mockRejectedValueOnce(
+      new TransportError('timeout')
+    )
+    const storageFetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const invoke = cliInvoker(configDirectory, asProjectScope({}), {
+      accountScope: mocks.scope,
+      fetch: storageFetch
+    })
+    const upload = (key: string): string[] => [
+      'account',
+      'avatar',
+      'upload',
+      avatarPath,
+      '--idempotency-key',
+      key
+    ]
+
+    const lost = await invoke(upload('account-avatar-rerun-1'))
+    expect(jsonError(lost.stdout)).toMatchObject({
+      error: { code: 'API_CONNECTION_ERROR', replayable: true }
+    })
+
+    const rerun = await invoke(upload('account-avatar-rerun-1'))
+
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe('')
+    expect(mocks.createProfilePictureUpload).toHaveBeenCalledOnce()
+    expect(storageFetch).toHaveBeenCalledOnce()
+    expect(mocks.commitProfilePicture).toHaveBeenCalledTimes(2)
+    expect(mocks.commitProfilePicture.mock.calls[1]).toEqual([
+      {
+        body: { uploadId: 'upload_123' },
+        headers: { idempotencyKey: 'account-avatar-rerun-1' }
+      },
+      undefined
+    ])
+    expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+      operations: []
+    })
+    const ordinary = await invoke(upload('account-avatar-ordinary-1'))
+    expect(rerun.stdout).toBe(ordinary.stdout)
+  })
+
+  test('refuses a different file rerun with the key of a lost avatar commit', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const avatarPath = join(configDirectory, 'commit-conflict.png')
+    await writeFile(
+      avatarPath,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+    )
+    const mocks = accountMocks()
+    mocks.commitProfilePicture.mockRejectedValueOnce(
+      new TransportError('timeout')
+    )
+    const storageFetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const invoke = cliInvoker(configDirectory, asProjectScope({}), {
+      accountScope: mocks.scope,
+      fetch: storageFetch
+    })
+    const upload = [
+      'account',
+      'avatar',
+      'upload',
+      avatarPath,
+      '--idempotency-key',
+      'account-avatar-conflict-1'
+    ]
+    const lost = await invoke(upload)
+    const { operationId } = jsonError(lost.stdout).error
+    await writeFile(
+      avatarPath,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01])
+    )
+
+    const conflicting = await invoke(upload)
+
+    expect(conflicting.exitCodes).toEqual([2])
+    expect(jsonError(conflicting.stdout)).toMatchObject({
+      error: {
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        idempotencyKey: 'account-avatar-conflict-1',
+        operationId
+      }
+    })
+    expect(mocks.createProfilePictureUpload).toHaveBeenCalledOnce()
+    expect(storageFetch).toHaveBeenCalledOnce()
+    expect(mocks.commitProfilePicture).toHaveBeenCalledOnce()
+    expect(
+      JSON.parse(
+        (await invoke(['operation', 'view', String(operationId)])).stdout
+      )
+    ).toMatchObject({
+      operation: { attemptCount: 1, input: { phase: 'commit' } }
+    })
   })
 
   test('rejects insecure account avatar upload URLs before storage access', async () => {

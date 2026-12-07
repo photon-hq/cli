@@ -39,6 +39,7 @@ USAGE:
 
 COMMANDS:
   avatar               Manage the account avatar
+  delete               Delete the authenticated Photon account (beta)
   edit                 Edit the authenticated Photon account
   oauth                Inspect OAuth scopes and connected applications
   service-key          Manage account service keys
@@ -110,8 +111,10 @@ USAGE:
   photon account oauth connection <COMMAND> [OPTIONS]
 
 COMMANDS:
+  edit            Update OAuth grant projects (beta)
   list            List OAuth applications connected to this account
   revoke          Revoke a connected OAuth application
+  view            Get OAuth grant (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -179,6 +182,7 @@ USAGE:
   photon auth <COMMAND> [OPTIONS]
 
 COMMANDS:
+  org             Read the credential's organization (beta)
   status          Verify local storage and the remote Photon session
 
 OPTIONS:
@@ -226,15 +230,115 @@ USAGE:
   photon org <COMMAND> [OPTIONS]
 
 COMMANDS:
-  billing               Inspect and manage organization billing
-  clear                 Clear the stored active organization
-  invitation            Manage organization invitations
-  leave                 Leave the current organization (beta)
-  list                  List your organizations (beta)
-  member                Manage organization members
-  oauth-client          Manage organization OAuth clients
-  show                  Show the current organization and how it was selected (beta)
-  use                   Validate and store an active organization (beta)
+  10dlc                       10DLC registration for US SMS
+  avatar                      Manage the organization avatar
+  billing                     Inspect and manage organization billing
+  clear                       Clear the stored active organization
+  connection                  Check the organization's sync with Photon sign-in
+  create                      Create an organization (beta)
+  delete                      Delete the current organization, once nothing blocks it (beta)
+  edit                        Change organization name (beta)
+  invitation                  Manage organization invitations
+  leave                       Leave the current organization (beta)
+  list                        List your organizations (beta)
+  member                      Manage organization members
+  oauth-client                Manage organization OAuth clients
+  service-identity            Manage machine identities for the organization
+  show                        Show the current organization and how it was selected (beta)
+  sso                         Set up and manage single sign-on
+  transfer-ownership          Make another member the current organization's Owner (beta)
+  use                         Validate and store an active organization (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org 10dlc --help
+10DLC registration for US SMS
+
+USAGE:
+  photon org 10dlc <COMMAND> [OPTIONS]
+
+COMMANDS:
+  brand          Verify 10DLC brands
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org 10dlc brand --help
+Verify 10DLC brands
+
+USAGE:
+  photon org 10dlc brand <COMMAND> [OPTIONS]
+
+COMMANDS:
+  otp          Verify a sole-proprietor brand with a one-time code
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org 10dlc brand otp --help
+Verify a sole-proprietor brand with a one-time code
+
+USAGE:
+  photon org 10dlc brand otp <COMMAND> [OPTIONS]
+
+COMMANDS:
+  send            Send sole-proprietor OTP (beta)
+  verify          Verify sole-proprietor OTP (beta)
+  view            Get sole-proprietor OTP status (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org avatar --help
+Manage the organization avatar
+
+USAGE:
+  photon org avatar <COMMAND> [OPTIONS]
+
+COMMANDS:
+  reset           Reset the organization avatar (beta)
+  upload          Upload a new organization avatar (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -256,7 +360,56 @@ USAGE:
   photon org billing <COMMAND> [OPTIONS]
 
 COMMANDS:
+  credit                  View the organization's credit balance and how it changed
+  overview                Get organization billing overview (beta)
   payment-method          Inspect and configure the organization payment method
+  preview                 Preview an organization billing change (beta)
+  terms                   View what the organization is billed on
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org billing credit --help
+View the organization's credit balance and how it changed
+
+USAGE:
+  photon org billing credit <COMMAND> [OPTIONS]
+
+COMMANDS:
+  activity          List how the organization's credit balance changed
+  view              Get organization credit (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org billing credit activity --help
+List how the organization's credit balance changed
+
+USAGE:
+  photon org billing credit activity <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List credit activity (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -294,6 +447,51 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon org billing terms --help
+View what the organization is billed on
+
+USAGE:
+  photon org billing terms <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get the organization's effective billing terms (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org connection --help
+Check the organization's sync with Photon sign-in
+
+USAGE:
+  photon org connection <COMMAND> [OPTIONS]
+
+COMMANDS:
+  sync          Retry organization connection sync (beta)
+  view          Get organization connection status (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon org invitation --help
 Manage organization invitations
 
@@ -304,6 +502,7 @@ COMMANDS:
   accept           Accept an invitation token from a file, or from stdin with - (beta)
   list             List organization invitations (beta)
   preview          Preview an invitation token from a file, or from stdin with - (beta)
+  resend           Resend an organization invitation (beta)
   revoke           Revoke an organization invitation (beta)
 
 OPTIONS:
@@ -379,7 +578,180 @@ USAGE:
   photon org oauth-client secret <COMMAND> [OPTIONS]
 
 COMMANDS:
-  rotate          Replace the OAuth client's secret with a new one
+  revoke-previous          End an organization OAuth client's previous secret (beta)
+  rotate                   Replace the OAuth client's secret with a new one
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org service-identity --help
+Manage machine identities for the organization
+
+USAGE:
+  photon org service-identity <COMMAND> [OPTIONS]
+
+COMMANDS:
+  create              Create an organization Service Identity (beta)
+  credential          Manage a Service Identity's credentials
+  edit                Update a Service Identity (beta)
+  list                List organization Service Identities (beta)
+  permission          List the permissions a Service Identity can have
+  view                Read a Service Identity (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org service-identity credential --help
+Manage a Service Identity's credentials
+
+USAGE:
+  photon org service-identity credential <COMMAND> [OPTIONS]
+
+COMMANDS:
+  api-key             Create a Service Identity's API keys
+  delete              Delete a Service Identity credential (beta)
+  list                List Service Identity credentials (beta)
+  m2m-client          Create a Service Identity's M2M clients
+  secret              Manage an M2M client's secret
+  view                Read a Service Identity credential (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org service-identity credential api-key --help
+Create a Service Identity's API keys
+
+USAGE:
+  photon org service-identity credential api-key <COMMAND> [OPTIONS]
+
+COMMANDS:
+  create          Create an API key that acts as a Service Identity, and show it once (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org service-identity credential m2m-client --help
+Create a Service Identity's M2M clients
+
+USAGE:
+  photon org service-identity credential m2m-client <COMMAND> [OPTIONS]
+
+COMMANDS:
+  create          Create an M2M client that acts as a Service Identity, and show its secret once (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org service-identity credential secret --help
+Manage an M2M client's secret
+
+USAGE:
+  photon org service-identity credential secret <COMMAND> [OPTIONS]
+
+COMMANDS:
+  revoke-previous          End a Service Identity M2M client's previous secret (beta)
+  rotate                   Replace an M2M client's secret with a new one, shown once (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org service-identity permission --help
+List the permissions a Service Identity can have
+
+USAGE:
+  photon org service-identity permission <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List grantable Service Identity permissions (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org sso --help
+Set up and manage single sign-on
+
+USAGE:
+  photon org sso <COMMAND> [OPTIONS]
+
+COMMANDS:
+  disable               Disable organization SSO (beta)
+  edit                  Update organization SSO policy (beta)
+  portal                Create organization setup portal link (beta)
+  refresh               Refresh organization SSO connection (beta)
+  subscribe             Subscribe the organization to SSO at the price Photon quotes (beta)
+  subscription          Read SSO subscription (beta)
+  unsubscribe           Cancel the organization's SSO subscription (beta)
+  view                  Get organization SSO configuration (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -403,14 +775,21 @@ USAGE:
 COMMANDS:
   agent-profile          Manage the current project agent profile
   api-key                Manage project API keys
+  attachment             Upload, inspect and download attachments
   billing                Inspect and manage project billing
+  check-slug             Check project slug availability (beta)
+  closure                Check a deleted project's cleanup
   count                  Count projects in the current organization
   create                 Create a project in the current organization
   current                Show the effective project and selection source
   delete                 Delete a project
   edit                   Edit the current project
   list                   List projects in the current organization
+  message                List, read and send messages
+  metrics                Query message and call metrics
   platform               Inspect and manage project platforms
+  space                  Find, create and inspect spaces
+  user                   Find, create and inspect users
   view                   View the current project
   webhook                Manage project webhook destinations
 
@@ -482,8 +861,34 @@ USAGE:
 
 COMMANDS:
   create          Create a project API key
+  edit            Change the permissions of a project API key (beta)
   list            List live project API keys
   revoke          Revoke a project API key
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project attachment --help
+Upload, inspect and download attachments
+
+USAGE:
+  photon project attachment <COMMAND> [OPTIONS]
+
+COMMANDS:
+  download          Download an attachment's file (beta)
+  list              List attachments (beta)
+  upload            Upload a file as an attachment (beta)
+  view              Get attachment (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -509,6 +914,7 @@ COMMANDS:
   operation             Inspect billing operations
   overview              View subscriptions, entitlements, and usage
   plan                  Manage project plans
+  preview               Preview a project billing change (beta)
   subscription          Manage project subscriptions
 
 OPTIONS:
@@ -598,7 +1004,103 @@ USAGE:
 
 COMMANDS:
   cancel          Move to the category's default plan at the end of the billing period
+  list            List project subscriptions (beta)
   resume          Keep the current plan, dropping a change scheduled for the period end
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project closure --help
+Check a deleted project's cleanup
+
+USAGE:
+  photon project closure <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get project closure status (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project message --help
+List, read and send messages
+
+USAGE:
+  photon project message <COMMAND> [OPTIONS]
+
+COMMANDS:
+  count              Count Messages (beta)
+  create             Send a Message (beta)
+  list               List Messages (beta)
+  mark-read          Mark a Message as read (beta)
+  send               Send a message to a phone number or email address (beta)
+  view               Get a Message (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project metrics --help
+Query message and call metrics
+
+USAGE:
+  photon project metrics <COMMAND> [OPTIONS]
+
+COMMANDS:
+  backfill          Check the update of historical metrics
+  query             Run read-only SQL over the project's message and call events (beta)
+  schema            Get metrics SQL schema (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project metrics backfill --help
+Check the update of historical metrics
+
+USAGE:
+  photon project metrics backfill <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get metrics backfill status (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -621,12 +1123,15 @@ USAGE:
 
 COMMANDS:
   email                      Inspect and manage project email domains
+  filtered-otp               See the verification codes Photon kept from dedicated lines
   imessage                   Inspect and manage project iMessage
   list                       List platforms available to the project
   operation                  Manage remote platform operations
+  resource                   Inspect one platform resource
   sms                        Inspect and manage project SMS resources
   telegram                   Inspect and manage the project Telegram connection
   voice                      Inspect and manage project PSTN voice
+  whatsapp                   Inspect and manage project WhatsApp
   whatsapp-business          Inspect and manage WhatsApp Business
 
 OPTIONS:
@@ -649,10 +1154,102 @@ USAGE:
   photon project platform email <COMMAND> [OPTIONS]
 
 COMMANDS:
-  connect             Connect and verify a project email domain
-  disconnect          Disconnect a project email domain
-  dns                 Show DNS records for an email-domain operation
-  list                List project email domains and provisioning
+  connect                 Connect and verify a project email domain
+  disconnect              Disconnect a project email domain
+  dns                     Show DNS records for an email-domain operation
+  list                    List project email domains and provisioning
+  metrics                 View email delivery metrics
+  recommendation          See Photon's advice on sending email
+  sending-policy          View email sending limits and pauses
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform email metrics --help
+View email delivery metrics
+
+USAGE:
+  photon project platform email metrics <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get email delivery metrics (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform email recommendation --help
+See Photon's advice on sending email
+
+USAGE:
+  photon project platform email recommendation <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List email recommendations (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform email sending-policy --help
+View email sending limits and pauses
+
+USAGE:
+  photon project platform email sending-policy <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get email sending policies (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform filtered-otp --help
+See the verification codes Photon kept from dedicated lines
+
+USAGE:
+  photon project platform filtered-otp <COMMAND> [OPTIONS]
+
+COMMANDS:
+  count          Count filtered verification codes (beta)
+  list           List filtered verification codes (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -677,6 +1274,7 @@ COMMANDS:
   assignment          Manage iMessage shared-line assignments
   list                List project iMessage resources and provisioning
   purchase            Purchase a dedicated iMessage line
+  release             Release dedicated iMessage line (beta)
   view                View project iMessage configuration
 
 OPTIONS:
@@ -739,6 +1337,51 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon project platform resource --help
+Inspect one platform resource
+
+USAGE:
+  photon project platform resource <COMMAND> [OPTIONS]
+
+COMMANDS:
+  filtered-otp          See the verification codes Photon kept from one line
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform resource filtered-otp --help
+See the verification codes Photon kept from one line
+
+USAGE:
+  photon project platform resource filtered-otp <COMMAND> [OPTIONS]
+
+COMMANDS:
+  count          Count a line's filtered verification codes (beta)
+  list           List a line's filtered verification codes (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon project platform sms --help
 Inspect and manage project SMS resources
 
@@ -747,8 +1390,123 @@ USAGE:
 
 COMMANDS:
   delete            Delete and release a project SMS number
+  line              Manage one SMS number
   list              List project SMS resources and provisioning
+  number            Find SMS numbers to purchase
   purchase          Purchase a US local SMS number
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform sms line --help
+Manage one SMS number
+
+USAGE:
+  photon project platform sms line <COMMAND> [OPTIONS]
+
+COMMANDS:
+  campaign          Manage an SMS number's 10DLC campaign
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform sms line campaign --help
+Manage an SMS number's 10DLC campaign
+
+USAGE:
+  photon project platform sms line campaign <COMMAND> [OPTIONS]
+
+COMMANDS:
+  clear          Unassign SMS line campaign (beta)
+  set            Assign or replace SMS line campaign (beta)
+  view           Get SMS line campaign assignment (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform sms number --help
+Find SMS numbers to purchase
+
+USAGE:
+  photon project platform sms number <COMMAND> [OPTIONS]
+
+COMMANDS:
+  area-code          List the area codes to purchase in
+  country            List the countries to purchase in
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform sms number area-code --help
+List the area codes to purchase in
+
+USAGE:
+  photon project platform sms number area-code <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List number area codes (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform sms number country --help
+List the countries to purchase in
+
+USAGE:
+  photon project platform sms number country <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List number countries (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -913,6 +1671,56 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon project platform whatsapp --help
+Inspect and manage project WhatsApp
+
+USAGE:
+  photon project platform whatsapp <COMMAND> [OPTIONS]
+
+COMMANDS:
+  assignment          Manage WhatsApp shared-line assignments
+  purchase            Provision dedicated WhatsApp line (beta)
+  release             Release dedicated WhatsApp line (beta)
+  view                Get project WhatsApp platform (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform whatsapp assignment --help
+Manage WhatsApp shared-line assignments
+
+USAGE:
+  photon project platform whatsapp assignment <COMMAND> [OPTIONS]
+
+COMMANDS:
+  create           Create WhatsApp shared line assignment (beta)
+  list             List WhatsApp shared line assignments (beta)
+  release          Release WhatsApp shared line assignment (beta)
+  view             Get WhatsApp shared line assignment (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon project platform whatsapp-business --help
 Inspect and manage WhatsApp Business
 
@@ -920,7 +1728,7 @@ USAGE:
   photon project platform whatsapp-business <COMMAND> [OPTIONS]
 
 COMMANDS:
-  account          Inspect connected WhatsApp Business accounts
+  account          Manage connected WhatsApp Business accounts
   number           Inspect and manage WhatsApp Business phone numbers
 
 OPTIONS:
@@ -937,13 +1745,37 @@ OPTIONS:
 Agents and scripts: add --json to any photon command for output a program can read.
 
 $ photon project platform whatsapp-business account --help
-Inspect connected WhatsApp Business accounts
+Manage connected WhatsApp Business accounts
 
 USAGE:
   photon project platform whatsapp-business account <COMMAND> [OPTIONS]
 
 COMMANDS:
-  list          List connected WhatsApp Business accounts
+  disconnect            Disconnect WhatsApp Business account (beta)
+  list                  List connected WhatsApp Business accounts
+  phone-number          List the phone numbers on the connected WhatsApp Business account
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform whatsapp-business account phone-number --help
+List the phone numbers on the connected WhatsApp Business account
+
+USAGE:
+  photon project platform whatsapp-business account phone-number <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List WhatsApp account phone numbers (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -983,6 +1815,80 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon project space --help
+Find, create and inspect spaces
+
+USAGE:
+  photon project space <COMMAND> [OPTIONS]
+
+COMMANDS:
+  count            Count Spaces (beta)
+  create           Create or get a Space (beta)
+  list             List Spaces (beta)
+  profile          Share a line's profile in a space
+  typing           Set typing in a Space (beta)
+  view             Get a Space (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project space profile --help
+Share a line's profile in a space
+
+USAGE:
+  photon project space profile <COMMAND> [OPTIONS]
+
+COMMANDS:
+  share          Share a profile in a Space (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project user --help
+Find, create and inspect users
+
+USAGE:
+  photon project user <COMMAND> [OPTIONS]
+
+COMMANDS:
+  count           Count Users (beta)
+  create          Create or get a User (beta)
+  list            List Users (beta)
+  view            Get an User (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon project webhook --help
 Manage project webhook destinations
 
@@ -990,14 +1896,16 @@ USAGE:
   photon project webhook <COMMAND> [OPTIONS]
 
 COMMANDS:
-  api-version            Inspect webhook payload API versions
-  create                 Create a webhook destination
-  delete                 Delete a webhook destination
-  edit                   Edit a webhook destination
-  event-type             Inspect webhook event types
-  list                   List webhook destinations
-  rotate-secret          Rotate a webhook signing secret
-  view                   View a webhook destination
+  api-version             Inspect webhook payload API versions
+  create                  Create a webhook destination
+  delete                  Delete a webhook destination
+  edit                    Edit a webhook destination
+  egress-address          List the addresses webhooks are sent from
+  event-type              Inspect webhook event types
+  list                    List webhook destinations
+  retry                   Retry an event's delivery to a webhook destination now (beta)
+  rotate-secret           Rotate a webhook signing secret
+  view                    View a webhook destination
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1034,6 +1942,28 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon project webhook egress-address --help
+List the addresses webhooks are sent from
+
+USAGE:
+  photon project webhook egress-address <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List webhook egress addresses (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon project webhook event-type --help
 Inspect webhook event types
 
@@ -1041,7 +1971,8 @@ USAGE:
   photon project webhook event-type <COMMAND> [OPTIONS]
 
 COMMANDS:
-  list          List webhook event types for an API version
+  list            List webhook event types for an API version
+  schema          Get webhook event schema (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1077,6 +2008,179 @@ OPTIONS:
   --no-input                   Never ask a question; fail and name the flag instead (default: false)
   --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
   --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project message create --help
+Send a Message (beta)
+
+USAGE:
+  photon project message create [OPTIONS]
+
+OPTIONS:
+  -h, --help                                       Display this help message
+  -v, --version                                    Display this version
+  --color                                          Use color in terminal output (default: true)
+  --no-color                                       Negatable of --color
+  --debug                                          Include sanitized HTTP and error diagnostics (default: false)
+  --json                                           Print one JSON object instead of human-readable output (default: false)
+  --no-input                                       Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                      Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                              Project ID for this command (or set PHOTON_PROJECT_ID)
+  --content <content>                              What to send, selected by type: text, an attachment, voice, a poll or a group of parts, or an action such as a reaction, an edit or a delete of the Message in parentMessageId. Each platform accepts a different set of types. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.
+  --email <email>                                  Options for Spaces whose platform is email. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
+  --parent-message-id <parent-message-id>          An earlier Message in the same Space that this one replies to or acts on. For email, it selects the Message to reply to.
+  --sender-id <sender-id>                          User that sends the Message: one of the Project's Agents, and a participant in the Space. Required unless --input gives the whole body.
+  --space-id <space-id>                            Space to send the Message in. Required unless --input gives the whole body.
+  --telegram <telegram>                            Options for Spaces whose platform is telegram. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
+  --input <input>                                  Read the whole request body as JSON from a file, or - for standard input
+  -y, --yes                                        Confirm without being asked (default: false)
+  --idempotency-key <idempotency-key>              Identify or continue the same logical request
+  --wait                                           Wait for the work to finish (the default); --no-wait prints the operation Photon accepted
+  --no-wait                                        Negatable of --wait
+
+EXAMPLES:
+  # To send to a phone number or an email address, use send. It finds or creates the User and the Space, then sends:
+  $ photon project message send --to +14155550123 --platform sms --sender-id <agent-user-id> --text "Hello"
+  # What each channel costs is in send's help:
+  $ photon project message send --help
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project message send --help
+Send a message to a phone number or email address (beta)
+
+USAGE:
+  photon project message send --platform <platform> --sender-id <sender-id> --to <to> [OPTIONS]
+
+OPTIONS:
+  -h, --help                                   Display this help message
+  -v, --version                                Display this version
+  --color                                      Use color in terminal output (default: true)
+  --no-color                                   Negatable of --color
+  --debug                                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                          Project ID for this command (or set PHOTON_PROJECT_ID)
+  --content <content>                          What to send, as the API's content JSON, such as an attachment: inline, @path for a file, or @- for standard input. Give this or --text
+  --email <email>                              Email options, such as the subject, as JSON: inline, @path for a file, or @- for standard input. No recipients: send sends to --to alone
+  --idempotency-key <idempotency-key>          Identify or continue the same logical request
+  --platform <platform>                        Platform to send on. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with photon project message create (choices: sms | email | whatsapp | whatsapp_business | imessage)
+  --sender-id <sender-id>                      User ID of the project's agent that sends the message
+  --text <text>                                Text to send. Give this or --content
+  --to <to>                                    Recipient: an E.164 phone number such as +14155550123, or an email address for email and iMessage
+  --wait                                       Wait for the work to finish (the default); --no-wait prints the operation Photon accepted
+  --no-wait                                    Negatable of --wait
+  -y, --yes                                    Confirm without being asked (default: false)
+
+EXAMPLES:
+  # Send a text. It finds or creates the recipient's User and the Space, asks first, then sends and waits until Photon has sent it:
+  $ photon project message send --to +14155550123 --platform sms --sender-id <agent-user-id> --text "Hello"
+  # Send any content the API takes, with an email subject:
+  $ photon project message send --to ada@example.com --platform email --sender-id <agent-user-id> --content @message.json --email '{"subject":"Hello"}'
+  # What a send costs, after any included allowance:
+  # SMS costs $0.01, $0.008 or $0.007 per part, and MMS $0.02, $0.02 or $0.018 per message, on the Free, Pro and Business plans (US/Canada), plus SMS and MMS carrier fees at cost.
+  # Email costs $0.001, $0.0009 or $0.0008 on the Free, Pro and Business plans.
+  # Photon does not charge per-message usage fees for iMessage, WhatsApp, or Telegram sends.
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform filtered-otp count --help
+Count filtered verification codes (beta)
+
+USAGE:
+  photon project platform filtered-otp count [OPTIONS]
+
+OPTIONS:
+  -h, --help                                   Display this help message
+  -v, --version                                Display this version
+  --color                                      Use color in terminal output (default: true)
+  --no-color                                   Negatable of --color
+  --debug                                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                          Project ID for this command (or set PHOTON_PROJECT_ID)
+  --platform <platform>                        Only codes received on this platform. Omit it for both iMessage and WhatsApp. (choices: imessage | whatsapp)
+  --received-after <received-after>            Only codes received at or after this time, an RFC 3339 timestamp with `Z` or an offset. Omit it to count the 30 days before `receivedBefore`. The window can be at most 366 days.
+  --received-before <received-before>          Only codes received at or before this time, an RFC 3339 timestamp with `Z` or an offset. Omit it to count up to the time of the request.
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform filtered-otp list --help
+List filtered verification codes (beta)
+
+USAGE:
+  photon project platform filtered-otp list [OPTIONS]
+
+OPTIONS:
+  -h, --help                                   Display this help message
+  -v, --version                                Display this version
+  --color                                      Use color in terminal output (default: true)
+  --no-color                                   Negatable of --color
+  --debug                                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                          Project ID for this command (or set PHOTON_PROJECT_ID)
+  --platform <platform>                        Only codes received on this platform. Omit it for both iMessage and WhatsApp. (choices: imessage | whatsapp)
+  --received-after <received-after>            Only codes received at or after this time, an RFC 3339 timestamp with `Z` or an offset.
+  --received-before <received-before>          Only codes received at or before this time, an RFC 3339 timestamp with `Z` or an offset.
+  --limit <limit>                              Maximum number of records to return (default: 30)
+  --page-token <page-token>                    Start listing from this pagination token
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform resource filtered-otp count --help
+Count a line's filtered verification codes (beta)
+
+USAGE:
+  photon project platform resource filtered-otp count [OPTIONS] <resource-id>
+
+ARGUMENTS:
+  resource-id           The dedicated line's resource ID, `pho_res_…`. The project must hold the line now.
+
+OPTIONS:
+  -h, --help                                   Display this help message
+  -v, --version                                Display this version
+  --color                                      Use color in terminal output (default: true)
+  --no-color                                   Negatable of --color
+  --debug                                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                          Project ID for this command (or set PHOTON_PROJECT_ID)
+  --platform <platform>                        Only codes received on this platform. Omit it for both iMessage and WhatsApp. (choices: imessage | whatsapp)
+  --received-after <received-after>            Only codes received at or after this time, an RFC 3339 timestamp with `Z` or an offset. Omit it to count the 30 days before `receivedBefore`. The window can be at most 366 days.
+  --received-before <received-before>          Only codes received at or before this time, an RFC 3339 timestamp with `Z` or an offset. Omit it to count up to the time of the request.
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform resource filtered-otp list --help
+List a line's filtered verification codes (beta)
+
+USAGE:
+  photon project platform resource filtered-otp list [OPTIONS] <resource-id>
+
+ARGUMENTS:
+  resource-id           The dedicated line's resource ID, `pho_res_…`. The project must hold the line now.
+
+OPTIONS:
+  -h, --help                                   Display this help message
+  -v, --version                                Display this version
+  --color                                      Use color in terminal output (default: true)
+  --no-color                                   Negatable of --color
+  --debug                                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                          Project ID for this command (or set PHOTON_PROJECT_ID)
+  --platform <platform>                        Only codes received on this platform. Omit it for both iMessage and WhatsApp. (choices: imessage | whatsapp)
+  --received-after <received-after>            Only codes received at or after this time, an RFC 3339 timestamp with `Z` or an offset.
+  --received-before <received-before>          Only codes received at or before this time, an RFC 3339 timestamp with `Z` or an offset.
+  --limit <limit>                              Maximum number of records to return (default: 30)
+  --page-token <page-token>                    Start listing from this pagination token
 
 Agents and scripts: add --json to any photon command for output a program can read.
 

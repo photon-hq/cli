@@ -13,6 +13,7 @@ import type {
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import type { Declared } from './golden/support.ts'
@@ -249,7 +250,7 @@ describe('generated project API key SDK integration', () => {
       '--idempotency-key',
       'sdk-api-key-revoke'
     ])
-    expect(revoked.stderr).toBe('')
+    expect(revoked.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
     expect(revoked.output).toEqual({
       apiKey: apiKey({ revokedAt: timestamp })
     })
@@ -289,6 +290,9 @@ describe('generated project API key SDK integration', () => {
     expect(revokeRequest?.headers.authorization).toBe(
       'Bearer rotated-project-access-token'
     )
-    expect(revokeRequest?.headers['idempotency-key']).toBe('sdk-api-key-revoke')
+    // The CLI sends no key, and the contract takes none.
+    const revokeKey = revokeRequest?.headers['idempotency-key']
+    expect(revokeKey).not.toBe('sdk-api-key-revoke')
+    expect(revokeKey).toBeUndefined()
   })
 })

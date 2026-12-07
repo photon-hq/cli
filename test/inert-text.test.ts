@@ -9,6 +9,7 @@ import { CliInput, type ReadableInput } from '../src/core/input.ts'
 import { CliOutput } from '../src/core/output.ts'
 import {
   detail,
+  displayValue,
   inert,
   inertLine,
   presentList,
@@ -56,6 +57,16 @@ describe('inert', () => {
   test('leaves printable text as it is', () => {
     const text = 'Acme Café, 東京, 🚀, ^ and \\'
     expect(inert(text)).toBe(text)
+  })
+})
+
+describe('displayValue', () => {
+  test('joins a list of plain values, and writes a list of objects as JSON, both inert', () => {
+    expect(displayValue(['a', `b${PLANTED}`])).toBe(`a, b${INERT}`)
+    expect(displayValue([{ name: `a${PLANTED}` }, 2])).toBe(
+      inert(JSON.stringify([{ name: `a${PLANTED}` }, 2]))
+    )
+    expect(displayValue([])).toBe('—')
   })
 })
 

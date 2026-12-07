@@ -24,7 +24,10 @@ const writeFlagsOf = ({ write }: PlannedOperation): string[] =>
     : [
         ...(write.body === undefined ? [] : ['input']),
         'yes',
-        ...(write.idempotencyKey === undefined ? [] : ['idempotency-key']),
+        ...(write.idempotencyKey === undefined &&
+        write.ignoredIdempotencyKey === undefined
+          ? []
+          : ['idempotency-key']),
         ...(write.accepted === undefined ? [] : ['no-wait', 'wait'])
       ]
 const BACKTICK = '`'

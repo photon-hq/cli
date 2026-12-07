@@ -1,30 +1,27 @@
 {
-  "devDependencies": {
-    "@biomejs/biome": "2.5.5",
-    "@clack/prompts": "1.7.0",
-    "@gunshi/plugin-completion": "1.0.0-rc.5",
-    "@gunshi/plugin-suggestion": "1.0.0-rc.5",
-    "@photon-ai/api": "npm:@photon-ai/api@0.9.0",
-    "@photon-ai/api-public": "npm:@photon-ai/api@0.9.0",
-    "@types/node": "22.20.1",
-    "bun": "1.4.4",
-    "env-paths": "4.0.0",
-    "esbuild": "0.28.1",
-    "fast-string-width": "3.0.2",
-    "gunshi": "1.0.0-rc.5",
-    "open": "11.0.0",
-    "ora": "10.0.0",
-    "qrcode": "1.5.4",
-    "tsx": "4.23.1",
-    "typescript": "7.0.2",
-    "ultracite": "7.9.4",
-    "undici": "7.30.2",
-    "vitest": "4.1.10",
-    "zod": "4.4.3"
+  "name": "@photon-ai/cli",
+  "version": "3.5.0",
+  "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
+  "keywords": [
+    "photon",
+    "cli",
+    "imessage",
+    "imessage-api",
+    "whatsapp",
+    "ai-agent",
+    "messaging",
+    "terminal"
+  ],
+  "homepage": "https://github.com/photon-hq/cli#readme",
+  "bugs": {
+    "url": "https://github.com/photon-hq/cli/issues"
   },
-  "optionalDependencies": {
-    "@napi-rs/keyring": "2.1.2"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/photon-hq/cli.git"
   },
+  "license": "Apache-2.0",
+  "type": "module",
   "imports": {
     "#build-config": {
       "photon-internal": "./config/cli.staging.json",
@@ -43,52 +40,9 @@
       "default": "./src/telemetry/sender.ts"
     }
   },
-  "name": "@photon-ai/cli",
-  "scripts": {
-    "cli": "tsx --import ./scripts/public-sdk.mjs src/bin.ts",
-    "dev": "tsx --import ./scripts/public-sdk.mjs --watch src/bin.ts",
-    "build": "pnpm clean && node scripts/build-javascript.mjs",
-    "build:binary": "bun run scripts/build-local-binary.mjs",
-    "build:binaries": "bun run scripts/build-binaries.mjs",
-    "check": "pnpm check:config && pnpm check:commands && pnpm lint && pnpm typecheck && pnpm test:production && pnpm test:release && pnpm test:production-plan && pnpm build",
-    "check:biome": "ultracite check",
-    "check:fix": "ultracite fix",
-    "clean": "node scripts/clean.mjs",
-    "format": "biome format --write .",
-    "format:check": "biome format .",
-    "lint": "ultracite check",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.public.json",
-    "test": "vitest run --config vitest.production.config.ts --test-timeout=15000",
-    "test:production": "vitest run --config vitest.production.config.ts --test-timeout=15000",
-    "test:native-storage": "tsx scripts/test-native-credential-store.ts",
-    "test:browser-launcher": "tsx scripts/test-browser-launcher.ts",
-    "test:watch": "vitest --config vitest.production.config.ts",
-    "smoke": "node dist/bin.js --version && node dist/bin.js --help",
-    "prepack": "pnpm check",
-    "fix": "ultracite fix",
-    "docs:reference": "tsx scripts/export-docs.ts",
-    "check:config": "node scripts/build-config.mjs production",
-    "check:commands": "tsx scripts/commands/index.ts check",
-    "generate:commands": "tsx scripts/commands/index.ts generate",
-    "test:production-plan": "tsx scripts/production-test/index.ts check",
-    "test:release": "node --test scripts/build-config.production.node-test.mjs"
-  },
-  "type": "module",
-  "version": "3.4.0",
-  "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
-  "keywords": [
-    "photon",
-    "cli",
-    "imessage",
-    "imessage-api",
-    "whatsapp",
-    "ai-agent",
-    "messaging",
-    "terminal"
-  ],
   "bin": {
-    "photon": "./dist/bin.js",
-    "pho": "./dist/bin.js"
+    "pho": "./dist/bin.js",
+    "photon": "./dist/bin.js"
   },
   "files": [
     "dist/bin.js",
@@ -98,19 +52,66 @@
     "LICENSE",
     "README.md"
   ],
+  "scripts": {
+    "build": "pnpm clean && node scripts/build-javascript.mjs",
+    "build:binaries": "bun run scripts/build-binaries.mjs",
+    "build:binary": "bun run scripts/build-local-binary.mjs",
+    "check": "pnpm check:config && pnpm check:commands && pnpm lint && pnpm typecheck && pnpm test:production && pnpm test:release && pnpm test:production-plan && pnpm build",
+    "check:biome": "ultracite check",
+    "check:commands": "tsx scripts/commands/index.ts check",
+    "check:config": "node scripts/build-config.mjs production",
+    "check:fix": "ultracite fix",
+    "clean": "node scripts/clean.mjs",
+    "cli": "tsx --import ./scripts/public-sdk.mjs src/bin.ts",
+    "dev": "tsx --import ./scripts/public-sdk.mjs --watch src/bin.ts",
+    "docs:reference": "tsx scripts/export-docs.ts",
+    "fix": "ultracite fix",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "generate:commands": "tsx scripts/commands/index.ts generate",
+    "lint": "ultracite check",
+    "prepack": "pnpm check",
+    "smoke": "node dist/bin.js --version && node dist/bin.js --help",
+    "test": "vitest run --config vitest.production.config.ts --test-timeout=15000",
+    "test:browser-launcher": "tsx scripts/test-browser-launcher.ts",
+    "test:native-storage": "tsx scripts/test-native-credential-store.ts",
+    "test:production": "vitest run --config vitest.production.config.ts --test-timeout=15000",
+    "test:production-plan": "tsx scripts/production-test/index.ts check",
+    "test:release": "node --test scripts/build-config.production.node-test.mjs",
+    "test:watch": "vitest --config vitest.production.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.public.json"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@clack/prompts": "1.9.0",
+    "@gunshi/plugin-completion": "1.0.0-rc.5",
+    "@gunshi/plugin-suggestion": "1.0.0-rc.5",
+    "@photon-ai/api": "npm:@photon-ai/api@0.10.0",
+    "@photon-ai/api-public": "npm:@photon-ai/api@0.10.0",
+    "@types/node": "22.20.7",
+    "bun": "1.4.5",
+    "env-paths": "4.0.0",
+    "esbuild": "0.28.2",
+    "fast-string-width": "3.0.2",
+    "gunshi": "1.0.0-rc.5",
+    "open": "11.0.4",
+    "ora": "10.0.0",
+    "qrcode": "1.5.4",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "ultracite": "7.12.4",
+    "undici": "7.30.2",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1",
+    "zod": "4.4.3"
+  },
+  "optionalDependencies": {
+    "@napi-rs/keyring": "2.1.2"
+  },
+  "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=22"
   },
-  "packageManager": "pnpm@10.33.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/photon-hq/cli.git"
-  },
-  "homepage": "https://github.com/photon-hq/cli#readme",
-  "bugs": {
-    "url": "https://github.com/photon-hq/cli/issues"
-  },
-  "license": "Apache-2.0",
   "publishConfig": {
     "access": "public",
     "provenance": true,

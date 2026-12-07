@@ -42,7 +42,8 @@ the tests on the production target.
 - Generated commands: `pnpm generate:commands` writes
   `src/commands/generated/` from `openapi/openapi.json`, the contract of the
   public SDK the CLI pins, and `scripts/commands/name-table.ts`, which lists
-  the operations to generate and the exceptions to the naming rule.
+  the operations to generate, the exceptions to the naming rule, and in
+  `withoutCommand` why each public operation without a command has none.
   `src/commands/generated-command.ts` defines them and
   `src/commands/generated-run.ts` runs them. Don't edit a `.gen.ts` file or
   `commands.lock.json` by hand: change the name table and generate again.
@@ -84,8 +85,8 @@ the tests on the production target.
 - `src/operation/` is the local operation journal. Commands that change
   something record their intent there, so `photon operation` can inspect or
   replay them.
-- `src/internal/` holds the internal-only commands (MFA, 10DLC, Call Registry
-  and developer telemetry), whose operations `@photon-ai/api` doesn't have
+- `src/internal/` holds the internal-only commands (10DLC, Call Registry and
+  developer telemetry), whose operations `@photon-ai/api` doesn't have
   yet. Only staging builds include them, through the `#internal` import;
   production builds get `src/app/no-internal.ts`. Their tests are in
   `test/internal/`.
@@ -131,7 +132,13 @@ the tests on the production target.
   repository.
 - `pnpm generate:commands` regenerates the generated commands and
   `config/sdk-methods.json`. `pnpm check:commands`, part of `pnpm check`,
-  fails when the committed files differ from a fresh run, and prints the
+  fails when the committed files differ from a fresh run; when
+  `openapi/openapi.json` and the installed public SDK name different
+  operations (copy the contract from photon-hq/api at the tag of the
+  `@photon-ai/api-public` version `package.json` pins); and when a public
+  operation has no command and no reason in the name table's
+  `withoutCommand`. It also fails on a `withoutCommand` entry that is blank,
+  or whose operation has a command now or isn't in the contract. It prints the
   parity report: how many public operations have a command, and why each of
   the others has none.
 
@@ -147,7 +154,8 @@ exported public repository can.
   production: `skip(!stagingTarget)` from the test context, or
   `describe.runIf(stagingTarget)` (`test/target-support.ts`).
 - The export stops on staging hosts, internal names and key-shaped strings in
-  any exported file, and CI dry-runs it on every pull request
+  any exported file. CI runs it on every pull request, then runs
+  photon-hq/cli's checks and build on the exported tree
   (`scripts/export/README.md`). Tests take hosts, names and
   origins from `BUILD_CONFIG`, and build key-shaped data with `photonKey`
   (`test/key-support.ts`). A test that must name a staging-only value (a

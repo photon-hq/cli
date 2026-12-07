@@ -9,6 +9,7 @@ import {
   presentList,
   table
 } from '../../../core/presenter.ts'
+import { invalidInput } from '../../../core/validation.ts'
 import { validateSmsPurchaseInput } from '../../../project/api-contract.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import type { EmailDomainAutomaticSetup } from '../../../project/email-domain.ts'
@@ -40,6 +41,7 @@ import type {
   EmailDisconnectParams,
   EmailDnsParams,
   EmailListParams,
+  EmailRecommendationListParams,
   ImessageListParams,
   ImessagePurchaseParams,
   OperationCancelParams,
@@ -595,6 +597,53 @@ export const runEmailList: CommandRunner<EmailListParams> = async (context) => {
     identityHeading: 'DOMAIN',
     identityOf: platformResourceDomain,
     includeHealth: true
+  })
+}
+
+// The most domains one page of email recommendations covers, as the
+// contract's pageSize allows.
+const MAXIMUM_EMAIL_DOMAIN_PAGE = 200
+
+// One page: its contract pages the domain observations, and the project and
+// organization recommendations come on every page.
+export const runEmailRecommendationList: CommandRunner<
+  EmailRecommendationListParams
+> = async (context) => {
+  const { photon } = context.extensions
+  const pagination = validatePagination(
+    context.values.limit,
+    context.values.pageToken
+  )
+  if (pagination.limit > MAXIMUM_EMAIL_DOMAIN_PAGE) {
+    throw invalidInput(
+      `Limit cannot exceed ${MAXIMUM_EMAIL_DOMAIN_PAGE.toString()}.`
+    )
+  }
+  const projectId = await resolveProjectId(photon)
+  const { document, recommendations, token } =
+    await photon.projects.listEmailRecommendations(projectId, pagination)
+  presentList(photon.output, {
+    document,
+    emptyMessage:
+      "No email recommendations. That doesn't mean the domains are healthy or earlier findings are resolved.",
+    items: recommendations,
+    lines: table(
+      photon.output,
+      ['SEVERITY', 'SCOPE', 'TITLE'],
+      recommendations.map((recommendation) => [
+        recommendation.severity,
+        'resourceId' in recommendation.scope
+          ? `${recommendation.scope.type} ${recommendation.scope.resourceId}`
+          : recommendation.scope.type,
+        recommendation.title
+      ])
+    ),
+    page: {
+      command: context,
+      inDocument: true,
+      scope: { project: projectId },
+      token
+    }
   })
 }
 

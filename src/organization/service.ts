@@ -1,25 +1,43 @@
 import { randomUUID } from 'node:crypto'
 import type {
   AcceptOrganizationInvitationOutput,
+  CancelSsoSubscriptionOutput,
+  CheckOrganizationDeletionOutput,
+  CloseOrganizationOutput,
+  CommitOrganizationAvatarOutput,
+  CreateOrganizationAvatarUploadOutput,
   CreateOrganizationInvitationInput,
   CreateOrganizationInvitationOutput,
   CreateOrganizationPaymentMethodCheckoutOutput,
+  CreateServiceIdentityApiKeyOutput,
+  CreateServiceIdentityM2MClientOutput,
   GetOrganizationOutput,
   GetOrganizationPaymentMethodOutput,
+  GetServiceIdentityOutput,
+  GetSsoSubscriptionOutput,
+  GetTenDlcBrandOtpOutput,
   LeaveOrganizationOutput,
   ListOrganizationInvitationsOutput,
   ListOrganizationMembersOutput,
   ListOrganizationsOutput,
   PhotonNamespaces,
   PreviewOrganizationInvitationOutput,
+  RemoveOrganizationAvatarOutput,
   RemoveOrganizationMemberOutput,
   RequestOptions,
   RevokeOrganizationInvitationOutput,
+  RotateServiceIdentityCredentialSecretOutput,
+  SubscribeSsoOutput,
+  TransferOrganizationOwnershipOutput,
+  TriggerTenDlcBrandOtpOutput,
   UpdateOrganizationMemberRoleInput,
-  UpdateOrganizationMemberRoleOutput
+  UpdateOrganizationMemberRoleOutput,
+  VerifyTenDlcBrandOtpOutput
 } from '@photon-ai/api'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
+import { type AvatarFile, uploadAvatarFile } from '../core/avatar.ts'
 import { CliError } from '../core/errors.ts'
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
 import { normalizeSdkError, responseBody } from '../core/sdk-error.ts'
 import type { KnownEnumValue } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
@@ -51,10 +69,21 @@ export interface OrganizationPaymentStatus {
   response: NonNullable<GetOrganizationPaymentMethodOutput>
 }
 
+export type SsoSubscription = NonNullable<GetSsoSubscriptionOutput>
+
+/** The price getSsoSubscription quoted, which subscribeSso sends back. */
+export interface SsoQuote {
+  expectedAmount: string
+  expectedCurrency: string
+  expectedCurrentPeriodEnd: string
+}
+
 interface OrganizationServiceOptions {
+  fetch?: typeof globalThis.fetch
   request: AuthenticatedRequest
   scope: OrganizationScope
   signal?: AbortSignal
+  timeoutMs?: number
 }
 
 type OrganizationRequest<Result> = (options?: RequestOptions) => Promise<Result>
@@ -160,14 +189,18 @@ const memberNotFound = (organizationId: string, accountId: string): CliError =>
   )
 
 export class OrganizationService {
+  readonly #fetch: typeof globalThis.fetch | undefined
   readonly #request: AuthenticatedRequest
   readonly #scope: OrganizationScope
   readonly #signal: AbortSignal | undefined
+  readonly #timeoutMs: number
 
   constructor(options: OrganizationServiceOptions) {
+    this.#fetch = options.fetch
     this.#request = options.request
     this.#scope = options.scope
     this.#signal = options.signal
+    this.#timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   }
 
   async list(): Promise<NonNullable<ListOrganizationsOutput>> {
@@ -184,6 +217,248 @@ export class OrganizationService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.getOrganization({ path: { organizationId } }, options)
+      )
+    )
+  }
+
+  async checkDeletion(
+    organizationId: string
+  ): Promise<NonNullable<CheckOrganizationDeletionOutput>> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.checkOrganizationDeletion(
+          { path: { organizationId } },
+          options
+        )
+      )
+    )
+  }
+
+  async close(
+    organizationId: string,
+    expectedVersion: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<CloseOrganizationOutput> {
+    return await this.#execute((options) =>
+      this.#scope.closeOrganization(
+        {
+          body: { expectedVersion },
+          headers: { idempotencyKey },
+          path: { organizationId }
+        },
+        options
+      )
+    )
+  }
+
+  async transferOwnership(
+    organizationId: string,
+    newOwnerAccountId: string,
+    expectedVersion: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<TransferOrganizationOwnershipOutput> {
+    return await this.#execute((options) =>
+      this.#scope.transferOrganizationOwnership(
+        {
+          body: { expectedVersion, newOwnerAccountId },
+          headers: { idempotencyKey },
+          path: { organizationId }
+        },
+        options
+      )
+    )
+  }
+
+  async commitAvatar(
+    organizationId: string,
+    uploadId: string,
+    expectedVersion: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<CommitOrganizationAvatarOutput> {
+    return await this.#execute((options) =>
+      this.#scope.commitOrganizationAvatar(
+        {
+          body: { expectedVersion, uploadId },
+          headers: { idempotencyKey },
+          path: { organizationId }
+        },
+        options
+      )
+    )
+  }
+
+  async removeAvatar(
+    organizationId: string,
+    expectedVersion: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<RemoveOrganizationAvatarOutput> {
+    return await this.#execute((options) =>
+      this.#scope.removeOrganizationAvatar(
+        {
+          body: { expectedVersion },
+          headers: { idempotencyKey },
+          path: { organizationId }
+        },
+        options
+      )
+    )
+  }
+
+  // Asks for an upload, sends the image to it, and commits it at the
+  // organization's version. beforeCommit records the upload first, so a
+  // replay commits it instead of uploading again.
+  async uploadAvatar(
+    organizationId: string,
+    file: AvatarFile,
+    expectedVersion: string,
+    idempotencyKey: string = randomUUID(),
+    beforeCommit?: (uploadId: string) => Promise<void>
+  ): Promise<CommitOrganizationAvatarOutput> {
+    const upload: CreateOrganizationAvatarUploadOutput = await this.#execute(
+      (options) =>
+        this.#scope.createOrganizationAvatarUpload(
+          { body: { contentType: file.contentType }, path: { organizationId } },
+          options
+        )
+    )
+    await uploadAvatarFile(upload, file, {
+      ...(this.#fetch === undefined ? {} : { fetch: this.#fetch }),
+      protocolErrorCode: 'ORGANIZATION_PROTOCOL_ERROR',
+      ...(this.#signal === undefined ? {} : { signal: this.#signal }),
+      timeoutMs: this.#timeoutMs
+    })
+    await beforeCommit?.(upload.uploadId)
+    return await this.commitAvatar(
+      organizationId,
+      upload.uploadId,
+      expectedVersion,
+      idempotencyKey
+    )
+  }
+
+  async getSsoSubscription(organizationId: string): Promise<SsoSubscription> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.getSsoSubscription({ path: { organizationId } }, options)
+      )
+    )
+  }
+
+  async subscribeSso(
+    organizationId: string,
+    quote: SsoQuote,
+    idempotencyKey: string = randomUUID()
+  ): Promise<SubscribeSsoOutput> {
+    return await this.#execute((options) =>
+      this.#scope.subscribeSso(
+        {
+          body: quote,
+          headers: { idempotencyKey },
+          path: { organizationId }
+        },
+        options
+      )
+    )
+  }
+
+  async cancelSsoSubscription(
+    organizationId: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<CancelSsoSubscriptionOutput> {
+    return await this.#execute((options) =>
+      this.#scope.cancelSsoSubscription(
+        { headers: { idempotencyKey }, path: { organizationId } },
+        options
+      )
+    )
+  }
+
+  async getServiceIdentity(
+    organizationId: string,
+    serviceIdentityId: string
+  ): Promise<NonNullable<GetServiceIdentityOutput>> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.getServiceIdentity(
+          { path: { organizationId, serviceIdentityId } },
+          options
+        )
+      )
+    )
+  }
+
+  // The 201 holds the key, and the request's key, a UUID, lets a retry
+  // answer 200 without it. Errors leave the API's wording out of
+  // diagnostics.
+  async createServiceIdentityApiKey(
+    organizationId: string,
+    serviceIdentityId: string,
+    body: { expectedIdentityVersion: string; label: string },
+    idempotencyKey: string = randomUUID()
+  ): Promise<NonNullable<CreateServiceIdentityApiKeyOutput>> {
+    return responseBody(
+      await this.#execute(
+        (options) =>
+          this.#scope.createServiceIdentityApiKey(
+            {
+              body,
+              headers: { idempotencyKey },
+              path: { organizationId, serviceIdentityId }
+            },
+            options
+          ),
+        true
+      )
+    )
+  }
+
+  // The 201 holds the M2M client's secret, and the request's key, a UUID,
+  // lets a retry answer 200 without it. Errors leave the API's wording out of
+  // diagnostics.
+  async createServiceIdentityM2MClient(
+    organizationId: string,
+    serviceIdentityId: string,
+    body: { expectedIdentityVersion: string; label: string },
+    idempotencyKey: string = randomUUID()
+  ): Promise<NonNullable<CreateServiceIdentityM2MClientOutput>> {
+    return responseBody(
+      await this.#execute(
+        (options) =>
+          this.#scope.createServiceIdentityM2MClient(
+            {
+              body,
+              headers: { idempotencyKey },
+              path: { organizationId, serviceIdentityId }
+            },
+            options
+          ),
+        true
+      )
+    )
+  }
+
+  // The replaced secret keeps working for expirePreviousSecretIn seconds; 0
+  // stops it now. A retry with the same key answers secret null, and a new
+  // key rotates again.
+  async rotateServiceIdentityCredentialSecret(
+    organizationId: string,
+    serviceIdentityId: string,
+    credentialId: string,
+    expirePreviousSecretIn: number,
+    idempotencyKey: string = randomUUID()
+  ): Promise<NonNullable<RotateServiceIdentityCredentialSecretOutput>> {
+    return responseBody(
+      await this.#execute(
+        (options) =>
+          this.#scope.rotateServiceIdentityCredentialSecret(
+            {
+              body: { expirePreviousSecretIn },
+              headers: { idempotencyKey },
+              path: { credentialId, organizationId, serviceIdentityId }
+            },
+            options
+          ),
+        true
       )
     )
   }
@@ -234,6 +509,58 @@ export class OrganizationService {
         },
         options
       )
+    )
+  }
+
+  async getTenDlcBrandOtp(
+    organizationId: string,
+    brandId: string
+  ): Promise<NonNullable<GetTenDlcBrandOtpOutput>> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.getTenDlcBrandOtp(
+          { path: { brandId, organization_id: organizationId } },
+          options
+        )
+      )
+    )
+  }
+
+  async triggerTenDlcBrandOtp(
+    organizationId: string,
+    brandId: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<TriggerTenDlcBrandOtpOutput> {
+    return await this.#execute((options) =>
+      this.#scope.triggerTenDlcBrandOtp(
+        {
+          headers: { idempotencyKey },
+          path: { brandId, organization_id: organizationId }
+        },
+        options
+      )
+    )
+  }
+
+  // The code is a secret, so an error leaves the API's wording out of
+  // diagnostics.
+  async verifyTenDlcBrandOtp(
+    organizationId: string,
+    brandId: string,
+    otpPin: string,
+    idempotencyKey: string = randomUUID()
+  ): Promise<VerifyTenDlcBrandOtpOutput> {
+    return await this.#execute(
+      (options) =>
+        this.#scope.verifyTenDlcBrandOtp(
+          {
+            body: { otpPin },
+            headers: { idempotencyKey },
+            path: { brandId, organization_id: organizationId }
+          },
+          options
+        ),
+      true
     )
   }
 

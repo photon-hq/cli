@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +16,22 @@ export type Pass = 'environment' | 'first' | 'second'
 // photon login and run in each job of the test. The environment pass is a job
 // of its own: it signs in through the API token variable instead.
 export const PASSES: readonly Pass[] = ['first', 'second', 'environment']
+
+// The job that signs in through the API token variable runs the environment
+// pass; every other job runs the two login passes.
+export const jobPasses = (environmentKey: boolean): readonly Pass[] =>
+  environmentKey ? ['environment'] : ['first', 'second']
+
+// The start of every name a pass gives what it creates, different for every
+// job and pass, and short enough for a project slug (63 characters) with the
+// longest label a scenario adds. Every release's test since 3.0.0 derives it
+// this way, and the step that deletes what a job left derives it again from
+// the same run, target and pass, so it must not change.
+export const namePrefix = (run: string, target: string, pass: Pass): string =>
+  `photon-cli-test-${createHash('sha256')
+    .update(`${run} ${target} ${pass}`)
+    .digest('hex')
+    .slice(0, 12)}`
 
 /** The variable a production build reads its key from (config/cli.production.json). */
 export const API_TOKEN_VARIABLE = productionConfig.apiTokenVariable
@@ -73,7 +90,9 @@ export interface Invocation {
   exitCode?: number
   http?: HttpTiming[]
   note?: string
-  outcome: 'expected error' | 'failed' | 'passed'
+  // retried: a write Photon refused with a version conflict, written again
+  // after a new read (writeAtReadVersion).
+  outcome: 'expected error' | 'failed' | 'passed' | 'retried'
   scenario: string
 }
 
@@ -135,6 +154,16 @@ export interface ScenarioContext {
   readonly serviceKey: string
   sleep: (milliseconds: number) => Promise<void>
   value: (output: Output, path: string) => string
+  // A write at the version a read returns. The test's parallel jobs share one
+  // organization, so another job can write it between the two, and Photon
+  // then refuses the write with conflictCode. As Kubernetes' RetryOnConflict
+  // does, and as Photon's contract says to, it reads again and writes again,
+  // up to VERSION_CONFLICT_ATTEMPTS writes.
+  writeAtReadVersion: (
+    read: () => Promise<Output>,
+    write: (current: Output) => readonly string[],
+    conflictCode: string
+  ) => Promise<Output>
 }
 
 export interface Scenario {
@@ -170,6 +199,11 @@ class StepFailure extends Error {
 const INDEX_PATTERN = /^\d+$/u
 
 const MAXIMUM_MESSAGE_LENGTH = 300
+// Kubernetes' DefaultRetry, for a resource several clients change: 5 writes.
+const VERSION_CONFLICT_ATTEMPTS = 5
+// A random wait between writes, so jobs that conflicted don't write together
+// again.
+const VERSION_CONFLICT_WAIT_MS = 250
 const SECRET_PATTERN =
   /(pho_[a-z]+_|whsec_|sk_live_|sk_test_)[A-Za-z0-9._~-]+|(https?:\/\/\S*[?&](sig|signature|token|key|code)=)\S+/gu
 
@@ -463,14 +497,44 @@ export class ScenarioRun implements ScenarioContext {
     argv: readonly string[],
     options: PhotonOptions = {}
   ): Promise<Output> {
-    const invocation = await this.#invoke(argv, options, false)
-    if (invocation.outcome === 'failed') {
-      throw new StepFailure(invocation)
-    }
-    return {
-      command: invocation.command,
-      invocation,
-      json: this.#output(invocation, options.json !== false)
+    return this.#outputOf(
+      await this.#invoke(argv, options, false),
+      options.json !== false
+    )
+  }
+
+  async writeAtReadVersion(
+    read: () => Promise<Output>,
+    write: (current: Output) => readonly string[],
+    conflictCode: string
+  ): Promise<Output> {
+    let conflicted: Invocation | undefined
+    for (let attempt = 1; ; attempt += 1) {
+      let argv: readonly string[]
+      try {
+        // biome-ignore lint/performance/noAwaitInLoops: each write is at the version the read before it returned.
+        argv = write(await read())
+      } catch (error) {
+        if (conflicted !== undefined) {
+          conflicted.outcome = 'failed'
+          conflicted.note = `${conflictCode}, and the read to write it again failed`
+        }
+        throw error
+      }
+      const invocation = await this.#invoke(argv, {}, false)
+      const conflict =
+        invocation.outcome === 'failed' &&
+        invocation.error?.code === conflictCode
+      if (conflict && attempt === VERSION_CONFLICT_ATTEMPTS) {
+        invocation.note = `${conflictCode} on each of ${attempt.toString()} writes`
+      }
+      if (!conflict || attempt === VERSION_CONFLICT_ATTEMPTS) {
+        return this.#outputOf(invocation, true)
+      }
+      invocation.outcome = 'retried'
+      invocation.note = `${conflictCode}: another job wrote it after the read, so it was read and written again`
+      conflicted = invocation
+      await this.sleep(VERSION_CONFLICT_WAIT_MS * (1 + Math.random()))
     }
   }
 
@@ -633,6 +697,17 @@ export class ScenarioRun implements ScenarioContext {
   #declaration(command: string): ProductionTest | undefined {
     return this.#options.commands.find(({ path }) => path === command)
       ?.productionTest
+  }
+
+  #outputOf(invocation: Invocation, json: boolean): Output {
+    if (invocation.outcome === 'failed') {
+      throw new StepFailure(invocation)
+    }
+    return {
+      command: invocation.command,
+      invocation,
+      json: this.#output(invocation, json)
+    }
   }
 
   #fail(output: Output, note: string): never {

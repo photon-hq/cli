@@ -5,6 +5,7 @@ import type {
   GetOrganizationOauthClientOutput,
   ListOAuthGrantsInput,
   ListOAuthGrantsOutput,
+  ListOAuthScopesOutput,
   ListOrganizationOauthClientsOutput,
   PhotonNamespaces,
   PhotonRawNamespaces,
@@ -21,7 +22,6 @@ import {
   discoverOauthAuthorizationServer,
   type OauthAuthorizationServer
 } from './discovery.ts'
-import type { OauthScopeCatalog } from './scope-catalog.ts'
 
 type OrganizationNamespace = PhotonNamespaces['organizations']
 type RawOrganizationNamespace = PhotonRawNamespaces['organizations']
@@ -40,14 +40,11 @@ export type OauthScope = Pick<
 > &
   Pick<PhotonNamespaces['account'], 'listOAuthGrants' | 'revokeOAuthGrant'>
 
-// The SDK operation's signature. The CLI reads the scope list itself
-// (scope-catalog.ts) because Photon answers it in two forms.
-export interface OauthCatalogScope {
-  listOauthScopes: (
-    input: Record<string, never>,
-    options?: RequestOptions
-  ) => Promise<OauthScopeCatalog>
-}
+export type OauthCatalogScope = Pick<
+  PhotonNamespaces['auth'],
+  'listOAuthScopes'
+>
+export type OauthScopeCatalog = NonNullable<ListOAuthScopesOutput>
 export type OauthRawScope = Pick<
   RawOrganizationNamespace,
   'getOrganizationOauthClient'
@@ -143,7 +140,7 @@ export class OauthService {
 
   async listScopes(): Promise<OauthScopeCatalog> {
     try {
-      return await this.#catalog.listOauthScopes(
+      return await this.#catalog.listOAuthScopes(
         {},
         this.#signal === undefined ? undefined : { signal: this.#signal }
       )

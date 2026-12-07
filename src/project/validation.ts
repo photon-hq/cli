@@ -74,7 +74,8 @@ export const withoutApiKeySecrets = (value: string): string =>
 
 export const validateApiKeyId = (
   value: string,
-  args: readonly string[]
+  args: readonly string[],
+  step = 'Revoke the key by its ID'
 ): string => {
   const normalized = validateIdentifier(value, 'API key ID')
   if (API_KEY_CREDENTIAL_PATTERN.test(normalized)) {
@@ -83,7 +84,7 @@ export const validateApiKeyId = (
       {
         next: [
           {
-            description: 'Revoke the key by its ID',
+            description: step,
             run: [
               CLI_NAME,
               ...args.map((arg) => shellArgument(withoutApiKeySecrets(arg)))

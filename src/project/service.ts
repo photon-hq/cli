@@ -22,6 +22,7 @@ import type {
   GetWebhookDestinationOutput,
   GetWhatsappBusinessAccountOutput,
   ListBillingPlansOutput,
+  ListEmailRecommendationsOutput,
   ListInvoicesOutput,
   ListOperationsOutput,
   ListProjectApiKeysOutput,
@@ -35,16 +36,21 @@ import type {
   PhotonNamespaces,
   PhotonRawNamespaces,
   PreviewProjectChangeOutput,
+  QueryMessageMetricsInput,
+  QueryMessageMetricsOutput,
   RawResponse,
   RequestOptions,
   ResetAgentProfileAvatarOutput,
+  RetryWebhookDeliveryOutput,
   RevokeProjectApiKeyOutput,
   RotateWebhookSigningSecretOutput,
   UpdateAgentProfileOutput,
+  UpdateProjectApiKeyOutput,
   UpdateProjectOutput,
-  UpdateWebhookDestinationOutput
+  UpdateWebhookDestinationOutput,
+  UploadAttachmentOutput
 } from '@photon-ai/api'
-import { ApiError } from '@photon-ai/api'
+import { ApiError, ListEmailRecommendationsOutputSchema } from '@photon-ai/api'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { type PollClock, systemPollClock } from '../auth/device-flow.ts'
 import {
@@ -61,6 +67,7 @@ import {
 import {
   MAXIMUM_PAGINATION_LIMIT,
   MAXIMUM_PAGINATION_PAGES,
+  type Page,
   type PaginatedEnvelope,
   type PaginatedEnvelopeRequest,
   type PaginationOptions,
@@ -70,7 +77,11 @@ import {
 import { ID_FORMATS } from '../core/photon-id.ts'
 import { pollUntilSettled } from '../core/poll.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
-import { normalizeSdkError, responseBody } from '../core/sdk-error.ts'
+import {
+  apiProtocolError,
+  normalizeSdkError,
+  responseBody
+} from '../core/sdk-error.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { ApiKeyPermission, SmsPurchaseInput } from './api-contract.ts'
 import {
@@ -88,7 +99,19 @@ import {
 } from './telegram.ts'
 
 export type ProjectScope = PhotonNamespaces['projects']
+export type MessageMetricsQuery = QueryMessageMetricsInput['body']
 export type ProjectRawScope = PhotonRawNamespaces['projects']
+/**
+ * The operations the service calls through a client that doesn't validate
+ * responses strictly, because it reads their responses as a tolerant reader
+ * and checks what it reads itself.
+ */
+export interface ProjectTolerantScope {
+  readonly platforms: Pick<
+    ProjectScope['platforms'],
+    'listEmailRecommendations'
+  >
+}
 // Project collections and project billing mutations live under the project's
 // organization.
 export type ProjectOrganizationScope = Pick<
@@ -165,6 +188,8 @@ interface ProjectServiceOptions {
   scope: ProjectScope
   signal?: AbortSignal
   timeoutMs?: number
+  /** The scope's tolerant operations; the scope's own when it's left out. */
+  tolerantScope?: ProjectTolerantScope
 }
 
 const PROJECT_RESOURCE_PAGE_SIZE_LIMIT = 100
@@ -187,11 +212,25 @@ const PROJECT_SETUP_RETRY_AFTER_SECONDS = 2
 // A Retry-After of 0 would read the project again at once, for two minutes.
 const PROJECT_SETUP_MIN_RETRY_AFTER_SECONDS = 1
 const PROJECT_SETUP_WAIT_TIMEOUT_MS = 2 * 60 * 1000
+// The interval the attachments API sends with ATTACHMENT_NOT_READY, for one
+// that sends none, and how long a download waits for the file to be ready.
+const ATTACHMENT_READY_RETRY_AFTER_SECONDS = 5
+const ATTACHMENT_READY_WAIT_TIMEOUT_MS = 2 * 60 * 1000
 const RETRY_AFTER_SECONDS_PATTERN = /^\d+$/u
 const WHATSAPP_QUALITY_RATINGS = ['GREEN', 'RED', 'UNKNOWN', 'YELLOW'] as const
 const WHATSAPP_QUALITY_RATING_SET: ReadonlySet<string> = new Set(
   WHATSAPP_QUALITY_RATINGS
 )
+
+/** An Attachment's bytes, and the media type Photon served them with. */
+export interface AttachmentContent {
+  readonly bytes: Uint8Array
+  readonly contentType: string
+}
+
+type AttachmentDownloadAttempt =
+  | (AttachmentContent & { readonly ready: true })
+  | { readonly ready: false; readonly retryAfterSeconds: number }
 
 export type WhatsappBusinessQualityRating =
   (typeof WHATSAPP_QUALITY_RATINGS)[number]
@@ -801,6 +840,53 @@ const notModifiedUnexpected = <Result>(result: Result | undefined): Result => {
   return result
 }
 
+/**
+ * A page of email recommendations as Photon may serve it, each member read
+ * as unknown: the next-page token at the top level beside
+ * `domainObservations`, where its absence ends the list, or in `domainPage`
+ * beside `hasMore`, where the public contract the pinned SDK was built from
+ * has it.
+ */
+interface ServedEmailRecommendationPage {
+  readonly domainObservations?: unknown
+  readonly domainPage?: unknown
+  readonly nextPageToken?: unknown
+  readonly recommendations?: unknown
+}
+
+/** A page of email recommendations, read from either shape. */
+export interface EmailRecommendationPage {
+  /** The page as Photon served it. */
+  readonly document: object
+  readonly recommendations: NonNullable<ListEmailRecommendationsOutput>['recommendations']
+  /** The token for the next page; undefined on the last page. */
+  readonly token: string | undefined
+}
+
+const pageTokenValue = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined
+
+/**
+ * The page's next-page token: the top-level one when the page has the
+ * top-level shape, or else `domainPage`'s while its `hasMore` is true.
+ * Undefined on the last page, and on a page with neither shape.
+ */
+const emailRecommendationPageToken = (
+  page: ServedEmailRecommendationPage
+): string | undefined => {
+  if ('domainObservations' in page || 'nextPageToken' in page) {
+    return pageTokenValue(page.nextPageToken)
+  }
+  const { domainPage } = page
+  return typeof domainPage === 'object' &&
+    domainPage !== null &&
+    'hasMore' in domainPage &&
+    domainPage.hasMore === true &&
+    'nextPageToken' in domainPage
+    ? pageTokenValue(domainPage.nextPageToken)
+    : undefined
+}
+
 const paginationError = (message: string): CliError =>
   new CliError('PROJECT_PROTOCOL_ERROR', message)
 
@@ -821,6 +907,7 @@ export class ProjectService {
   readonly #scope: ProjectScope
   readonly #signal: AbortSignal | undefined
   readonly #timeoutMs: number
+  readonly #tolerantScope: ProjectTolerantScope
 
   constructor(options: ProjectServiceOptions) {
     this.#clock = options.clock ?? systemPollClock
@@ -833,6 +920,7 @@ export class ProjectService {
     this.#scope = options.scope
     this.#signal = options.signal
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+    this.#tolerantScope = options.tolerantScope ?? options.scope
   }
 
   async cancelOperation(
@@ -849,16 +937,11 @@ export class ProjectService {
 
   async commitAgentAvatar(
     projectId: string,
-    uploadId: string,
-    idempotencyKey: string = randomUUID()
+    uploadId: string
   ): Promise<CommitAgentProfileAvatarOutput> {
     return await this.#execute((options) =>
       this.#scope.agentProfile.commitAvatar(
-        {
-          body: { uploadId },
-          headers: { idempotencyKey },
-          path: { projectId }
-        },
+        { body: { uploadId }, path: { projectId } },
         options
       )
     )
@@ -1112,14 +1195,9 @@ export class ProjectService {
     return { ...terminal, resource }
   }
 
-  // Deletion is replayed naturally (by project ID), so each attempt sends a
-  // fresh Idempotency-Key.
   async delete(projectId: string): Promise<DeleteProjectOutput> {
     return await this.#execute((options) =>
-      this.#scope.delete(
-        { headers: { idempotencyKey: randomUUID() }, path: { projectId } },
-        options
-      )
+      this.#scope.delete({ path: { projectId } }, options)
     )
   }
 
@@ -1133,6 +1211,62 @@ export class ProjectService {
         options
       )
     )
+  }
+
+  /**
+   * Downloads an Attachment's bytes. While Photon answers ATTACHMENT_NOT_READY,
+   * asks again after each Retry-After, for up to two minutes.
+   */
+  async downloadAttachment(
+    projectId: string,
+    attachmentId: string
+  ): Promise<AttachmentContent> {
+    const deadline = this.#clock.now() + ATTACHMENT_READY_WAIT_TIMEOUT_MS
+    const attempt = async (): Promise<AttachmentDownloadAttempt> => {
+      try {
+        const response = await this.#execute((options) =>
+          this.#resourceRawScope().downloadAttachment(
+            { path: { attachmentId, id: projectId } },
+            options
+          )
+        )
+        return {
+          bytes: new Uint8Array(await response.data.arrayBuffer()),
+          contentType:
+            response.headers.get('content-type') ??
+            (response.data.type || 'application/octet-stream'),
+          ready: true
+        }
+      } catch (error) {
+        if (
+          !(error instanceof CliError) ||
+          error.code !== 'ATTACHMENT_NOT_READY'
+        ) {
+          throw error
+        }
+        const delaySeconds = Math.max(
+          1,
+          error.retryAfterSeconds ?? ATTACHMENT_READY_RETRY_AFTER_SECONDS
+        )
+        if (this.#clock.now() + delaySeconds * 1000 >= deadline) {
+          throw error
+        }
+        return { ready: false, retryAfterSeconds: delaySeconds }
+      }
+    }
+    const { bytes, contentType } = await pollUntilSettled({
+      clock: this.#clock,
+      initial: await attempt(),
+      isPending: (
+        result
+      ): result is Extract<AttachmentDownloadAttempt, { ready: false }> =>
+        !result.ready,
+      poll: attempt,
+      retryAfterSeconds: (result) =>
+        result.ready ? undefined : result.retryAfterSeconds,
+      ...(this.#signal === undefined ? {} : { signal: this.#signal })
+    })
+    return { bytes, contentType }
   }
 
   async get(projectId: string): Promise<NonNullable<GetProjectOutput>> {
@@ -1254,6 +1388,52 @@ export class ProjectService {
         )
       )
     )
+  }
+
+  /**
+   * One page of email recommendations. Its contract pages the domain
+   * observations, so pageSize counts domains, and the project and
+   * organization recommendations come on every page. The page is read as a
+   * tolerant reader, because the contract is moving its next-page token:
+   * the token from either place, and the recommendations, which the CLI
+   * shows, checked against the SDK's schema.
+   */
+  async listEmailRecommendations(
+    projectId: string,
+    pagination: { limit: number; pageToken?: string }
+  ): Promise<EmailRecommendationPage> {
+    const body = responseBody(
+      await this.#execute((options) =>
+        this.#tolerantScope.platforms.listEmailRecommendations(
+          {
+            path: { projectId },
+            query: {
+              pageSize: pagination.limit,
+              ...(pagination.pageToken === undefined
+                ? {}
+                : { pageToken: pagination.pageToken })
+            }
+          },
+          options
+        )
+      )
+    )
+    if (typeof body !== 'object' || body === null) {
+      throw apiProtocolError({ detail: 'The response was not a JSON object.' })
+    }
+    const page: ServedEmailRecommendationPage = body
+    const recommendations =
+      ListEmailRecommendationsOutputSchema.shape.recommendations.safeParse(
+        page.recommendations
+      )
+    if (!recommendations.success) {
+      throw apiProtocolError({ cause: recommendations.error })
+    }
+    return {
+      document: page,
+      recommendations: recommendations.data,
+      token: emailRecommendationPageToken(page)
+    }
   }
 
   async getWhatsappBusinessNumber(
@@ -1823,6 +2003,18 @@ export class ProjectService {
     )
   }
 
+  async queryMessageMetrics(
+    projectId: string,
+    query: MessageMetricsQuery
+  ): Promise<QueryMessageMetricsOutput> {
+    return await this.#execute((options) =>
+      this.#scope.queryMessageMetrics(
+        { body: query, path: { projectId } },
+        options
+      )
+    )
+  }
+
   // Invoices belong to the project's organization.
   async listInvoices(
     projectId: string,
@@ -1966,6 +2158,50 @@ export class ProjectService {
       response: { ...page, resources: senders.map(({ resource }) => resource) },
       senders
     }
+  }
+
+  async listDedicatedImessageLines(
+    projectId: string
+  ): Promise<PlatformResource[]> {
+    const resources = await this.#paginateAll<PlatformResource>({
+      errors: {
+        overflow: 'Photon returned more resources than requested.',
+        repeatedToken: 'Photon returned a repeated resource pagination token.',
+        tooManyPages: 'Photon returned too many resource pagination pages.'
+      },
+      maximumPageSize: RESOURCE_PAGE_SIZE_LIMIT,
+      request: async (pageToken) => {
+        const page = responseBody(
+          await this.#execute((options) =>
+            this.#scope.platforms.listResources(
+              {
+                path: { projectId },
+                query: {
+                  ability: 'imessage',
+                  pageSize: RESOURCE_PAGE_SIZE_LIMIT,
+                  ...(pageToken === undefined ? {} : { pageToken }),
+                  state: 'active',
+                  type: 'cosmos_line'
+                }
+              },
+              options
+            )
+          )
+        )
+        return {
+          items: page.resources,
+          ...(page.nextPageToken === undefined
+            ? {}
+            : { nextPageToken: page.nextPageToken })
+        }
+      }
+    })
+    return resources.filter(
+      (resource) =>
+        resource.type === 'cosmos_line' &&
+        resource.state.toLowerCase() === 'active' &&
+        resource.abilities.includes('imessage')
+    )
   }
 
   async listResources(
@@ -2546,12 +2782,21 @@ export class ProjectService {
   }
 
   async resetAgentAvatar(
-    projectId: string,
-    idempotencyKey: string = randomUUID()
+    projectId: string
   ): Promise<ResetAgentProfileAvatarOutput> {
     return await this.#execute((options) =>
-      this.#scope.agentProfile.resetAvatar(
-        { headers: { idempotencyKey }, path: { projectId } },
+      this.#scope.agentProfile.resetAvatar({ path: { projectId } }, options)
+    )
+  }
+
+  async updateApiKey(
+    projectId: string,
+    apiKeyId: string,
+    permissions: ApiKeyPermission[]
+  ): Promise<UpdateProjectApiKeyOutput> {
+    return await this.#execute((options) =>
+      this.#scope.updateProjectApiKey(
+        { body: { permissions }, path: { apiKeyId, projectId } },
         options
       )
     )
@@ -2559,15 +2804,24 @@ export class ProjectService {
 
   async revokeApiKey(
     projectId: string,
-    apiKeyId: string,
-    idempotencyKey: string = randomUUID()
+    apiKeyId: string
   ): Promise<RevokeProjectApiKeyOutput> {
     return await this.#execute((options) =>
       this.#scope.revokeProjectApiKey(
-        {
-          headers: { idempotencyKey },
-          path: { apiKeyId, projectId }
-        },
+        { path: { apiKeyId, projectId } },
+        options
+      )
+    )
+  }
+
+  async retryWebhookDelivery(
+    projectId: string,
+    destinationId: string,
+    eventId: string
+  ): Promise<RetryWebhookDeliveryOutput> {
+    return await this.#execute((options) =>
+      this.#scope.retryWebhookDelivery(
+        { body: { eventId }, path: { destinationId, projectId } },
         options
       )
     )
@@ -2593,36 +2847,20 @@ export class ProjectService {
     )
   }
 
-  async update(
-    projectId: string,
-    name: string,
-    idempotencyKey: string = randomUUID()
-  ): Promise<UpdateProjectOutput> {
+  async update(projectId: string, name: string): Promise<UpdateProjectOutput> {
     return await this.#execute((options) =>
-      this.#scope.update(
-        {
-          body: { name },
-          headers: { idempotencyKey },
-          path: { projectId }
-        },
-        options
-      )
+      this.#scope.update({ body: { name }, path: { projectId } }, options)
     )
   }
 
   async updateWebhookDestination(
     projectId: string,
     destinationId: string,
-    changes: WebhookDestinationChanges,
-    idempotencyKey: string = randomUUID()
+    changes: WebhookDestinationChanges
   ): Promise<UpdateWebhookDestinationOutput> {
     return await this.#execute((options) =>
       this.#scope.updateWebhookDestination(
-        {
-          body: changes,
-          headers: { idempotencyKey },
-          path: { destinationId, projectId }
-        },
+        { body: changes, path: { destinationId, projectId } },
         options
       )
     )
@@ -2630,16 +2868,11 @@ export class ProjectService {
 
   async updateAgentProfile(
     projectId: string,
-    changes: AgentProfileChanges,
-    idempotencyKey: string = randomUUID()
+    changes: AgentProfileChanges
   ): Promise<UpdateAgentProfileOutput> {
     return await this.#execute((options) =>
       this.#scope.agentProfile.update(
-        {
-          body: changes,
-          headers: { idempotencyKey },
-          path: { projectId }
-        },
+        { body: changes, path: { projectId } },
         options
       )
     )
@@ -2648,7 +2881,6 @@ export class ProjectService {
   async uploadAgentAvatar(
     projectId: string,
     fileOrPath: AvatarFile | string,
-    idempotencyKey: string = randomUUID(),
     beforeCommit?: (uploadId: string) => Promise<void>
   ): Promise<CommitAgentProfileAvatarOutput> {
     const file =
@@ -2672,11 +2904,25 @@ export class ProjectService {
     })
 
     await beforeCommit?.(upload.uploadId)
-    return await this.commitAgentAvatar(
-      projectId,
-      upload.uploadId,
-      idempotencyKey
+    return await this.commitAgentAvatar(projectId, upload.uploadId)
+  }
+
+  async uploadAttachment(
+    projectId: string,
+    file: File,
+    idempotencyKey: string = randomUUID()
+  ): Promise<UploadAttachmentOutput> {
+    const response = await this.#execute((options) =>
+      this.#resourceRawScope().uploadAttachment(
+        {
+          body: file,
+          headers: { idempotencyKey },
+          path: { id: projectId }
+        },
+        options
+      )
     )
+    return response.data
   }
 
   async #releaseWhatsappBusinessNumber(
@@ -2807,7 +3053,56 @@ export class ProjectService {
     projectId: string,
     resourceType: string
   ): Promise<ProvisioningOperation[]> {
-    const operations: ProvisioningOperation[] = []
+    const operations = await this.#paginateAll<ProvisioningOperation>({
+      errors: {
+        overflow: 'Photon returned more operations than requested.',
+        repeatedToken: 'Photon returned a repeated operation pagination token.',
+        tooManyPages: 'Photon returned too many operation pagination pages.'
+      },
+      maximumPageSize: RESOURCE_OPERATION_PAGE_SIZE_LIMIT,
+      request: async (pageToken) => {
+        const page = responseBody(
+          await this.#execute((options) =>
+            this.#scope.platforms.listOperations(
+              {
+                path: { projectId },
+                query: {
+                  pageSize: RESOURCE_OPERATION_PAGE_SIZE_LIMIT,
+                  ...(pageToken === undefined ? {} : { pageToken }),
+                  state: 'pending,running',
+                  type: 'resource.provision'
+                }
+              },
+              options
+            )
+          )
+        )
+        return {
+          items: page.operations,
+          ...(page.nextPageToken === undefined
+            ? {}
+            : { nextPageToken: page.nextPageToken })
+        }
+      }
+    })
+    return operations.filter(
+      (operation) =>
+        operation.resourceType === resourceType &&
+        operation.type === 'resource.provision' &&
+        isResourceOperationInProgress(operation.state)
+    )
+  }
+
+  async #paginateAll<Result>(options: {
+    errors: {
+      overflow: string
+      repeatedToken: string
+      tooManyPages: string
+    }
+    maximumPageSize: number
+    request: (pageToken: string | undefined) => Promise<Page<Result>>
+  }): Promise<Result[]> {
+    const items: Result[] = []
     const seenTokens = new Set<string>()
     let pageToken: string | undefined
     let pagesFetched = 0
@@ -2815,49 +3110,23 @@ export class ProjectService {
     while (pagesFetched < MAXIMUM_PAGINATION_PAGES) {
       if (pageToken !== undefined) {
         if (seenTokens.has(pageToken)) {
-          throw paginationError(
-            'Photon returned a repeated operation pagination token.'
-          )
+          throw paginationError(options.errors.repeatedToken)
         }
         seenTokens.add(pageToken)
       }
-      const page = responseBody(
-        // biome-ignore lint/performance/noAwaitInLoops: pagination requests are sequential by protocol.
-        await this.#execute((options) =>
-          this.#scope.platforms.listOperations(
-            {
-              path: { projectId },
-              query: {
-                pageSize: RESOURCE_OPERATION_PAGE_SIZE_LIMIT,
-                ...(pageToken === undefined ? {} : { pageToken }),
-                state: 'pending,running',
-                type: 'resource.provision'
-              }
-            },
-            options
-          )
-        )
-      )
+      // biome-ignore lint/performance/noAwaitInLoops: pagination requests are sequential by protocol.
+      const page = await options.request(pageToken)
       pagesFetched += 1
-      if (page.operations.length > RESOURCE_OPERATION_PAGE_SIZE_LIMIT) {
-        throw paginationError('Photon returned more operations than requested.')
+      if (page.items.length > options.maximumPageSize) {
+        throw paginationError(options.errors.overflow)
       }
-      operations.push(
-        ...page.operations.filter(
-          (operation) =>
-            operation.resourceType === resourceType &&
-            operation.type === 'resource.provision' &&
-            isResourceOperationInProgress(operation.state)
-        )
-      )
+      items.push(...page.items)
       if (page.nextPageToken === undefined) {
-        return operations
+        return items
       }
       pageToken = page.nextPageToken
     }
-    throw paginationError(
-      'Photon returned too many operation pagination pages.'
-    )
+    throw paginationError(options.errors.tooManyPages)
   }
 
   async #waitForProvisionedResource(

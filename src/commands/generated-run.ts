@@ -9,6 +9,7 @@ import {
   type CommandScope,
   detail,
   displayValue,
+  type ListPage,
   presentList,
   shellArgument,
   table
@@ -18,8 +19,19 @@ import { invalidInput } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { GeneratedIntent } from '../operation/types.ts'
 import { resolveOrganizationId } from '../organization/command-helpers.ts'
-import { resolveProjectId } from '../project/command-helpers.ts'
+import {
+  readRemovalFeeLine,
+  resolveProjectId
+} from '../project/command-helpers.ts'
+import { sendOn } from '../project/message.ts'
+import { platformResourcePhoneNumber } from '../project/presenter.ts'
+import {
+  lineReleaseRemovalFeeConsequence,
+  sumResourceRemovalFees
+} from '../project/removal-fee.ts'
 import { validatePagination } from '../project/validation.ts'
+import { warnIgnoredIdempotencyKey } from './args.ts'
+import { getSpace } from './generated/get-space.gen.ts'
 import {
   exactFormat,
   fieldLabel,
@@ -29,6 +41,7 @@ import {
   type GeneratedOperation,
   type GeneratedOption,
   type GeneratedParams,
+  type GeneratedShape,
   type GeneratedView,
   type GeneratedWrite
 } from './generated-command.ts'
@@ -48,6 +61,7 @@ import {
 type Fields = Record<string, unknown>
 
 const ACCEPTED = 202
+const NOT_FOUND = 404
 // The most a JSON value or a request body may take from a file or standard
 // input.
 const MAXIMUM_JSON_BYTES = 1024 * 1024
@@ -57,6 +71,9 @@ const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/gu
 const LOCATION_BASE = 'http://location.invalid'
 const FAILED = 'failed'
 const CANCELLED = 'cancelled'
+// The 404s a Location may answer before its first read, as a Message's can
+// for a moment after the 202.
+const UNSAVED_READS = 5
 const UPPER_THEN_LOWER = /^[A-Z][a-z]/u
 
 const PAGINATION_PROTOCOL = {
@@ -67,7 +84,35 @@ const PAGINATION_PROTOCOL = {
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const protocolError = (reason: string, cause?: unknown): CliError =>
+const isPlainFields = (value: unknown): value is Fields =>
+  isFields(value) && Object.getPrototypeOf(value) === Object.prototype
+
+// The SDK wraps a union member it doesn't know, such as a User on a platform
+// added after it was generated, as { platform: 'UNKNOWN', raw }, where raw is
+// the member as Photon sent it, with its own platform. No platform is
+// 'UNKNOWN'. The CLI prints what Photon sent.
+const isUnknownMember = (value: Fields): value is { raw: Fields } =>
+  Object.keys(value).length === 2 &&
+  value.platform === 'UNKNOWN' &&
+  isPlainFields(value.raw) &&
+  typeof value.raw.platform === 'string'
+
+const asSent = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(asSent)
+  }
+  if (!isPlainFields(value)) {
+    return value
+  }
+  if (isUnknownMember(value)) {
+    return asSent(value.raw)
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [key, asSent(field)])
+  )
+}
+
+export const protocolError = (reason: string, cause?: unknown): CliError =>
   new CliError(
     'API_PROTOCOL_ERROR',
     "Photon's response didn't match what this version of the CLI expects.",
@@ -127,21 +172,19 @@ export const parseJson = (flag: string, text: string): unknown => {
   }
 }
 
-// A JSON flag's value: inline, @path for a file, or @- for standard input.
-const jsonValue = async (
+/** A JSON flag's value: inline, @path for a file, or @- for standard input. */
+export const jsonValue = async (
   photon: PhotonCommandServices,
-  option: GeneratedOption,
+  flag: string,
   value: string,
   sources: Sources
-): Promise<unknown> => {
-  const flag = `--${option.name}`
-  return parseJson(
+): Promise<unknown> =>
+  parseJson(
     flag,
     value.startsWith(FILE_PREFIX)
       ? await readSource(photon, flag, value.slice(1), sources)
       : value
   )
-}
 
 // Whether an --input field's value is one its flag would take.
 const fits = (option: GeneratedOption, value: unknown): boolean => {
@@ -233,9 +276,48 @@ const checkBody = (
   }
 }
 
+// A body that's a choice of shapes takes one: the fields it gives are all
+// one shape's, and that shape's required fields are there.
+const checkShape = (
+  fields: readonly GeneratedOption[],
+  shapes: readonly GeneratedShape[],
+  body: Readonly<Fields>,
+  fromInput: boolean
+): void => {
+  const given = fields
+    .filter((option) => body[option.field] !== undefined)
+    .map(({ field }) => field)
+  if (
+    shapes.some(
+      (shape) =>
+        given.every((field) => shape.fields.includes(field)) &&
+        shape.required.every((field) => given.includes(field))
+    )
+  ) {
+    return
+  }
+  const named = (field: string) => {
+    const option = fields.find((candidate) => candidate.field === field)
+    return fromInput || option === undefined ? field : `--${option.name}`
+  }
+  const choices = shapes.map(({ fields: own, required }) => {
+    const optional = own.filter((field) => !required.includes(field))
+    return `${required.map(named).join(' and ')}${
+      optional.length === 0
+        ? ''
+        : ` (optionally ${optional.map(named).join(', ')})`
+    }`
+  })
+  throw invalidInput(
+    fromInput
+      ? `The --input body must have the fields of one of its shapes: ${choices.join('; or ')}.`
+      : `Give ${choices.join('; or ')}. Or give the whole body with --input.`
+  )
+}
+
 // The request body from the body flags, or whole from --input, never both,
-// with its required fields, its arrays' most items and its --input fields
-// checked.
+// with its required fields, its arrays' most items, its --input fields and
+// its shape checked.
 const bodyOf = async (
   photon: PhotonCommandServices,
   operation: GeneratedOperation,
@@ -249,6 +331,9 @@ const bodyOf = async (
   const given = fields.filter((option) => values[option.name] !== undefined)
   const sources: Sources = {}
   const input = values.input as string | undefined
+  if (input === undefined && given.length === 0 && write.body === 'optional') {
+    return
+  }
   let body: Fields
   if (input === undefined) {
     body = Object.fromEntries(
@@ -258,7 +343,12 @@ const bodyOf = async (
           return [
             option.field,
             option.type === 'json'
-              ? await jsonValue(photon, option, String(value), sources)
+              ? await jsonValue(
+                  photon,
+                  `--${option.name}`,
+                  String(value),
+                  sources
+                )
               : value
           ] as const
         })
@@ -280,6 +370,9 @@ const bodyOf = async (
     body = parsed
   }
   checkBody(fields, body, input !== undefined)
+  if (write.shapes !== undefined) {
+    checkShape(fields, write.shapes, body, input !== undefined)
+  }
   return Object.keys(body).length === 0 && write.body === 'optional'
     ? undefined
     : body
@@ -294,6 +387,21 @@ const scopeOf = async (
   }
   if (operation.scope?.kind === 'project') {
     return { project: await resolveProjectId(photon) }
+  }
+}
+
+// A project's path that also names its organization takes the project's
+// own, read only once the command is sure to send its request.
+const fillOrganization = async (
+  operation: GeneratedOperation,
+  photon: PhotonCommandServices,
+  path: Fields
+): Promise<void> => {
+  const { scope } = operation
+  if (scope?.organization !== undefined) {
+    path[scope.organization] = await photon.projects.organizationIdOf(
+      String(path[scope.field])
+    )
   }
 }
 
@@ -348,7 +456,10 @@ const rawCall = async (
   ) {
     throw protocolError('The SDK returned no HTTP response.')
   }
-  return response as unknown as RawResponse
+  return {
+    ...(response as unknown as RawResponse),
+    data: asSent(response.data)
+  }
 }
 
 // The path parameters a Location names, when its path is the template's.
@@ -413,14 +524,17 @@ interface Polled {
 
 type Running = Polled & { readonly running: true }
 
+// A failure's code and what it says: its detail, or a Message failure's
+// message.
 const problemOf = (work: Fields): { code?: string; detail?: string } => {
   const problem = work.error ?? work.failure
   if (!isFields(problem)) {
     return {}
   }
+  const says = problem.detail ?? problem.message
   return {
     ...(typeof problem.code === 'string' ? { code: problem.code } : {}),
-    ...(typeof problem.detail === 'string' ? { detail: problem.detail } : {})
+    ...(typeof says === 'string' ? { detail: says } : {})
   }
 }
 
@@ -483,11 +597,26 @@ const follow = async (
       isFields(work) && accepted.pending.includes(String(work[accepted.field])),
     work
   })
+  let unsaved = UNSAVED_READS
   const settled = await api.poll({
     initial: polled(response, response.data),
     isPending: (result: Polled): result is Running => result.running,
-    poll: async () => {
-      const next = await rawCall(api, poll, { path })
+    poll: async (previous) => {
+      let next: RawResponse
+      try {
+        next = await rawCall(api, poll, { path })
+      } catch (error) {
+        if (
+          unsaved > 0 &&
+          error instanceof CliError &&
+          error.httpStatus === NOT_FOUND
+        ) {
+          unsaved -= 1
+          return previous
+        }
+        throw error
+      }
+      unsaved = 0
       const { holder } = accepted
       return polled(
         next,
@@ -501,11 +630,13 @@ const follow = async (
   return settledResult(accepted, settled)
 }
 
-// Sends a write with its key. A 202's Location names the accepted work, which
-// the journal records as the remote operation and which, unless told not to
-// wait, is followed to the end. A response without a body, such as a 204, is
-// an empty object.
-const sendWrite = async (
+/**
+ * Sends a write with its key. A 202's Location names the accepted work, which
+ * the journal records as the remote operation and which, unless told not to
+ * wait, is followed to the end. A response without a body, such as a 204, is
+ * an empty object.
+ */
+export const sendWrite = async (
   api: ApiService,
   operation: GeneratedOperation,
   request: GeneratedInput,
@@ -578,16 +709,30 @@ const lowerFirst = (text: string): string =>
 // What a write does and the IDs it acts on, as hand-written deletes say it:
 // "delete webhook destination pho_whd_… in project pho_prj_…", or "change
 // plan for project ID pho_prj_… in organization pho_org_…".
+// A line a release names: the path field and value that hold its resource
+// ID, and its phone number.
+interface NamedLine {
+  readonly field: string
+  readonly id: string
+  readonly phoneNumber: string
+}
+
 const actionOf = (
   operation: GeneratedOperation,
   values: Readonly<Fields>,
-  scope: CommandScope | undefined
+  scope: CommandScope | undefined,
+  lead = lowerFirst(operation.description),
+  line?: NamedLine
 ): string => {
-  const ids = operation.arguments.map(({ name }) => String(values[name]))
+  const ids = operation.arguments
+    .filter(({ field }) => field !== line?.field)
+    .map(({ name }) => String(values[name]))
   const named = operation.options
     .filter(
-      ({ in: location, name }) =>
-        location === 'path' && values[name] !== undefined
+      ({ field, in: location, name }) =>
+        location === 'path' &&
+        field !== line?.field &&
+        values[name] !== undefined
     )
     .map(
       ({ field, name }) =>
@@ -601,7 +746,8 @@ const actionOf = (
         : ` in project ${scope.project}`
   }
   return [
-    lowerFirst(operation.description),
+    lead,
+    ...(line === undefined ? [] : [`${line.phoneNumber} (${line.id})`]),
     ...ids,
     ...(named.length === 0 ? [] : [`for ${named.join(', ')}`])
   ]
@@ -618,6 +764,34 @@ const scopeIds = (
   return 'org' in scope
     ? { organizationId: scope.org }
     : { projectId: scope.project }
+}
+
+// A list's response as it is with --json, and its items as a table of its
+// columns in text.
+const presentItems = (
+  photon: PhotonCommandServices,
+  operation: GeneratedOperation,
+  document: Fields,
+  itemKey: string,
+  page?: ListPage
+) => {
+  const listed = document[itemKey]
+  const items: unknown[] = Array.isArray(listed) ? listed : []
+  presentList(photon.output, {
+    document,
+    emptyMessage: `No ${fieldLabel(itemKey).toLowerCase()} found.`,
+    items,
+    lines: table(
+      photon.output,
+      operation.columns.map((column) => fieldLabel(column).toUpperCase()),
+      items.map((item) =>
+        operation.columns.map((column) =>
+          displayValue(isFields(item) ? item[column] : undefined)
+        )
+      )
+    ),
+    ...(page === undefined ? {} : { page })
+  })
 }
 
 const presentDetail = (
@@ -660,6 +834,131 @@ const viewCommandOf = (
   return words.map(shellArgument).join(' ')
 }
 
+/** The channel a send goes out on, what it costs, and its Space. */
+interface SentTo {
+  readonly channel: string
+  readonly cost?: string
+  readonly spaceId: string
+}
+
+// A send says the channel of the Space it goes to and what a send there
+// costs, as project message send does: "send an SMS in space pho_spc_…". It
+// looks the Space up only when it's going to ask.
+const channelOf = async (
+  photon: PhotonCommandServices,
+  write: GeneratedWrite,
+  body: Fields | undefined,
+  scope: CommandScope | undefined,
+  yes: unknown
+): Promise<SentTo | undefined> => {
+  const spaceId =
+    write.channel === undefined ? undefined : body?.[write.channel]
+  if (
+    yes === true ||
+    typeof spaceId !== 'string' ||
+    scope === undefined ||
+    !('project' in scope)
+  ) {
+    return
+  }
+  const space = fieldsOf(
+    asSent(
+      responseBody(
+        await photon.api.call((api, options) =>
+          getSpace.generated.call(
+            api,
+            { path: { id: scope.project, spaceId } },
+            options
+          )
+        )
+      )
+    )
+  )
+  if (typeof space.platform !== 'string') {
+    throw protocolError('The Space Photon returned has no platform.')
+  }
+  return { ...sendOn(space.platform), spaceId }
+}
+
+/**
+ * For a replayed generated write, what its question names as the first run's
+ * did: the recorded Space a send goes to and its channel, or the line a write
+ * on one line acts on, and what the write costs: a send's from its channel, a
+ * release's from the removal fee quoted on its line, and any other's from the
+ * name table.
+ */
+export const replayedWriteOf = async (
+  command: ConfirmingCommand,
+  intent: GeneratedIntent
+): Promise<{ readonly consequence?: string; readonly target?: string }> => {
+  const { generatedCommands } = await import('./generated/index.gen.ts')
+  const write = generatedCommands.find(
+    ({ generated }) => generated.operationId === intent.apiOperation
+  )?.generated.write
+  if (write === undefined || intent.projectId === undefined) {
+    return write?.cost === undefined ? {} : { consequence: write.cost }
+  }
+  const { body, path } = intent.request
+  const fields = isFields(path) ? path : {}
+  const scope = { project: intent.projectId }
+  const sent = await channelOf(
+    command.extensions.photon,
+    write,
+    isFields(body) ? body : undefined,
+    scope,
+    command.values.yes
+  )
+  const { line, removalFee } = await lineOf(command, write, fields, scope)
+  const lineId = write.line === undefined ? undefined : fields[write.line]
+  const named = line === undefined ? lineId : `${line.phoneNumber} (${line.id})`
+  let target: string | undefined
+  if (sent !== undefined) {
+    target = `, which sends ${sent.channel} in space ${sent.spaceId}`
+  } else if (typeof named === 'string') {
+    target = ` for line ${named}`
+  }
+  const consequence = sent?.cost ?? removalFee ?? write.cost
+  return {
+    ...(consequence === undefined ? {} : { consequence }),
+    ...(target === undefined ? {} : { target })
+  }
+}
+
+// A release names the line it releases by its phone number, and the removal
+// fee Photon quotes on it when the release charges that fee. It looks the
+// line up before it asks, and not with --yes.
+const lineOf = async (
+  command: ConfirmingCommand,
+  write: GeneratedWrite,
+  path: Readonly<Fields>,
+  scope: CommandScope | undefined
+): Promise<{ readonly line?: NamedLine; readonly removalFee?: string }> => {
+  const field = write.line
+  const id = field === undefined ? undefined : path[field]
+  if (
+    command.values.yes === true ||
+    field === undefined ||
+    typeof id !== 'string' ||
+    scope === undefined ||
+    !('project' in scope)
+  ) {
+    return {}
+  }
+  const resource =
+    write.removalFee === true
+      ? await readRemovalFeeLine(command, scope.project, id, scope)
+      : await command.extensions.photon.projects.getResource(scope.project, id)
+  const phoneNumber = platformResourcePhoneNumber(resource)
+  const fees =
+    write.removalFee === true ? sumResourceRemovalFees([resource]) : undefined
+  return {
+    ...(phoneNumber === undefined ? {} : { line: { field, id, phoneNumber } }),
+    ...(fees === undefined
+      ? {}
+      : { removalFee: lineReleaseRemovalFeeConsequence(fees) })
+  }
+}
+
 const runWrite = async (
   context: Parameters<CommandRunner<GeneratedParams>>[0],
   operation: GeneratedOperation,
@@ -668,19 +967,43 @@ const runWrite = async (
 ): Promise<void> => {
   const { photon } = context.extensions
   const values = context.values as Readonly<Fields>
+  if (write.ignoredIdempotencyKey === true) {
+    warnIgnoredIdempotencyKey(
+      photon.output,
+      values.idempotencyKey as string | undefined
+    )
+  }
   const scope = await scopeOf(operation, photon)
   const { path, query } = inputOf(operation, values, scope)
-  const action = actionOf(operation, values, scope)
+  const sent = await channelOf(photon, write, body, scope, values.yes)
+  const { line, removalFee } = await lineOf(
+    context as unknown as ConfirmingCommand,
+    write,
+    path,
+    scope
+  )
+  const action = actionOf(
+    operation,
+    values,
+    scope,
+    sent === undefined
+      ? undefined
+      : `send ${sent.channel} in space ${sent.spaceId}`,
+    line
+  )
+  const consequence = sent?.cost ?? removalFee ?? write.cost
   if (
     write.confirm &&
     !(await confirmRiskyAction(context as unknown as ConfirmingCommand, {
       action,
+      ...(consequence === undefined ? {} : { consequence }),
       ...(scope === undefined ? {} : { scope })
     }))
   ) {
     cancelled(photon)
     return
   }
+  await fillOrganization(operation, photon, path)
   const request = requestOf(path, query, body)
   const intent: GeneratedIntent = {
     apiOperation: operation.operationId,
@@ -738,21 +1061,29 @@ export const runner =
           )
     const scope = await scopeOf(operation, photon)
     const { path, query } = inputOf(operation, values, scope)
+    await fillOrganization(operation, photon, path)
     const call = async (pageQuery: Fields = {}): Promise<Fields> =>
       fieldsOf(
-        responseBody(
-          await photon.api.call((api, options) =>
-            operation.call(
-              api,
-              requestOf(path, { ...query, ...pageQuery }),
-              options
+        asSent(
+          responseBody(
+            await photon.api.call((api, options) =>
+              operation.call(
+                api,
+                requestOf(path, { ...query, ...pageQuery }),
+                options
+              )
             )
           )
         )
       )
 
     if (operation.paging === undefined || pagination === undefined) {
-      presentDetail(photon, operation, await call())
+      const result = await call()
+      if (operation.items === undefined) {
+        presentDetail(photon, operation, result)
+      } else {
+        presentItems(photon, operation, result, operation.items)
+      }
       return
     }
 
@@ -772,25 +1103,10 @@ export const runner =
       },
       PAGINATION_PROTOCOL
     )
-    const items = result[itemKey] ?? []
-    presentList(photon.output, {
-      document: result,
-      emptyMessage: `No ${fieldLabel(itemKey).toLowerCase()} found.`,
-      items,
-      lines: table(
-        photon.output,
-        operation.columns.map((column) => fieldLabel(column).toUpperCase()),
-        items.map((item) =>
-          operation.columns.map((column) =>
-            displayValue(isFields(item) ? item[column] : undefined)
-          )
-        )
-      ),
-      page: {
-        command: context,
-        inDocument: true,
-        ...(scope === undefined ? {} : { scope }),
-        token: result.nextPageToken
-      }
+    presentItems(photon, operation, result, itemKey, {
+      command: context,
+      inDocument: true,
+      ...(scope === undefined ? {} : { scope }),
+      token: result.nextPageToken
     })
   }

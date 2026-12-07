@@ -15,14 +15,6 @@ export const changePlan = generatedCommand({
   "operationId": "changePlan",
   "options": [
     {
-      "description": "The project being billed.",
-      "field": "projectId",
-      "in": "path",
-      "name": "project-id",
-      "required": true,
-      "type": "string"
-    },
-    {
       "description": "Category slug, e.g. analytics or messaging.",
       "field": "category",
       "in": "body",
@@ -47,8 +39,9 @@ export const changePlan = generatedCommand({
     }
   ],
   "scope": {
-    "field": "organizationId",
-    "kind": "organization"
+    "field": "projectId",
+    "kind": "project",
+    "organization": "organizationId"
   },
   "write": {
     "accepted": {

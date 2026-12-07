@@ -73,8 +73,11 @@ export const displayValue = (value: unknown): string => {
     return '—'
   }
   if (Array.isArray(value)) {
-    return value.length === 0
-      ? '—'
+    if (value.length === 0) {
+      return '—'
+    }
+    return value.some((item) => typeof item === 'object' && item !== null)
+      ? inert(JSON.stringify(value))
       : value.map((item) => inert(String(item))).join(', ')
   }
   if (typeof value === 'object') {
@@ -364,6 +367,7 @@ const nextPageCommand = (page: ListPage, token: string): string => {
     scope: page.scope,
     without: [
       PAGE_TOKEN_ARG,
+      // biome-ignore lint/suspicious/noUnnecessaryConditions: Biome ignores noUncheckedIndexedAccess (biomejs/biome#11277); TypeScript types this as possibly undefined.
       ...[args[PAGE_TOKEN_ARG]?.conflicts ?? []].flat(),
       ...conflicting
     ]

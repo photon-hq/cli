@@ -4,6 +4,7 @@ import {
   type CommitAccountProfilePictureOutput,
   type CreateAccountProfilePictureUploadOutput,
   type CreateAccountServiceKeyOutput,
+  type DeleteAccountOutput,
   type GetAccountOutput,
   type ListAccountServiceKeysOutput,
   type PhotonNamespaces,
@@ -56,6 +57,7 @@ export type AccountScope = Pick<
   AccountNamespace,
   | 'commitProfilePicture'
   | 'createProfilePictureUpload'
+  | 'delete'
   | 'get'
   | 'resetProfilePicture'
   | 'update'
@@ -260,6 +262,27 @@ export class AccountService {
     )
   }
 
+  async delete(): Promise<DeleteAccountOutput> {
+    return await this.run((options) => this.#account.delete({}, options))
+  }
+
+  /**
+   * Removes the local session of the account just deleted, as a request that
+   * finds the account deleted does. A run with a key from the environment
+   * leaves the stored session alone, since it can be another account's.
+   */
+  async removeDeletedSession(): Promise<boolean> {
+    if (this.#environmentKey !== undefined) {
+      return false
+    }
+    return await this.#repository.withLock(
+      async () =>
+        (await this.#repository.removeSessionLocked(false, this.#signal))
+          .removed,
+      this.#signal
+    )
+  }
+
   async createServiceKey(
     input: AccountServiceKeyCreateInput,
     idempotencyKey: string = randomUUID()
@@ -429,9 +452,7 @@ export class AccountService {
       isDeletedAccount(error) &&
       this.#environmentKey === undefined
     ) {
-      await this.#repository.withLock(async () => {
-        await this.#repository.removeSessionLocked(false, this.#signal)
-      }, this.#signal)
+      await this.removeDeletedSession()
       throw copyCliError(
         apiProblemError(error, sensitive),
         {},

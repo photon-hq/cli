@@ -16,6 +16,7 @@ import type {
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import type { Declared } from './golden/support.ts'
@@ -346,6 +347,7 @@ describe('generated project webhook SDK integration', () => {
       'sdk-webhook-edit'
     ])
     expect(edited.output).toMatchObject({ destinationId, status: 'disabled' })
+    expect(edited.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
 
     const rotated = await invoke([
       'project',
@@ -460,7 +462,10 @@ describe('generated project webhook SDK integration', () => {
       enabledEvents: ['message.created', 'message.updated'],
       status: 'disabled'
     })
-    expect(patchRequest?.headers['idempotency-key']).toBe('sdk-webhook-edit')
+    // The CLI sends no key, and the contract takes none.
+    const patchKey = patchRequest?.headers['idempotency-key']
+    expect(patchKey).not.toBe('sdk-webhook-edit')
+    expect(patchKey).toBeUndefined()
 
     const rotationRequest = captured.find(({ pathname }) =>
       pathname.endsWith('/secret-rotations')

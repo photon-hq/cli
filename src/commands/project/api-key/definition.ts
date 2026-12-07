@@ -1,6 +1,11 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { apiKeyIdArgument } from '../../../core/photon-id.ts'
-import { idempotencyKeyArg, yesArg } from '../../args.ts'
+import {
+  idempotencyKeyArg,
+  ignoredIdempotencyKeyArg,
+  yesArg
+} from '../../args.ts'
+import { beta } from '../../beta.ts'
 import { runs, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
@@ -40,11 +45,28 @@ const revokeArgs = {
     parse: apiKeyIdArgument,
     type: 'positional'
   },
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   yes: yesArg
 } as const
 
+const editArgs = {
+  'api-key-id': {
+    description: 'API key ID to change',
+    parse: apiKeyIdArgument,
+    type: 'positional'
+  },
+  idempotencyKey: ignoredIdempotencyKeyArg,
+  permission: {
+    description:
+      'Permission the key keeps or gets (repeatable). The key ends up with exactly these',
+    multiple: true,
+    required: true,
+    type: 'string'
+  }
+} as const
+
 export type ApiKeyCreateParams = PhotonCommandParams<typeof createArgs>
+export type ApiKeyEditParams = PhotonCommandParams<typeof editArgs>
 export type ApiKeyRevokeParams = PhotonCommandParams<typeof revokeArgs>
 
 const listDefinition = defineWithTypes<ApiKeyListParams>()({
@@ -56,6 +78,13 @@ const createDefinition = defineWithTypes<ApiKeyCreateParams>()({
   args: createArgs,
   description: 'Create a project API key',
   name: 'create',
+  toKebab: true
+})
+
+const editDefinition = defineWithTypes<ApiKeyEditParams>()({
+  args: editArgs,
+  description: 'Change the permissions of a project API key',
+  name: 'edit',
   toKebab: true
 })
 
@@ -75,6 +104,15 @@ export const apiKeyCommand = defineWithTypes<PhotonCommandParams>()({
       lazyWithTypes<ApiKeyCreateParams>()(
         async () => (await import('./run.ts')).runCreate,
         createDefinition
+      )
+    ),
+    edit: tested(
+      runs,
+      beta(
+        lazyWithTypes<ApiKeyEditParams>()(
+          async () => (await import('./run.ts')).runEdit,
+          editDefinition
+        )
       )
     ),
     list: tested(

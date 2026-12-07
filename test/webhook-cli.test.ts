@@ -595,9 +595,7 @@ describe('project webhook CLI', () => {
       '--event',
       'message.updated',
       '--status',
-      'disabled',
-      '--idempotency-key',
-      'webhook-edit'
+      'disabled'
     ])
     expect(JSON.parse(edited.stdout)).toMatchObject({
       description: null,
@@ -612,7 +610,6 @@ describe('project webhook CLI', () => {
           enabledEvents: ['message.updated'],
           status: 'disabled'
         },
-        headers: { idempotencyKey: 'webhook-edit' },
         path: { destinationId, projectId: 'pho_prj_00000000000000000000000001' }
       },
       undefined

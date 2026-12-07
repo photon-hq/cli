@@ -4,6 +4,8 @@ import {
   type CreateAccountProfilePictureUploadOutput,
   type CreateAccountServiceKeyOutput,
   CreateAccountServiceKeyOutputSchema,
+  type DeleteAccountOutput,
+  DeleteAccountOutputSchema,
   type GetAccountOutput,
   GetAccountOutputSchema,
   type ListAccountServiceKeysOutput,
@@ -51,6 +53,11 @@ const account = {
   pictureUrl: 'https://images.example.test/accounts/ada.png',
   updatedAt
 } satisfies Declared<GetAccountOutput>
+
+const deletedAccount = withNewField({
+  ...account,
+  deletedAt: updatedAt
+} satisfies Declared<DeleteAccountOutput>)
 
 const editedAccount = withNewField({
   ...account,
@@ -312,5 +319,12 @@ export const ACCOUNT_GOLDENS: readonly GoldenCase[] = [
     },
     schema: ServiceKeyRevocationSchema,
     shows: `Revoked account service key ${SERVICE_KEY_ID}.`
+  }),
+  printsResponse({
+    args: ['--yes'],
+    command: 'account delete',
+    route: { body: deletedAccount, method: 'DELETE', path: '/v1/account' },
+    schema: DeleteAccountOutputSchema,
+    shows: `Deleted account ${account.email}.`
   })
 ]

@@ -104,7 +104,8 @@ describe('CLI HTTP debug integration', () => {
         502,
         {
           'content-type': 'application/problem+json',
-          'retry-after': '60',
+          // Longer than the SDK waits for, so it answers without a retry.
+          'retry-after': '61',
           'set-cookie': 'session=private-cookie',
           'x-request-id': 'request_payment_debug'
         }
@@ -173,7 +174,7 @@ describe('CLI HTTP debug integration', () => {
                   },
                   headers: {
                     'content-type': 'application/problem+json',
-                    'retry-after': '60',
+                    'retry-after': '61',
                     'x-request-id': 'request_payment_debug'
                   },
                   requestId: 'request_payment_debug',
@@ -187,7 +188,7 @@ describe('CLI HTTP debug integration', () => {
         },
         problem: expect.objectContaining({ status: 502 }),
         requestId: 'request_payment_debug',
-        retryAfterSeconds: 60
+        retryAfterSeconds: 61
       }
     })
     const diagnostics = stderr.value()

@@ -326,6 +326,69 @@ describe('sanitized HTTP diagnostics', () => {
     })
   })
 
+  test('redacts a Photon App client assertion and a Service Identity API key', async () => {
+    const assertion = 'eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhcHAifQ.c2lnbmF0dXJl'
+    const apiKey = 'service-identity-api-key-value'
+    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
+    const debugFetch = recorder.wrap((input) =>
+      Promise.resolve(
+        String(input).includes('/credentials/api-keys')
+          ? Response.json(
+              { id: 'pho_scred_01h455vb4pex5vsknk084sn02q', secret: apiKey },
+              { status: 201 }
+            )
+          : Response.json(
+              {
+                code: 'APP_INSTALLATION_ASSERTION_INVALID',
+                status: 401,
+                title: 'Unauthorized',
+                type: 'about:blank'
+              },
+              { status: 401 }
+            )
+      )
+    )
+    const json = { 'content-type': 'application/json' }
+
+    await debugFetch(`${API_ORIGIN}/v1/installation-requests`, {
+      body: JSON.stringify({
+        appId: 'pho_app_01h455vb4pex5vsknk084sn02q',
+        clientAssertion: assertion,
+        redirectUri: 'https://app.example.test/callback',
+        state: 'opaque-state'
+      }),
+      headers: json,
+      method: 'POST'
+    })
+    await debugFetch(`${API_ORIGIN}/v1/installation-requests/redeem`, {
+      body: JSON.stringify({ clientAssertion: assertion, code: 'one-time' }),
+      headers: json,
+      method: 'POST'
+    })
+    await debugFetch(
+      `${API_ORIGIN}/v1/organizations/pho_org_00000000000000000000000001/service-identities/pho_si_01h455vb4pex5vsknk084sn02q/credentials/api-keys`,
+      {
+        body: JSON.stringify({ expectedIdentityVersion: '4', label: 'CI' }),
+        headers: json,
+        method: 'POST'
+      }
+    )
+    await recorder.settle()
+
+    const trace = recorder.snapshot()
+    expect(JSON.stringify(trace)).not.toContain(assertion)
+    expect(JSON.stringify(trace)).not.toContain('one-time')
+    expect(JSON.stringify(trace)).not.toContain(apiKey)
+    expect(trace?.exchanges[0]?.request.body).toEqual({
+      kind: 'json',
+      value: '[REDACTED]'
+    })
+    expect(trace?.exchanges[0]?.response?.body).toMatchObject({
+      kind: 'json',
+      value: { code: 'APP_INSTALLATION_ASSERTION_INVALID' }
+    })
+  })
+
   test('captures useful JSON exchanges without consuming bodies or exposing credentials', async () => {
     const requestBody = {
       apiKey: 'private-api-key-body',

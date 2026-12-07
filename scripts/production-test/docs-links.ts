@@ -106,6 +106,7 @@ export const productionDocsLinks = async (
   })
   const cli = docsLinks(bundled.outputFiles.map(({ text }) => text).join('\n'))
   const sdk = docsLinks(
+    // biome-ignore lint/suspicious/noUnnecessaryConditions: Biome ignores noUncheckedIndexedAccess (biomejs/biome#11277); TypeScript types this as possibly undefined.
     await scriptsIn(join(source, MODULES, aliases[SDK] ?? SDK))
   )
   return [

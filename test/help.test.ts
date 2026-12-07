@@ -323,6 +323,33 @@ describe('help', () => {
     )
   })
 
+  test('leaves --idempotency-key out of the help of a command whose request is safe to send again, and keeps it for one that takes a key', async () => {
+    for (const path of [
+      ['project', 'edit'],
+      ['project', 'agent-profile', 'edit'],
+      ['project', 'agent-profile', 'avatar', 'upload'],
+      ['project', 'agent-profile', 'avatar', 'reset'],
+      ['project', 'api-key', 'edit'],
+      ['project', 'api-key', 'revoke'],
+      ['project', 'webhook', 'edit'],
+      ['project', 'webhook', 'retry']
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each help is printed by its own run.
+      const help = (await runSignedOut([...path, '--help'])).printed
+      expect(help, path.join(' ')).toContain('OPTIONS:')
+      expect(help, path.join(' ')).not.toContain('--idempotency-key')
+    }
+    for (const path of [
+      ['project', 'api-key', 'create'],
+      ['project', 'webhook', 'create'],
+      ['project', 'webhook', 'rotate-secret']
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each help is printed by its own run.
+      const help = (await runSignedOut([...path, '--help'])).printed
+      expect(help, path.join(' ')).toContain('--idempotency-key')
+    }
+  })
+
   test('writes [OPTIONS], never <OPTIONS>, on the usage line of every command, and names only its required options', async () => {
     const commands = allCommands()
     expect(commands.map(([path]) => path)).toContainEqual(['project', 'list'])

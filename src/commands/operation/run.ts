@@ -10,6 +10,16 @@ import type {
   OperationView
 } from '../../operation/service.ts'
 import {
+  isServiceIdentityApiKey,
+  isServiceIdentityM2MClient,
+  SERVICE_IDENTITY_API_KEY_SECRET_WARNING,
+  SERVICE_IDENTITY_M2M_CLIENT_SECRET_WARNING,
+  serviceIdentityApiKeyDetails,
+  serviceIdentityCredentialSecretRotationDetails,
+  serviceIdentityM2MClientDetails
+} from '../../organization/presenter.ts'
+import { sendOn } from '../../project/message.ts'
+import {
   API_KEY_SECRET_WARNING,
   apiKeyCreationDetails,
   isApiKeyCreationResult,
@@ -28,7 +38,13 @@ import {
   SERVICE_KEY_SECRET_WARNING,
   serviceKeyCreationDetails
 } from '../account/service-key/run.ts'
-import { cancelled, confirmRiskyAction } from '../helpers.ts'
+import {
+  type ConfirmingCommand,
+  cancelled,
+  confirmRiskyAction,
+  type RiskyAction,
+  removeDeletedAccountSession
+} from '../helpers.ts'
 import type {
   OperationListParams,
   OperationRemoveParams,
@@ -46,18 +62,27 @@ const INPUT_LABELS: Record<string, string> = {
   campaignId: 'Campaign ID',
   category: 'Category',
   changes: 'Changes',
+  clientId: 'Client ID',
   contentType: 'Content type',
+  credentialId: 'Credential ID',
   description: 'Description',
   destinationId: 'Webhook destination ID',
   email: 'Email',
   enabledEvents: 'Enabled events',
+  expectedAmount: 'Quoted amount',
+  expectedCurrency: 'Quoted currency',
+  expectedCurrentPeriodEnd: 'Quoted period end',
+  expectedIdentityVersion: 'Service Identity version',
   expectedVersion: 'Expected profile version',
+  expirePreviousSecretIn: 'Previous secret lifetime (seconds)',
   expiresAt: 'API key expiration',
   fileName: 'File',
   input: 'Input',
   inputDigest: 'Normalized input SHA-256',
   invitationId: 'Invitation',
+  label: 'Label',
   name: 'Name',
+  newOwnerAccountId: 'New Owner',
   overlapSeconds: 'Secret overlap seconds',
   phase: 'Recovery phase',
   planCode: 'Plan code',
@@ -66,6 +91,7 @@ const INPUT_LABELS: Record<string, string> = {
   projectId: 'Project',
   resourceId: 'Resource',
   role: 'Role',
+  serviceIdentityId: 'Service Identity',
   serviceKeyId: 'Account service key ID',
   status: 'Status',
   tokenStored: 'Token stored',
@@ -181,6 +207,116 @@ const presentApiKeyCreationReplay = async (
     ...apiKeyCreationDetails(photon.output, result.result, 'Recovered API key')
   ]
   photon.output.warning(API_KEY_SECRET_WARNING)
+  await deliverReplay(photon, result, human)
+  return true
+}
+
+const presentServiceIdentityApiKeyCreationReplay = async (
+  photon: PhotonCommandServices,
+  result: OperationReplayResult
+): Promise<boolean> => {
+  if (result.operation.kind !== 'service-identity-api-key.create') {
+    return false
+  }
+  if (!isServiceIdentityApiKey(result.result)) {
+    throw new CliError(
+      'ORGANIZATION_PROTOCOL_ERROR',
+      'Photon returned an invalid organization response.',
+      {
+        debugSafe: false,
+        detail:
+          'The replay result did not contain a safe Service Identity API key.',
+        exitCode: 1
+      }
+    )
+  }
+  const human = [
+    replayedMessage(photon, result),
+    ...serviceIdentityApiKeyDetails(
+      photon.output,
+      result.result,
+      'Recovered API key'
+    )
+  ]
+  if (result.result.secret !== null) {
+    photon.output.warning(SERVICE_IDENTITY_API_KEY_SECRET_WARNING)
+  }
+  await deliverReplay(photon, result, human)
+  return true
+}
+
+const presentServiceIdentityM2MClientCreationReplay = async (
+  photon: PhotonCommandServices,
+  result: OperationReplayResult
+): Promise<boolean> => {
+  if (result.operation.kind !== 'service-identity-m2m-client.create') {
+    return false
+  }
+  if (!isServiceIdentityM2MClient(result.result)) {
+    throw new CliError(
+      'ORGANIZATION_PROTOCOL_ERROR',
+      'Photon returned an invalid organization response.',
+      {
+        debugSafe: false,
+        detail:
+          'The replay result did not contain a safe Service Identity M2M client.',
+        exitCode: 1
+      }
+    )
+  }
+  const human = [
+    replayedMessage(photon, result),
+    ...serviceIdentityM2MClientDetails(
+      photon.output,
+      result.result,
+      'Recovered M2M client'
+    )
+  ]
+  if (result.result.secret !== null) {
+    photon.output.warning(SERVICE_IDENTITY_M2M_CLIENT_SECRET_WARNING)
+  }
+  await deliverReplay(photon, result, human)
+  return true
+}
+
+// The dispatch fails unless Photon returned the new secret, so a result here
+// holds it: the first attempt's answer never arrived, and the replay made the
+// rotation.
+const presentServiceIdentityCredentialSecretRotationReplay = async (
+  photon: PhotonCommandServices,
+  operation: OperationView,
+  result: OperationReplayResult
+): Promise<boolean> => {
+  if (result.operation.kind !== 'service-identity-credential-secret.rotate') {
+    return false
+  }
+  const { credentialId, expirePreviousSecretIn } = operation.input
+  if (
+    !('secret' in result.result) ||
+    typeof result.result.secret !== 'string' ||
+    typeof credentialId !== 'string'
+  ) {
+    throw new CliError(
+      'ORGANIZATION_PROTOCOL_ERROR',
+      'Photon returned an invalid organization response.',
+      {
+        debugSafe: false,
+        detail:
+          'The replay result did not contain a safe rotated M2M client secret.',
+        exitCode: 1
+      }
+    )
+  }
+  const human = [
+    replayedMessage(photon, result),
+    ...serviceIdentityCredentialSecretRotationDetails(
+      photon.output,
+      credentialId,
+      result.result.secret,
+      expirePreviousSecretIn === 0
+    )
+  ]
+  photon.output.warning(SERVICE_IDENTITY_M2M_CLIENT_SECRET_WARNING)
   await deliverReplay(photon, result, human)
   return true
 }
@@ -396,6 +532,21 @@ const presentSpecialReplay = async (
   if (await presentApiKeyCreationReplay(photon, result)) {
     return true
   }
+  if (await presentServiceIdentityApiKeyCreationReplay(photon, result)) {
+    return true
+  }
+  if (await presentServiceIdentityM2MClientCreationReplay(photon, result)) {
+    return true
+  }
+  if (
+    await presentServiceIdentityCredentialSecretRotationReplay(
+      photon,
+      operation,
+      result
+    )
+  ) {
+    return true
+  }
   if (await presentWebhookDestinationCreationReplay(photon, result)) {
     return true
   }
@@ -408,6 +559,11 @@ const presentSpecialReplay = async (
     return true
   }
   if (presentWhatsappBusinessNumberDeleteReplay(photon, result)) {
+    return true
+  }
+  if (result.operation.kind === 'account.delete') {
+    photon.output.success(result, replayedMessage(photon, result))
+    await removeDeletedAccountSession(photon)
     return true
   }
   return await presentAccountServiceKeyRevokeReplay(photon, result)
@@ -470,6 +626,47 @@ export const runView: CommandRunner<OperationViewParams> = async (context) => {
   )
 }
 
+// A replayed send can send the message, so it asks as the send did, naming
+// the channel, the recipient or Space, and what a send on it costs.
+const replayRisk = async (
+  command: ConfirmingCommand,
+  operation: OperationView
+): Promise<RiskyAction> => {
+  const { photon } = command.extensions
+  const { yes } = command.values
+  const action = `replay ${operation.command}`
+  if (operation.kind === 'account.delete') {
+    if (yes === true) {
+      return { action }
+    }
+    const account = await photon.account.get()
+    return {
+      action: `${action}, which deletes account ${account.email} (${account.accountId})`,
+      consequence: "This can't be undone.",
+      typed: account.email
+    }
+  }
+  if (operation.kind === 'message.send') {
+    const { channel, cost } = sendOn(String(operation.input.platform))
+    return {
+      action: `${action}, which sends ${channel} to ${String(operation.input.to)}`,
+      ...(cost === undefined ? {} : { consequence: cost })
+    }
+  }
+  const intent = await photon.operations.generatedIntent(operation.operationId)
+  const { consequence, target } =
+    intent === undefined
+      ? {}
+      : await (await import('../generated-run.ts')).replayedWriteOf(
+          command,
+          intent
+        )
+  return {
+    action: `${action}${target ?? ''}`,
+    ...(consequence === undefined ? {} : { consequence })
+  }
+}
+
 export const runReplay: CommandRunner<OperationReplayParams> = async (
   context
 ) => {
@@ -477,9 +674,10 @@ export const runReplay: CommandRunner<OperationReplayParams> = async (
   const localOperationId = context.values['operation-id']
   const operation = await photon.operations.view(localOperationId)
   photon.operations.assertReplayable(operation)
-  const confirmed = await confirmRiskyAction(context, {
-    action: `replay ${operation.command}`
-  })
+  const confirmed = await confirmRiskyAction(
+    context,
+    await replayRisk(context, operation)
+  )
   if (!confirmed) {
     cancelled(photon)
     return

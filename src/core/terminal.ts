@@ -222,3 +222,18 @@ export const canShowNotice = (
   !options.json &&
   options.env.TERM !== 'dumb' &&
   !isOn(options.env.CI)
+
+/**
+ * Whether a line for a person watching the command wait, such as a retry, may
+ * show: only when standard error is a terminal, and not with `--json`,
+ * `TERM=dumb` or `CI` on. Standard output may be piped, as in `| jq`, while
+ * the person still watches standard error.
+ */
+export const canShowWaitNotice = (
+  stderr: TerminalStream,
+  options: { env: NodeJS.ProcessEnv; json: boolean }
+): boolean =>
+  isTerminal(stderr) &&
+  !options.json &&
+  options.env.TERM !== 'dumb' &&
+  !isOn(options.env.CI)

@@ -17,7 +17,12 @@ import {
 } from '../core/errors.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { OrganizationContextService } from '../organization/context-service.ts'
+import {
+  m2mClientJournalIds,
+  withDeliveredServiceIdentityCredentialSecret
+} from '../organization/presenter.ts'
 import type { OrganizationService } from '../organization/service.ts'
+import { readRecordedAttachmentFile } from '../project/attachment.ts'
 import type { ProjectContextService } from '../project/context-service.ts'
 import {
   withSafeApiKeySecret,
@@ -33,6 +38,8 @@ import {
   type ApiIntent,
   effectiveIdempotencyKey,
   type GeneratedIntent,
+  logicalRequestFingerprint,
+  type MessageSendIntent,
   OPERATION_ID_PATTERN,
   type OperationFailureSnapshot,
   type OperationIntent,
@@ -64,12 +71,20 @@ export type GeneratedReplay = (
   updateRemoteOperationId: (operationId: string) => Promise<void>
 ) => Promise<object>
 
+/** Sends a recorded `project message send` again, with its key. */
+export type MessageSendReplay = (
+  intent: MessageSendIntent,
+  idempotencyKey: string,
+  updateRemoteOperationId: (operationId: string) => Promise<void>
+) => Promise<object>
+
 interface OperationServiceOptions {
   account: AccountService
   api: ApiReplay
   beforeWrite?: (intent: OperationIntent) => void
   generated: GeneratedReplay
   internal: InternalCommandServices
+  messageSend: MessageSendReplay
   now?: () => number
   organizationContext: OrganizationContextService
   organizations: OrganizationService
@@ -177,7 +192,12 @@ const safeFileName = (value: string): string => {
 const storedAvatarFile = (
   intent: Extract<
     OperationIntent,
-    { kind: 'account-avatar.upload' | 'agent-avatar.upload' }
+    {
+      kind:
+        | 'account-avatar.upload'
+        | 'agent-avatar.upload'
+        | 'organization-avatar.upload'
+    }
   >
 ): AvatarFile => {
   if (intent.fileContents === undefined) {
@@ -255,11 +275,16 @@ const isTerminalClientFailure = (error: CliError): boolean =>
   ![401, 408, 409, 425, 429].includes(error.httpStatus)
 
 const canReplayFailure = (
-  policy: OperationReplayPolicy,
+  record: OperationRecord,
   status: OperationStatus,
   error: CliError
 ): boolean => {
-  if (policy === 'natural' && error.httpStatus === 404) {
+  const policy = record.replayPolicy
+  if (
+    policy === 'natural' &&
+    error.httpStatus === 404 &&
+    operationDefinition(record.intent).notFoundIsFinal !== true
+  ) {
     return true
   }
   if (
@@ -406,6 +431,8 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
         fileName: intent.fileName,
         phase: intent.phase
       }
+    case 'account.delete':
+      return {}
     case 'account.update':
       return { changes: intent.changes }
     case 'agent-avatar.reset':
@@ -419,6 +446,23 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
       }
     case 'agent-profile.update':
       return { changes: intent.changes, projectId: intent.projectId }
+    case 'attachment.upload':
+      return {
+        contentType: intent.contentType,
+        filename: intent.filename,
+        path: intent.path,
+        projectId: intent.projectId,
+        sha256: intent.sha256,
+        sizeBytes: intent.sizeBytes
+      }
+    case 'message.send':
+      return {
+        contentType: intent.content.type ?? null,
+        platform: intent.platform,
+        projectId: intent.projectId,
+        senderId: intent.senderId,
+        to: intent.to
+      }
     case 'api-key.create':
       return {
         expiresAt: intent.expiresAt ?? null,
@@ -430,6 +474,12 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
       }
     case 'api-key.revoke':
       return { apiKeyId: intent.apiKeyId, projectId: intent.projectId }
+    case 'api-key.update':
+      return {
+        apiKeyId: intent.apiKeyId,
+        permissions: intent.permissions,
+        projectId: intent.projectId
+      }
     case 'webhook-destination.create':
       return {
         apiVersion: intent.apiVersion,
@@ -449,6 +499,12 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
       return {
         changes: intent.changes,
         destinationId: intent.destinationId,
+        projectId: intent.projectId
+      }
+    case 'webhook-delivery.retry':
+      return {
+        destinationId: intent.destinationId,
+        eventId: intent.eventId,
         projectId: intent.projectId
       }
     case 'webhook-signing-secret.rotate':
@@ -515,10 +571,61 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
         organizationId: intent.organizationId,
         role: intent.role
       }
+    case 'ten-dlc-brand-otp.trigger':
+      return { brandId: intent.brandId, organizationId: intent.organizationId }
     case 'organization.leave':
+    case 'organization.delete':
+    case 'organization-avatar.reset':
       return {
         expectedVersion: intent.expectedVersion,
         organizationId: intent.organizationId
+      }
+    case 'organization.transfer':
+      return {
+        expectedVersion: intent.expectedVersion,
+        newOwnerAccountId: intent.newOwnerAccountId,
+        organizationId: intent.organizationId
+      }
+    case 'organization-avatar.upload':
+      return {
+        contentType: intent.contentType,
+        fileName: intent.fileName,
+        organizationId: intent.organizationId,
+        phase: intent.phase
+      }
+    case 'organization-sso.subscribe':
+      return {
+        expectedAmount: intent.expectedAmount,
+        expectedCurrency: intent.expectedCurrency,
+        expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd,
+        organizationId: intent.organizationId
+      }
+    case 'organization-sso.unsubscribe':
+      return { organizationId: intent.organizationId }
+    case 'service-identity-api-key.create':
+      return {
+        expectedIdentityVersion: intent.expectedIdentityVersion,
+        label: intent.label,
+        organizationId: intent.organizationId,
+        serviceIdentityId: intent.serviceIdentityId
+      }
+    case 'service-identity-m2m-client.create':
+      return {
+        ...(intent.clientId === undefined ? {} : { clientId: intent.clientId }),
+        ...(intent.credentialId === undefined
+          ? {}
+          : { credentialId: intent.credentialId }),
+        expectedIdentityVersion: intent.expectedIdentityVersion,
+        label: intent.label,
+        organizationId: intent.organizationId,
+        serviceIdentityId: intent.serviceIdentityId
+      }
+    case 'service-identity-credential-secret.rotate':
+      return {
+        credentialId: intent.credentialId,
+        expirePreviousSecretIn: intent.expirePreviousSecretIn,
+        organizationId: intent.organizationId,
+        serviceIdentityId: intent.serviceIdentityId
       }
     case 'member.invite':
       return {
@@ -633,6 +740,15 @@ const naturalNotFoundResult = (intent: OperationIntent): object => {
       )
   }
 }
+
+// An upload's file, read for a replay before its attempt begins, so a file
+// that changed or moved leaves the record as it was.
+const uploadFileOf = async (
+  record: OperationRecord
+): Promise<File | undefined> =>
+  record.intent.kind === 'attachment.upload'
+    ? await readRecordedAttachmentFile(record.intent, record.operationId)
+    : undefined
 
 // The journal doesn't record the folder "project create --link" ran in, so
 // its replay saves no folder file and gives the step that does.
@@ -765,6 +881,7 @@ export class OperationService {
   readonly #beforeWrite: (intent: OperationIntent) => void
   readonly #generated: GeneratedReplay
   readonly #internal: InternalCommandServices
+  readonly #messageSend: MessageSendReplay
   readonly #now: () => number
   readonly #organizationContext: OrganizationContextService
   readonly #organizations: OrganizationService
@@ -780,6 +897,7 @@ export class OperationService {
     this.#beforeWrite = options.beforeWrite ?? (() => undefined)
     this.#generated = options.generated
     this.#internal = options.internal
+    this.#messageSend = options.messageSend
     this.#now = options.now ?? Date.now
     this.#organizationContext = options.organizationContext
     this.#organizations = options.organizations
@@ -865,7 +983,7 @@ export class OperationService {
       suppliedIdempotencyKey
     )
     const now = this.#now()
-    const fingerprint = requestFingerprint(intent)
+    const fingerprint = logicalRequestFingerprint(intent)
     let existing = false
     let record: OperationRecord
     try {
@@ -885,7 +1003,7 @@ export class OperationService {
         )
         await this.#repository.create(record)
       } else {
-        if (matched.requestFingerprint !== fingerprint) {
+        if (logicalRequestFingerprint(matched.intent) !== fingerprint) {
           throw this.#idempotencyConflict(matched, idempotencyKey)
         }
         existing = true
@@ -924,23 +1042,42 @@ export class OperationService {
       record.operationId,
       async () => {
         let activeRecord = record
+        let resumed = false
         if (existing) {
           activeRecord = await this.#repository.get(record.operationId)
-          if (activeRecord.requestFingerprint !== fingerprint) {
+          if (logicalRequestFingerprint(activeRecord.intent) !== fingerprint) {
             throw this.#idempotencyConflict(activeRecord, idempotencyKey)
           }
           this.#assertReplayable(activeRecord)
+          resumed =
+            activeRecord.requestFingerprint !== requestFingerprint(intent)
+          if (resumed) {
+            assertCurrentOperationContract(activeRecord)
+          }
           activeRecord = await this.#beginAttempt(activeRecord)
         }
         this.#beforeWrite(activeRecord.intent)
         return await this.#runRecord(
           activeRecord,
-          action,
+          resumed ? this.#continueRecorded<Result>(activeRecord) : action,
           awaitOutputAcknowledgement,
           options
         )
       }
     )
+  }
+
+  // A rerun whose record already took a step the command would take again
+  // sends the steps that are left, as `operation replay` does.
+  #continueRecorded<Result>(
+    record: OperationRecord
+  ): (context: OperationExecutionContext) => Promise<Result> {
+    return async ({ updateIntent, updateRemoteOperationId }) =>
+      (await this.#dispatch(
+        record,
+        updateIntent,
+        updateRemoteOperationId
+      )) as Result
   }
 
   async #beginAttempt(record: OperationRecord): Promise<OperationRecord> {
@@ -1045,8 +1182,7 @@ export class OperationService {
 
   async executeAvatarUpload(
     projectId: string,
-    filePath: string,
-    suppliedIdempotencyKey: string | undefined
+    filePath: string
   ): Promise<
     OperationExecution<Awaited<ReturnType<ProjectService['uploadAgentAvatar']>>>
   > {
@@ -1062,12 +1198,11 @@ export class OperationService {
     }
     return await this.execute(
       initialIntent,
-      suppliedIdempotencyKey,
-      async ({ idempotencyKey, updateIntent }) =>
+      undefined,
+      async ({ updateIntent }) =>
         await this.#projects.uploadAgentAvatar(
           projectId,
           file,
-          idempotencyKey,
           async (uploadId) => {
             await updateIntent({
               ...initialIntent,
@@ -1101,6 +1236,46 @@ export class OperationService {
       async ({ idempotencyKey, updateIntent }) =>
         await this.#account.uploadAvatar(
           file,
+          idempotencyKey,
+          async (uploadId) => {
+            await updateIntent({
+              ...initialIntent,
+              fileContents: undefined,
+              phase: 'commit',
+              uploadId
+            })
+          }
+        )
+    )
+  }
+
+  async executeOrganizationAvatarUpload(
+    organizationId: string,
+    filePath: string,
+    expectedVersion: string,
+    suppliedIdempotencyKey: string | undefined
+  ): Promise<
+    OperationExecution<Awaited<ReturnType<OrganizationService['uploadAvatar']>>>
+  > {
+    const file = await prepareAvatarFile(filePath)
+    const initialIntent: OperationIntent = {
+      contentType: file.contentType,
+      expectedVersion,
+      fileContents: file.encodedContents,
+      fileDigest: file.digest,
+      fileName: safeFileName(file.fileName),
+      kind: 'organization-avatar.upload',
+      organizationId,
+      phase: 'upload'
+    }
+    return await this.execute(
+      initialIntent,
+      suppliedIdempotencyKey,
+      async ({ idempotencyKey, updateIntent }) =>
+        await this.#organizations.uploadAvatar(
+          organizationId,
+          file,
+          expectedVersion,
           idempotencyKey,
           async (uploadId) => {
             await updateIntent({
@@ -1156,6 +1331,14 @@ export class OperationService {
 
   async view(operationId: string): Promise<OperationView> {
     return view(await this.#repository.get(operationId), this.#now())
+  }
+
+  /** A generated write's recorded request, which its replay question reads. */
+  async generatedIntent(
+    operationId: string
+  ): Promise<GeneratedIntent | undefined> {
+    const { intent } = await this.#repository.get(operationId)
+    return intent.kind === 'generated' ? intent : undefined
   }
 
   /**
@@ -1270,6 +1453,7 @@ export class OperationService {
           }
         }
       }
+      const attachmentFile = await uploadFileOf(record)
       record = await this.#beginAttempt(record)
 
       const updateIntent = async (intent: OperationIntent): Promise<void> => {
@@ -1291,7 +1475,8 @@ export class OperationService {
         const result = await this.#dispatch(
           record,
           updateIntent,
-          updateRemoteOperationId
+          updateRemoteOperationId,
+          attachmentFile
         )
         if (OUTPUT_ACKNOWLEDGEMENT_KINDS.has(record.intent.kind)) {
           const { failure: _failure, ...withoutFailure } = record
@@ -1504,7 +1689,7 @@ export class OperationService {
   ): Promise<CliError> {
     const normalized = normalizeCliError(error)
     const status = statusForFailure(normalized)
-    const replayable = canReplayFailure(record.replayPolicy, status, normalized)
+    const replayable = canReplayFailure(record, status, normalized)
     if (!shouldRetainFailure(normalized, status, replayable)) {
       await this.#cleanup(record.operationId)
       return copyCliError(normalized, {
@@ -1716,8 +1901,8 @@ export class OperationService {
     )
   }
 
-  // Internal-only, generated and `photon api` writes are sent by their own
-  // modules.
+  // Internal-only, generated and `photon api` writes, and message sends, are
+  // sent by their own modules.
   async #dispatchDelegated(
     record: OperationRecord,
     updateRemoteOperationId: (operationId: string) => Promise<void>
@@ -1736,12 +1921,20 @@ export class OperationService {
         updateRemoteOperationId
       )
     }
+    if (intent.kind === 'message.send') {
+      return await this.#messageSend(
+        intent,
+        requiredIdempotencyKey(record),
+        updateRemoteOperationId
+      )
+    }
   }
 
   async #dispatch(
     record: OperationRecord,
     updateIntent: (intent: OperationIntent) => Promise<void>,
-    updateRemoteOperationId: (operationId: string) => Promise<void>
+    updateRemoteOperationId: (operationId: string) => Promise<void>,
+    attachmentFile?: File
   ): Promise<object> {
     const { intent } = record
     const delegated = await this.#dispatchDelegated(
@@ -1762,11 +1955,17 @@ export class OperationService {
     if (agentResult !== undefined) {
       return agentResult
     }
-    const projectResult = await this.#dispatchProjectOperation(record)
+    const projectResult = await this.#dispatchProjectOperation(
+      record,
+      attachmentFile
+    )
     if (projectResult !== undefined) {
       return projectResult
     }
-    const membershipResult = await this.#dispatchMembershipOperation(record)
+    const membershipResult = await this.#dispatchMembershipOperation(
+      record,
+      updateIntent
+    )
     if (membershipResult !== undefined) {
       return membershipResult
     }
@@ -1804,8 +2003,13 @@ export class OperationService {
       case 'api-key.revoke':
         return await this.#projects.revokeApiKey(
           intent.projectId,
+          intent.apiKeyId
+        )
+      case 'api-key.update':
+        return await this.#projects.updateApiKey(
+          intent.projectId,
           intent.apiKeyId,
-          requiredIdempotencyKey(record)
+          intent.permissions
         )
       case 'billing.plan.purchase': {
         const operation = await this.#projects.purchasePlan(
@@ -1881,23 +2085,27 @@ export class OperationService {
   ): Promise<object | undefined> {
     const { intent } = record
     switch (intent.kind) {
-      case 'webhook-destination.create':
-        return withSafeWebhookSigningSecret(
-          await this.#projects.createWebhookDestination(
-            intent.projectId,
-            {
-              apiVersion: intent.apiVersion,
-              ...(intent.description === undefined
-                ? {}
-                : { description: intent.description }),
-              enabledEvents: intent.enabledEvents,
-              name: intent.name,
-              status: intent.status,
-              url: intent.url
-            },
-            requiredIdempotencyKey(record)
-          )
+      case 'webhook-destination.create': {
+        const created = await this.#projects.createWebhookDestination(
+          intent.projectId,
+          {
+            apiVersion: intent.apiVersion,
+            ...(intent.description === undefined
+              ? {}
+              : { description: intent.description }),
+            enabledEvents: intent.enabledEvents,
+            name: intent.name,
+            status: intent.status,
+            url: intent.url
+          },
+          requiredIdempotencyKey(record)
         )
+        return withSafeWebhookSigningSecret(
+          created,
+          created.destination,
+          'created'
+        )
+      }
       case 'webhook-destination.delete':
         return await this.#projects.deleteWebhookDestination(
           intent.projectId,
@@ -1923,8 +2131,13 @@ export class OperationService {
             ...(intent.changes.url === undefined
               ? {}
               : { url: intent.changes.url })
-          },
-          requiredIdempotencyKey(record)
+          }
+        )
+      case 'webhook-delivery.retry':
+        return await this.#projects.retryWebhookDelivery(
+          intent.projectId,
+          intent.destinationId,
+          intent.eventId
         )
       case 'webhook-signing-secret.rotate':
         return withSafeWebhookSigningSecret(
@@ -1933,7 +2146,9 @@ export class OperationService {
             intent.destinationId,
             intent.overlapSeconds,
             requiredIdempotencyKey(record)
-          )
+          ),
+          intent,
+          'rotated'
         )
       default:
         return
@@ -2110,8 +2325,10 @@ export class OperationService {
     return provisioning.response
   }
 
+  // Membership operations, then the organization's own.
   async #dispatchMembershipOperation(
-    record: OperationRecord
+    record: OperationRecord,
+    updateIntent: (intent: OperationIntent) => Promise<void>
   ): Promise<object | undefined> {
     const { intent } = record
     switch (intent.kind) {
@@ -2144,6 +2361,12 @@ export class OperationService {
           intent.expectedVersion,
           requiredIdempotencyKey(record)
         )
+      case 'ten-dlc-brand-otp.trigger':
+        return await this.#organizations.triggerTenDlcBrandOtp(
+          intent.organizationId,
+          intent.brandId,
+          requiredIdempotencyKey(record)
+        )
       case 'organization.leave': {
         const member = await this.#organizations.leave(
           intent.organizationId,
@@ -2171,15 +2394,153 @@ export class OperationService {
           requiredIdempotencyKey(record)
         )
       default:
+        return await this.#dispatchOrganizationOperation(record, updateIntent)
+    }
+  }
+
+  async #dispatchOrganizationOperation(
+    record: OperationRecord,
+    updateIntent: (intent: OperationIntent) => Promise<void>
+  ): Promise<object | undefined> {
+    const { intent } = record
+    switch (intent.kind) {
+      case 'organization.delete': {
+        await this.#organizations.close(
+          intent.organizationId,
+          intent.expectedVersion,
+          requiredIdempotencyKey(record)
+        )
+        await this.#organizationContext
+          .clearIfActive(intent.organizationId)
+          .catch(() => {
+            this.#warning(
+              'The organization was deleted, but Photon could not clear the stored active organization.'
+            )
+          })
+        return { deleted: true, organizationId: intent.organizationId }
+      }
+      case 'organization.transfer':
+        return await this.#organizations.transferOwnership(
+          intent.organizationId,
+          intent.newOwnerAccountId,
+          intent.expectedVersion,
+          requiredIdempotencyKey(record)
+        )
+      case 'organization-avatar.reset':
+        return await this.#organizations.removeAvatar(
+          intent.organizationId,
+          intent.expectedVersion,
+          requiredIdempotencyKey(record)
+        )
+      case 'organization-avatar.upload':
+        return await this.#dispatchOrganizationAvatar(
+          record,
+          intent,
+          updateIntent
+        )
+      case 'organization-sso.subscribe':
+        return await this.#organizations.subscribeSso(
+          intent.organizationId,
+          {
+            expectedAmount: intent.expectedAmount,
+            expectedCurrency: intent.expectedCurrency,
+            expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd
+          },
+          requiredIdempotencyKey(record)
+        )
+      case 'organization-sso.unsubscribe':
+        return await this.#organizations.cancelSsoSubscription(
+          intent.organizationId,
+          requiredIdempotencyKey(record)
+        )
+      case 'service-identity-api-key.create':
+        return await this.#organizations.createServiceIdentityApiKey(
+          intent.organizationId,
+          intent.serviceIdentityId,
+          {
+            expectedIdentityVersion: intent.expectedIdentityVersion,
+            label: intent.label
+          },
+          requiredIdempotencyKey(record)
+        )
+      case 'service-identity-m2m-client.create': {
+        const client = await this.#organizations.createServiceIdentityM2MClient(
+          intent.organizationId,
+          intent.serviceIdentityId,
+          {
+            expectedIdentityVersion: intent.expectedIdentityVersion,
+            label: intent.label
+          },
+          requiredIdempotencyKey(record)
+        )
+        await updateIntent({ ...intent, ...m2mClientJournalIds(client) })
+        return client
+      }
+      case 'service-identity-credential-secret.rotate':
+        return withDeliveredServiceIdentityCredentialSecret(
+          await this.#organizations.rotateServiceIdentityCredentialSecret(
+            intent.organizationId,
+            intent.serviceIdentityId,
+            intent.credentialId,
+            intent.expirePreviousSecretIn,
+            requiredIdempotencyKey(record)
+          ),
+          intent
+        )
+      default:
         return
     }
   }
 
+  async #dispatchOrganizationAvatar(
+    record: OperationRecord,
+    intent: Extract<OperationIntent, { kind: 'organization-avatar.upload' }>,
+    updateIntent: (intent: OperationIntent) => Promise<void>
+  ): Promise<object> {
+    const key = requiredIdempotencyKey(record)
+    if (intent.phase === 'commit') {
+      if (intent.uploadId === undefined) {
+        throw new CliError(
+          'OPERATION_JOURNAL_CORRUPT',
+          'A commit-phase avatar operation is missing its upload ID.'
+        )
+      }
+      return await this.#organizations.commitAvatar(
+        intent.organizationId,
+        intent.uploadId,
+        intent.expectedVersion,
+        key
+      )
+    }
+    return await this.#organizations.uploadAvatar(
+      intent.organizationId,
+      storedAvatarFile(intent),
+      intent.expectedVersion,
+      key,
+      async (uploadId) => {
+        await updateIntent({
+          ...intent,
+          fileContents: undefined,
+          phase: 'commit',
+          uploadId
+        })
+      }
+    )
+  }
+
   async #dispatchProjectOperation(
-    record: OperationRecord
+    record: OperationRecord,
+    attachmentFile: File | undefined
   ): Promise<object | undefined> {
     const { intent } = record
     switch (intent.kind) {
+      case 'attachment.upload':
+        return await this.#projects.uploadAttachment(
+          intent.projectId,
+          attachmentFile ??
+            (await readRecordedAttachmentFile(intent, record.operationId)),
+          requiredIdempotencyKey(record)
+        )
       case 'project.create': {
         if (intent.slug === undefined) {
           throw legacyContractError(
@@ -2199,11 +2560,7 @@ export class OperationService {
         return intent.activate ? { project } : project
       }
       case 'project.update':
-        return await this.#projects.update(
-          intent.projectId,
-          intent.name,
-          requiredIdempotencyKey(record)
-        )
+        return await this.#projects.update(intent.projectId, intent.name)
       case 'project.delete': {
         const project = await this.#projects.delete(intent.projectId)
         await this.#projectContext.clearIfActive(intent.projectId).catch(() => {
@@ -2239,6 +2596,8 @@ export class OperationService {
           intent.serviceKeyId,
           requiredIdempotencyKey(record)
         )
+      case 'account.delete':
+        return await this.#account.delete()
       case 'account.update':
         return await this.#account.update(
           {
@@ -2267,25 +2626,18 @@ export class OperationService {
     const { intent } = record
     switch (intent.kind) {
       case 'agent-profile.update':
-        return await this.#projects.updateAgentProfile(
-          intent.projectId,
-          {
-            ...(intent.changes.firstName === undefined
-              ? {}
-              : { firstName: intent.changes.firstName }),
-            ...(intent.changes.lastName === undefined
-              ? {}
-              : { lastName: intent.changes.lastName })
-          },
-          requiredIdempotencyKey(record)
-        )
+        return await this.#projects.updateAgentProfile(intent.projectId, {
+          ...(intent.changes.firstName === undefined
+            ? {}
+            : { firstName: intent.changes.firstName }),
+          ...(intent.changes.lastName === undefined
+            ? {}
+            : { lastName: intent.changes.lastName })
+        })
       case 'agent-avatar.upload':
-        return await this.#dispatchAvatar(record, intent, updateIntent)
+        return await this.#dispatchAvatar(intent, updateIntent)
       case 'agent-avatar.reset':
-        return await this.#projects.resetAgentAvatar(
-          intent.projectId,
-          requiredIdempotencyKey(record)
-        )
+        return await this.#projects.resetAgentAvatar(intent.projectId)
       default:
         return
     }
@@ -2321,11 +2673,9 @@ export class OperationService {
   }
 
   async #dispatchAvatar(
-    record: OperationRecord,
     intent: Extract<OperationIntent, { kind: 'agent-avatar.upload' }>,
     updateIntent: (intent: OperationIntent) => Promise<void>
   ): Promise<object> {
-    const key = requiredIdempotencyKey(record)
     if (intent.phase === 'commit') {
       if (intent.uploadId === undefined) {
         throw new CliError(
@@ -2335,14 +2685,12 @@ export class OperationService {
       }
       return await this.#projects.commitAgentAvatar(
         intent.projectId,
-        intent.uploadId,
-        key
+        intent.uploadId
       )
     }
     return await this.#projects.uploadAgentAvatar(
       intent.projectId,
       storedAvatarFile(intent),
-      key,
       async (uploadId) => {
         await updateIntent({
           ...intent,

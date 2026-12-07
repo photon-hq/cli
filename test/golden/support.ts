@@ -141,7 +141,9 @@ export interface FakeRoute {
   readonly plantedOn?: 'stdout'
   /**
    * The JSON body the command sends, for a request that has one. A form the
-   * command posts reads as its fields, with each file as its file name.
+   * command posts reads as its fields, with each file as its file name. A
+   * multipart/related upload reads as its JSON part's fields, with the file's
+   * bytes as text in file.
    */
   readonly requestBody?: object
   readonly status?: number
@@ -295,6 +297,21 @@ export interface FakeApi {
   ) => Promise<CliInvocation>
 }
 
+const BOUNDARY_PATTERN = /boundary=([^;\s]+)/u
+const PART_HEADERS_END = '\r\n\r\n'
+
+// The two parts of a multipart/related upload (RFC 2387): its JSON fields,
+// and the file's bytes as text.
+const relatedParts = (body: Buffer, contentType: string): object => {
+  const boundary = BOUNDARY_PATTERN.exec(contentType)?.[1] ?? ''
+  const [fields = '{}', file = ''] = body
+    .toString('utf8')
+    .split(`--${boundary}`)
+    .slice(1, 3)
+    .map((part) => part.slice(part.indexOf(PART_HEADERS_END) + 4, -2))
+  return { ...(JSON.parse(fields) as object), file }
+}
+
 const readBody = async (request: IncomingMessage): Promise<unknown> => {
   const chunks: Buffer[] = []
   for await (const chunk of request) {
@@ -312,6 +329,9 @@ const readBody = async (request: IncomingMessage): Promise<unknown> => {
         typeof value === 'string' ? value : value.name
       ])
     )
+  }
+  if (contentType.startsWith('multipart/related')) {
+    return relatedParts(body, contentType)
   }
   return body.length === 0 ? undefined : JSON.parse(body.toString('utf8'))
 }

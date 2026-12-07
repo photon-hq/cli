@@ -2,13 +2,16 @@ import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { internalCommands } from '#internal'
 import { idArgument } from '../../core/photon-id.ts'
 import { CLI_NAME } from '../../meta.ts'
-import { idempotencyKeyArg, yesArg } from '../args.ts'
+import { idempotencyKeyArg, ignoredIdempotencyKeyArg, yesArg } from '../args.ts'
 import { runs, tested } from '../production-test.ts'
 import type { PhotonCommandParams } from '../types.ts'
 import { agentProfileCommand } from './agent-profile/definition.ts'
 import { apiKeyCommand } from './api-key/definition.ts'
 import { paginationArgs, projectFilterArgs } from './args.ts'
+import { attachmentCommand } from './attachment/definition.ts'
 import { billingCommand } from './billing/definition.ts'
+import { messageCommand } from './message/definition.ts'
+import { metricsCommand } from './metrics/definition.ts'
 import { platformCommand } from './platform/definition.ts'
 import { webhookCommand } from './webhook/definition.ts'
 
@@ -51,7 +54,7 @@ const createArgs = {
   }
 } as const
 const editArgs = {
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   name: {
     description: 'New project name',
     required: true,
@@ -135,6 +138,7 @@ export const projectCommand = defineWithTypes<ProjectParams>()({
     ...internalCommands.project,
     'agent-profile': agentProfileCommand,
     'api-key': apiKeyCommand,
+    attachment: attachmentCommand,
     billing: billingCommand,
     clear: tested(
       runs,
@@ -185,6 +189,8 @@ export const projectCommand = defineWithTypes<ProjectParams>()({
         listDefinition
       )
     ),
+    message: messageCommand,
+    metrics: metricsCommand,
     platform: platformCommand,
     use: tested(
       runs,
