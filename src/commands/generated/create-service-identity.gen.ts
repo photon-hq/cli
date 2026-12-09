@@ -37,7 +37,7 @@ export const createServiceIdentity = generatedCommand({
   },
   "write": {
     "body": "required",
-    "confirm": false,
+    "confirm": true,
     "idempotencyKey": "Idempotency-Key",
     "journal": "keyed"
   },

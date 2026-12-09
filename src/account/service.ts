@@ -3,7 +3,6 @@ import {
   ApiError,
   type CommitAccountProfilePictureOutput,
   type CreateAccountProfilePictureUploadOutput,
-  type CreateAccountServiceKeyOutput,
   type DeleteAccountOutput,
   type GetAccountOutput,
   type ListAccountServiceKeysOutput,
@@ -152,6 +151,26 @@ const serviceKeyProtocolError = (): CliError =>
     }
   )
 
+// Photon returns the one-time secret only to the request that minted the
+// key: a retry with the same idempotency key reads the key with the secret
+// null, and the secret can't be made again.
+const serviceKeySecretNotDelivered = (serviceKeyId: string): CliError =>
+  new CliError(
+    'ACCOUNT_SERVICE_KEY_SECRET_NOT_DELIVERED',
+    'Photon did not return the account service key secret.',
+    {
+      detail:
+        'An earlier request with this idempotency key created the service key, and its secret is gone.',
+      next: [
+        {
+          description: 'Revoke the key',
+          run: `${CLI_NAME} account service-key revoke ${serviceKeyId}`
+        },
+        { description: 'Create another key with the same name' }
+      ]
+    }
+  )
+
 const checkServiceKeyResponse = (schema: z.ZodType, value: unknown): void => {
   if (!schema.safeParse(value).success) {
     throw serviceKeyProtocolError()
@@ -250,15 +269,9 @@ export class AccountService {
     )
   }
 
-  async update(
-    changes: AccountChanges,
-    idempotencyKey: string = randomUUID()
-  ): Promise<UpdateAccountOutput> {
+  async update(changes: AccountChanges): Promise<UpdateAccountOutput> {
     return await this.#runAccount((options) =>
-      this.#account.update(
-        { body: changes, headers: { idempotencyKey } },
-        options
-      )
+      this.#account.update({ body: changes }, options)
     )
   }
 
@@ -286,7 +299,7 @@ export class AccountService {
   async createServiceKey(
     input: AccountServiceKeyCreateInput,
     idempotencyKey: string = randomUUID()
-  ): Promise<CreateAccountServiceKeyOutput> {
+  ): Promise<AccountServiceKeyCreation> {
     const create = this.#account.createAccountServiceKey
     if (create === undefined) {
       throw serviceKeyProtocolError()
@@ -296,9 +309,14 @@ export class AccountService {
         create({ body: input, headers: { idempotencyKey } }, options),
       { sensitive: true }
     )
+    if (result.secret === null) {
+      checkServiceKeyResponse(accountServiceKeyRevocationSchema, result)
+      await this.#assertServiceKeyAccountBinding([result.serviceKey])
+      throw serviceKeySecretNotDelivered(result.serviceKey.serviceKeyId)
+    }
     checkServiceKeyResponse(accountServiceKeyCreationSchema, result)
     await this.#assertServiceKeyAccountBinding([result.serviceKey])
-    return result
+    return { ...result, secret: result.secret }
   }
 
   async listServiceKeys(): Promise<ListAccountServiceKeysOutput> {
@@ -315,22 +333,14 @@ export class AccountService {
   }
 
   async revokeServiceKey(
-    serviceKeyId: string,
-    idempotencyKey: string = randomUUID()
+    serviceKeyId: string
   ): Promise<RevokeAccountServiceKeyOutput> {
     const revoke = this.#account.revokeAccountServiceKey
     if (revoke === undefined) {
       throw serviceKeyProtocolError()
     }
     const result = await this.run(
-      (options) =>
-        revoke(
-          {
-            headers: { idempotencyKey },
-            path: { serviceKeyId }
-          },
-          options
-        ),
+      (options) => revoke({ path: { serviceKeyId } }, options),
       { sensitive: true }
     )
     checkServiceKeyResponse(accountServiceKeyRevocationSchema, result)
@@ -345,31 +355,21 @@ export class AccountService {
   }
 
   async commitAvatar(
-    uploadId: string,
-    idempotencyKey: string = randomUUID()
+    uploadId: string
   ): Promise<CommitAccountProfilePictureOutput> {
     return await this.#runAccount((options) =>
-      this.#account.commitProfilePicture(
-        { body: { uploadId }, headers: { idempotencyKey } },
-        options
-      )
+      this.#account.commitProfilePicture({ body: { uploadId } }, options)
     )
   }
 
-  async resetAvatar(
-    idempotencyKey: string = randomUUID()
-  ): Promise<ResetAccountProfilePictureOutput> {
+  async resetAvatar(): Promise<ResetAccountProfilePictureOutput> {
     return await this.#runAccount((options) =>
-      this.#account.resetProfilePicture(
-        { headers: { idempotencyKey } },
-        options
-      )
+      this.#account.resetProfilePicture({}, options)
     )
   }
 
   async uploadAvatar(
     fileOrPath: AvatarFile | string,
-    idempotencyKey: string = randomUUID(),
     beforeCommit?: (uploadId: string) => Promise<void>
   ): Promise<CommitAccountProfilePictureOutput> {
     const file =
@@ -377,14 +377,11 @@ export class AccountService {
         ? await prepareAvatarFile(fileOrPath)
         : fileOrPath
     const upload = await this.run<CreateAccountProfilePictureUploadOutput>(
-      (options) => {
-        const headers = new Headers(options?.headers)
-        headers.set('Idempotency-Key', `${idempotencyKey}:upload`)
-        return this.#account.createProfilePictureUpload(
+      (options) =>
+        this.#account.createProfilePictureUpload(
           { body: { contentType: file.contentType } },
-          { ...options, headers }
+          options
         )
-      }
     )
     await uploadAvatarFile(upload, file, {
       fetch: this.#fetch,
@@ -393,7 +390,7 @@ export class AccountService {
       timeoutMs: this.#timeoutMs
     })
     await beforeCommit?.(upload.uploadId)
-    return await this.commitAvatar(upload.uploadId, idempotencyKey)
+    return await this.commitAvatar(upload.uploadId)
   }
 
   // Runs an account-service request. Service key and 10DLC requests are

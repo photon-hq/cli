@@ -31,6 +31,47 @@ export const commandAtPath = (
   return command
 }
 
+// A generated command whose operation needs no credential: it runs signed
+// out and acts in no organization or project.
+const isAnonymous = (command: object): boolean =>
+  'generated' in command &&
+  typeof command.generated === 'object' &&
+  command.generated !== null &&
+  'anonymous' in command.generated &&
+  command.generated.anonymous === true
+
+// A command, or a group of only such commands, that needs no sign-in.
+const needsNoScope = (command: Commandable): boolean => {
+  if (isAnonymous(command)) {
+    return true
+  }
+  const children = [...(getCommandSubCommands(command)?.values() ?? [])]
+  return children.length > 0 && children.every(needsNoScope)
+}
+
+const SCOPE_OPTIONS: ReadonlySet<string> = new Set(['org', 'project'])
+
+// The command's options as its help shows them: a command that needs no
+// sign-in leaves out --org and --project, which it has no use for.
+export const shownOptions = (
+  context: Readonly<CommandContext>,
+  subCommands: ReadonlyMap<string, Commandable>
+): Readonly<CommandContext> => {
+  const command = commandAtPath(subCommands, context.commandPath)
+  if (command === undefined || !needsNoScope(command)) {
+    return context
+  }
+  return {
+    ...context,
+    args: Object.fromEntries(
+      Object.entries(context.args).map(([name, schema]) => [
+        name,
+        SCOPE_OPTIONS.has(name) ? { ...schema, hidden: true } : schema
+      ])
+    )
+  }
+}
+
 const isBetaPath = (
   subCommands: ReadonlyMap<string, Commandable>,
   path: readonly string[]
@@ -45,7 +86,7 @@ export const commandReference = (
 ): CommandReference => ({
   ...(isBetaPath(subCommands, context.commandPath) ? { beta: true } : {}),
   description: context.description ?? '',
-  options: Object.entries(context.args)
+  options: Object.entries(shownOptions(context, subCommands).args)
     .filter(([, schema]) => !schema.hidden)
     .sort(([a], [b]) => a.localeCompare(b, 'en'))
     .map(([name, schema]) => ({

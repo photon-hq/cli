@@ -13,11 +13,6 @@ const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
 const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
 
 const INTERNAL_READERS: [string[], string][] = [
-  [['account', '10dlc', 'brand', 'create'], '--profile-file'],
-  [['account', '10dlc', 'brand', 'edit', brandId], '--profile-file'],
-  [['account', '10dlc', 'brand', 'otp', 'verify', brandId], '--code'],
-  [['account', '10dlc', 'campaign', 'create', brandId], '--campaign-file'],
-  [['account', '10dlc', 'campaign', 'resubmit', campaignId], '--resubmit-file'],
   [
     [
       'project',
@@ -41,16 +36,6 @@ const INTERNAL_READERS: [string[], string][] = [
       'pho_prj_00000000000000000000000001'
     ],
     '--profile-file'
-  ],
-  [
-    [
-      'project',
-      'telemetry',
-      'sql',
-      '--project',
-      'pho_prj_00000000000000000000000001'
-    ],
-    '--query-file'
   ]
 ]
 
@@ -59,6 +44,11 @@ const INTERNAL_READERS: [string[], string][] = [
 const READERS: [string[], string][] = [
   [['org', 'invitation', 'preview'], '--token-file'],
   [['org', 'invitation', 'accept'], '--token-file'],
+  [['org', '10dlc', 'brand', 'create'], '--profile-file'],
+  [['org', '10dlc', 'brand', 'edit', brandId], '--profile-file'],
+  [['org', '10dlc', 'brand', 'otp', 'verify', brandId], '--code'],
+  [['org', '10dlc', 'campaign', 'create', brandId], '--campaign-file'],
+  [['org', '10dlc', 'campaign', 'resubmit', campaignId], '--etag'],
   ...(stagingTarget ? INTERNAL_READERS : [])
 ]
 

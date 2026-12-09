@@ -30,20 +30,25 @@ const recipient = {
 } satisfies CreateOrGetUserOutput
 
 const space = {
+  avatar: null,
+  background: null,
   createdAt,
   details: {},
   id: SPACE_ID,
   kind: 'direct',
   metadata: {},
+  name: null,
   participantIds: [SENDER_ID, RECIPIENT_ID],
   platform: 'sms',
   projectId: PROJECT_ID,
+  reads: [],
   updatedAt: createdAt
 } satisfies CreateOrGetSpaceOutput
 
 const dispatched = {
   content: { format: 'plain', text: TEXT, type: 'text' },
   createdAt,
+  deletedAt: null,
   id: MESSAGE_ID,
   metadata: {},
   platform: 'sms',

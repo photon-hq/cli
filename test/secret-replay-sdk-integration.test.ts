@@ -35,6 +35,7 @@ interface Invocation {
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
 const DESTINATION_ID = 'pho_whd_01h455vb4pex5vsknk084sn02q'
 const API_KEY_ID = photonKey('sk', '00000000000000000000000001')
+const SERVICE_KEY_ID = photonKey('ask', '01h455vb4pex5vsknk084sn02s')
 const timestamp = '2026-07-31T18:00:00.000Z'
 
 const servers: ReturnType<typeof createServer>[] = []
@@ -61,6 +62,7 @@ const apiKey = {
   createdAt: timestamp,
   createdByAccountId: 'account_owner',
   expiresAt: null,
+  managedBy: null,
   name: 'CI key',
   permissions: ['project:read'],
   permissionsUpdatedAt: null,
@@ -159,7 +161,7 @@ describe.runIf(stagingTarget)(
     test('api-key create says the secret was not delivered and how to replace the key', async () => {
       const { captured, invoke } = await serveRetriedWrite(
         `/v1/projects/${PROJECT_ID}/api-keys`,
-        { body: { apiKey, secret: null }, status: 201 }
+        { body: { ...apiKey, secret: null }, status: 201 }
       )
 
       const failed = await invoke([
@@ -194,6 +196,58 @@ describe.runIf(stagingTarget)(
               description:
                 'Create another key with the same name and permissions'
             }
+          ],
+          retryable: false
+        }
+      })
+    })
+
+    test('account service-key create says the secret was not delivered and how to replace the key', async () => {
+      const { captured, invoke } = await serveRetriedWrite(
+        '/v1/account/service-keys',
+        {
+          body: {
+            secret: null,
+            serviceKey: {
+              accountId: 'pho_acc_01h455vb4pex5vsknk084sn02q',
+              createdAt: timestamp,
+              expiresAt: null,
+              name: 'CI automation',
+              revokedAt: null,
+              serviceKeyId: SERVICE_KEY_ID
+            }
+          },
+          status: 201
+        }
+      )
+
+      const failed = await invoke([
+        'account',
+        'service-key',
+        'create',
+        '--name',
+        'CI automation',
+        '--no-expiry'
+      ])
+
+      const [first, retry, ...more] = idempotencyKeys(captured)
+      expect(first).toEqual(expect.any(String))
+      expect(retry).toBe(first)
+      expect(more).toEqual([])
+      expect(failed.exitCodes).toEqual([1])
+      expect(failed.stdout).not.toContain('null')
+      expect(JSON.parse(failed.stdout)).toMatchObject({
+        error: {
+          code: 'ACCOUNT_SERVICE_KEY_SECRET_NOT_DELIVERED',
+          detail:
+            'An earlier request with this idempotency key created the service key, and its secret is gone.',
+          message: 'Photon did not return the account service key secret.',
+          next: [
+            {
+              description: 'Revoke the key',
+              run: `${CLI_NAME} account service-key revoke ${SERVICE_KEY_ID}`
+            },
+            { description: 'Create another key with the same name' }
           ],
           retryable: false
         }

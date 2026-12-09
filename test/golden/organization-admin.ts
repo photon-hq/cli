@@ -107,8 +107,13 @@ const organization = {
   version: '7'
 } satisfies Declared<GetOrganizationOutput>
 
+// Staging's OAuth grant clients carry registeredAt, which production doesn't
+// serve yet. Spread in, it satisfies both SDKs' types.
+const registration = { registeredAt: createdAt }
+
 const grant = {
   client: {
+    ...registration,
     id: 'client_123',
     idHost: null,
     name: 'Acme Integration',
@@ -589,7 +594,7 @@ export const ORGANIZATION_ADMIN_GOLDENS: readonly GoldenCase[] = [
         serviceIdentities: [withNewField(serviceIdentity)]
       } satisfies Declared<ListServiceIdentitiesOutput>),
       method: 'GET',
-      path: SERVICE_IDENTITIES
+      path: `${SERVICE_IDENTITIES}?pageSize=30`
     },
     schema: ListServiceIdentitiesOutputSchema,
     shows: 'Deploy bot'
@@ -933,7 +938,7 @@ export const ORGANIZATION_ADMIN_GOLDENS: readonly GoldenCase[] = [
       {
         body: members,
         method: 'GET',
-        path: `${ORGANIZATION_PATH}/members`,
+        path: `${ORGANIZATION_PATH}/members?pageSize=100`,
         unshown: true
       },
       {

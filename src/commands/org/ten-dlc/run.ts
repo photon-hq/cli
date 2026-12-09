@@ -22,9 +22,10 @@ export const runOtpSend: CommandRunner<TenDlcOtpSendParams> = async (
   const brandId = context.values['brand-id']
   const organizationId = await resolveOrganizationId(photon)
   if (context.values.yes !== true) {
-    const { phoneLast4 } = (
-      await photon.organizations.getTenDlcBrandOtp(organizationId, brandId)
-    ).data
+    const { phoneLast4 } = await photon.organizations.getTenDlcBrandOtp(
+      organizationId,
+      brandId
+    )
     const confirmed = await confirmRiskyAction(context, {
       action: `text a verification code to the phone ending ${phoneLast4} for 10DLC brand ${brandId} in organization ${organizationId}`,
       scope: { org: organizationId }
@@ -46,7 +47,7 @@ export const runOtpSend: CommandRunner<TenDlcOtpSendParams> = async (
   )
   photon.output.success(result, [
     photon.output.style('green', 'Photon is sending the verification code.'),
-    ...tenDlcOtpDetails(photon.output, result.data)
+    ...tenDlcOtpDetails(photon.output, result)
   ])
 }
 
@@ -82,6 +83,6 @@ export const runOtpVerify: CommandRunner<TenDlcOtpVerifyParams> = async (
   )
   photon.output.success(result, [
     photon.output.style('green', 'Verified the brand with its one-time code.'),
-    ...tenDlcOtpDetails(photon.output, result.data)
+    ...tenDlcOtpDetails(photon.output, result)
   ])
 }

@@ -36,7 +36,8 @@ const run = async (
   command: string[],
   args: string[],
   stdout: 'closed pipe' | 'full disk',
-  stderr: 'full disk' | 'pipe' = 'pipe'
+  stderr: 'full disk' | 'pipe' = 'pipe',
+  env: Record<string, string> = {}
 ): Promise<Run> => {
   const full = stdout === 'full disk' ? await open('/dev/full', 'w') : undefined
   const fullStderr =
@@ -47,7 +48,8 @@ const run = async (
       HOME: directory,
       PATH: process.env.PATH ?? '',
       PHOTON_NO_UPDATE_NOTIFIER: '1',
-      XDG_CONFIG_HOME: join(directory, 'config')
+      XDG_CONFIG_HOME: join(directory, 'config'),
+      ...env
     },
     stdio: [
       'ignore',
@@ -67,6 +69,27 @@ const run = async (
   await fullStderr?.close()
   return { exitCode, stderr: written }
 }
+
+const parsedLine = (line: string): unknown[] => {
+  try {
+    return [JSON.parse(line)]
+  } catch {
+    return []
+  }
+}
+
+// The usage event `PHOTON_TELEMETRY=log` prints on stderr.
+const usageEvent = (stderr: string): unknown =>
+  stderr
+    .split('\n')
+    .flatMap(parsedLine)
+    .find(
+      (value) =>
+        typeof value === 'object' &&
+        value !== null &&
+        'event' in value &&
+        value.event === 'cli_command_executed'
+    )
 
 describe.runIf(existsSync('/dev/full'))('stdout that refuses writes', () => {
   beforeAll(async () => {
@@ -150,6 +173,32 @@ await buildLocalBinary(${JSON.stringify({ config, outfile: binary })})`
         const result = await run(builds[build], args.split(' '), 'closed pipe')
 
         expect(result).toEqual({ exitCode: 1, stderr: '' })
+      },
+      RUN_TIMEOUT_MS
+    )
+
+    test.each([
+      ['--version', 'full disk'],
+      ['--json', 'full disk'],
+      ['--version', 'closed pipe']
+    ] as const)(
+      'records exit code 1 and OUTPUT_WRITE_FAILED in the usage event for "%s" on a %s',
+      async (args, stdout) => {
+        const result = await run(
+          builds[build],
+          args.split(' '),
+          stdout,
+          'pipe',
+          {
+            PHOTON_TELEMETRY: 'log'
+          }
+        )
+
+        expect(result.exitCode).toBe(1)
+        expect(usageEvent(result.stderr)).toMatchObject({
+          event: 'cli_command_executed',
+          properties: { error_code: 'OUTPUT_WRITE_FAILED', exit_code: 1 }
+        })
       },
       RUN_TIMEOUT_MS
     )

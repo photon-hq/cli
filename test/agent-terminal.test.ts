@@ -68,6 +68,7 @@ beforeAll(async () => {
           },
           createdAt: '2026-07-31T18:00:00.000Z',
           deletedAt: null,
+          managedBy: null,
           name: PROJECT_NAME,
           organizationId: 'pho_org_00000000000000000000000001',
           projectId: PROJECT_ID,

@@ -322,7 +322,8 @@ export const SESSION_GOLDENS: readonly GoldenCase[] = [
         status: 400,
         unshown: true
       },
-      tokenRoute
+      tokenRoute,
+      { ...accountRoute, unshown: true }
     ],
     schema: LoginSchema,
     shows: `Logged in as ${account.email}.`,

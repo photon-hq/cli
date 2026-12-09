@@ -20,7 +20,7 @@ export const sendMessage = generatedCommand({
   "operationId": "sendMessage",
   "options": [
     {
-      "description": "What to send, selected by type: text, an attachment, voice, a poll or a group of parts, or an action such as a reaction, an edit or a delete of the Message in parentMessageId. Each platform accepts a different set of types.",
+      "description": "What to send, selected by type: text, an attachment, voice, a poll, a reaction, typing, profile share, or a group of parts. Each platform accepts a different set of types.",
       "field": "content",
       "in": "body",
       "name": "content",
@@ -35,7 +35,7 @@ export const sendMessage = generatedCommand({
       "type": "json"
     },
     {
-      "description": "An earlier Message in the same Space that this one replies to or acts on. For email, it selects the Message to reply to.",
+      "description": "An earlier Message in the same Space that this one replies to or reacts to. For email, it selects the Message to reply to.",
       "field": "parentMessageId",
       "in": "body",
       "name": "parent-message-id",

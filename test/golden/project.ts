@@ -14,6 +14,8 @@ import {
   DeleteProjectOutputSchema,
   type GetAgentProfileOutput,
   GetAgentProfileOutputSchema,
+  type GetProjectApiKeyOutput,
+  GetProjectApiKeyOutputSchema,
   type GetProjectClosureStatusOutput,
   GetProjectClosureStatusOutputSchema,
   type GetProjectOutput,
@@ -78,6 +80,7 @@ const project = {
   billingInitialization: 'completed',
   createdAt,
   deletedAt: null,
+  managedBy: null,
   name: 'Acme Support',
   organizationId: ORGANIZATION_ID,
   projectId: PROJECT_ID,
@@ -219,12 +222,13 @@ const apiKey = {
   createdAt,
   createdByAccountId: 'pho_acc_00000000000000000000000002',
   expiresAt: null,
+  managedBy: null,
   name: 'Deploy key',
   permissions: ['project:read'],
   permissionsUpdatedAt: null,
   projectId: PROJECT_ID,
   revokedAt: null
-} satisfies Declared<RevokeProjectApiKeyOutput['apiKey']>
+} satisfies Declared<RevokeProjectApiKeyOutput>
 
 const apiKeys = {
   apiKeys: [
@@ -239,24 +243,24 @@ const apiKeys = {
 } satisfies Declared<ListProjectApiKeysOutput>
 
 const createdApiKey = {
-  apiKey: withNewField(apiKey),
+  ...withNewField(apiKey),
   secret: SECRET
 } satisfies Declared<CreateProjectApiKeyOutput>
 
-const editedApiKey = {
-  apiKey: withNewField({
-    ...apiKey,
-    permissions: ['insights:read', 'project:read'],
-    permissionsUpdatedAt: updatedAt
-  } satisfies Declared<UpdateProjectApiKeyOutput>['apiKey'])
-} satisfies Declared<UpdateProjectApiKeyOutput>
+const editedApiKey = withNewField({
+  ...apiKey,
+  permissions: ['insights:read', 'project:read'],
+  permissionsUpdatedAt: updatedAt
+} satisfies Declared<UpdateProjectApiKeyOutput>)
 
-const revokedApiKey = {
-  apiKey: withNewField({
-    ...apiKey,
-    revokedAt: updatedAt
-  } satisfies Declared<RevokeProjectApiKeyOutput>['apiKey'])
-} satisfies Declared<RevokeProjectApiKeyOutput>
+const viewedApiKey = withNewField({
+  ...apiKey,
+  revokedAt: updatedAt
+} satisfies Declared<GetProjectApiKeyOutput>)
+const revokedApiKey = withNewField({
+  ...apiKey,
+  revokedAt: updatedAt
+} satisfies Declared<RevokeProjectApiKeyOutput>)
 
 // The first bytes of a PNG file, which are what the CLI checks before it
 // uploads one.
@@ -321,8 +325,7 @@ const LinkedProjectSchema = z.strictObject({
 const takenSlug = {
   available: false,
   reason: 'taken',
-  slug: 'acme-support',
-  suggestion: 'acme-support-x7k2'
+  slug: 'acme-support'
 } satisfies Declared<CheckProjectSlugAvailabilityOutput>
 
 const closure = {
@@ -370,7 +373,7 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
       path: `${PROJECTS}/slug-availability?slug=${takenSlug.slug}`
     },
     schema: CheckProjectSlugAvailabilityOutputSchema,
-    shows: takenSlug.suggestion
+    shows: takenSlug.reason
   }),
   printsResponse({
     args: [...ORGANIZATION, '--project-id', PROJECT_ID],
@@ -707,5 +710,16 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     },
     schema: UpdateProjectApiKeyOutputSchema,
     shows: `Updated the permissions of API key ${API_KEY_ID}.`
+  }),
+  printsResponse({
+    args: [API_KEY_ID, ...PROJECT],
+    command: 'project api-key view',
+    route: {
+      body: viewedApiKey,
+      method: 'GET',
+      path: `${API_KEYS}/${API_KEY_ID}`
+    },
+    schema: GetProjectApiKeyOutputSchema,
+    shows: updatedAt
   })
 ]

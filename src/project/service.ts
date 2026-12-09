@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
   CancelOperationOutput,
-  ChangePlanOutput,
+  ChangeProjectSubscriptionPlanOutput,
   CommitAgentProfileAvatarOutput,
   CountProjectsOutput,
   CreateProjectApiKeyOutput,
@@ -11,10 +11,10 @@ import type {
   DeleteProjectOutput,
   DeleteWebhookDestinationOutput,
   GetAgentProfileOutput,
-  GetBillingOperationOutput,
-  GetBillingOverviewOutput,
-  GetEffectiveTermsOutput,
   GetOperationOutput,
+  GetProjectApiKeyOutput,
+  GetProjectBillingOperationOutput,
+  GetProjectBillingUsageOutput,
   GetProjectImessagePlatformOutput,
   GetProjectOutput,
   GetResourceOutput,
@@ -23,10 +23,11 @@ import type {
   GetWhatsappBusinessAccountOutput,
   ListBillingPlansOutput,
   ListEmailRecommendationsOutput,
-  ListInvoicesOutput,
   ListOperationsOutput,
+  ListOrganizationInvoicesOutput,
   ListProjectApiKeysOutput,
   ListProjectPlatformsOutput,
+  ListProjectSubscriptionsOutput,
   ListProjectsOutput,
   ListResourcesOutput,
   ListSharedLineAssignmentsOutput,
@@ -35,9 +36,9 @@ import type {
   ListWebhookEventTypesOutput,
   PhotonNamespaces,
   PhotonRawNamespaces,
-  PreviewProjectChangeOutput,
-  QueryMessageMetricsInput,
-  QueryMessageMetricsOutput,
+  PreviewProjectBillingChangeOutput,
+  QueryEventsInput,
+  QueryEventsOutput,
   RawResponse,
   RequestOptions,
   ResetAgentProfileAvatarOutput,
@@ -99,7 +100,7 @@ import {
 } from './telegram.ts'
 
 export type ProjectScope = PhotonNamespaces['projects']
-export type MessageMetricsQuery = QueryMessageMetricsInput['body']
+export type EventQuery = QueryEventsInput['body']
 export type ProjectRawScope = PhotonRawNamespaces['projects']
 /**
  * The operations the service calls through a client that doesn't validate
@@ -142,6 +143,16 @@ export interface ProjectFilters {
 export interface AgentProfileChanges {
   firstName?: string
   lastName?: null | string
+}
+
+export interface ProjectChanges {
+  name?: string
+  slug?: string
+}
+
+export interface ApiKeyChanges {
+  name?: string
+  permissions?: ApiKeyPermission[]
 }
 
 export interface SharedLineAssignmentInput {
@@ -235,17 +246,48 @@ type AttachmentDownloadAttempt =
 export type WhatsappBusinessQualityRating =
   (typeof WHATSAPP_QUALITY_RATINGS)[number]
 
+// A billing operation runs until it succeeds or fails. One that requires
+// action waits for a person to confirm its payment, and settles once they do.
 export const isBillingOperationInProgress = (status: string): boolean => {
   const normalized = status.toUpperCase()
-  return normalized === 'PENDING' || normalized === 'RUNNING'
+  return (
+    normalized === 'PENDING' ||
+    normalized === 'RUNNING' ||
+    normalized === 'REQUIRES_ACTION'
+  )
 }
 
+export type BillingOperation = NonNullable<GetProjectBillingOperationOutput>
 type PendingBillingOperation = Extract<
-  GetBillingOperationOutput,
-  { status: 'pending' }
+  BillingOperation,
+  { status: 'pending' | 'requires_action' }
 >
+export type SettledBillingOperation = Exclude<
+  BillingOperation,
+  PendingBillingOperation
+>
+export type BillingPaymentAction = NonNullable<
+  Extract<BillingOperation, { status: 'requires_action' }>['nextAction']
+>
+export type ProjectSubscription =
+  NonNullable<ListProjectSubscriptionsOutput>['subscriptions'][number]
+export type BillingPlan = NonNullable<ListBillingPlansOutput>['plans'][number]
+export const subscriptionNotFound = (category: string): CliError =>
+  new CliError(
+    'BILLING_SUBSCRIPTION_NOT_FOUND',
+    `The project holds no ${category} subscription.`,
+    {
+      next: [
+        {
+          description: "List the project's subscriptions",
+          run: `${CLI_NAME} project billing subscription list`
+        }
+      ]
+    }
+  )
+
 const isPendingBillingOperation = (
-  operation: NonNullable<GetBillingOperationOutput>
+  operation: BillingOperation
 ): operation is PendingBillingOperation =>
   isBillingOperationInProgress(operation.status)
 
@@ -1288,6 +1330,17 @@ export class ProjectService {
     return (await this.get(projectId)).organizationId
   }
 
+  async getApiKey(
+    projectId: string,
+    apiKeyId: string
+  ): Promise<NonNullable<GetProjectApiKeyOutput>> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.getProjectApiKey({ path: { apiKeyId, projectId } }, options)
+      )
+    )
+  }
+
   async getWebhookDestination(
     projectId: string,
     destinationId: string
@@ -1315,10 +1368,10 @@ export class ProjectService {
   async getBillingOperation(
     projectId: string,
     operationId: string
-  ): Promise<NonNullable<GetBillingOperationOutput>> {
+  ): Promise<BillingOperation> {
     return responseBody(
       await this.#execute((options) =>
-        this.#scope.billing.getOperation(
+        this.#scope.billing.getProjectBillingOperation(
           { path: { operationId, projectId } },
           options
         )
@@ -1822,40 +1875,68 @@ export class ProjectService {
     )
   }
 
+  // Polls until the operation succeeds or fails. onPaymentAction hears once
+  // when it starts to wait for a person to confirm its payment.
   async pollBillingOperation(
     projectId: string,
-    initial: NonNullable<GetBillingOperationOutput>
-  ): Promise<
-    Exclude<NonNullable<GetBillingOperationOutput>, PendingBillingOperation>
-  > {
+    initial: BillingOperation,
+    onPaymentAction?: (action: BillingPaymentAction) => void
+  ): Promise<SettledBillingOperation> {
+    let told = false
+    const tell = (operation: BillingOperation): void => {
+      if (
+        !told &&
+        operation.status === 'requires_action' &&
+        operation.nextAction !== null
+      ) {
+        told = true
+        onPaymentAction?.(operation.nextAction)
+      }
+    }
+    tell(initial)
     return await pollUntilSettled({
       clock: this.#clock,
       initial,
       isPending: isPendingBillingOperation,
-      poll: async (operation) =>
-        await this.getBillingOperation(projectId, operation.operationId),
+      poll: async (operation) => {
+        const next = await this.getBillingOperation(projectId, operation.id)
+        tell(next)
+        return next
+      },
       ...(this.#signal === undefined ? {} : { signal: this.#signal })
     })
   }
 
-  async getBillingOverview(
+  async listSubscriptions(
     projectId: string
-  ): Promise<NonNullable<GetBillingOverviewOutput>> {
+  ): Promise<NonNullable<ListProjectSubscriptionsOutput>> {
     return responseBody(
       await this.#execute((options) =>
-        this.#scope.billing.getOverview({ path: { projectId } }, options)
+        this.#scope.billing.listProjectSubscriptions(
+          { path: { projectId } },
+          options
+        )
       )
     )
   }
 
-  async getEffectiveTerms(
+  // The subscription that holds the category: a project holds at most one
+  // in each category.
+  async subscriptionFor(
+    projectId: string,
+    category: string
+  ): Promise<ProjectSubscription | undefined> {
+    const { subscriptions } = await this.listSubscriptions(projectId)
+    return subscriptions.find((entry) => entry.category === category)
+  }
+
+  async getBillingUsage(
     projectId: string
-  ): Promise<NonNullable<GetEffectiveTermsOutput>> {
-    const organizationId = await this.organizationIdOf(projectId)
+  ): Promise<NonNullable<GetProjectBillingUsageOutput>> {
     return responseBody(
       await this.#execute((options) =>
-        this.#organizationScope.billing.getEffectiveTerms(
-          { path: { organizationId, projectId } },
+        this.#scope.billing.getProjectBillingUsage(
+          { path: { projectId } },
           options
         )
       )
@@ -1863,11 +1944,11 @@ export class ProjectService {
   }
 
   async listBillingPlans(
-    projectId: string
+    category: string
   ): Promise<NonNullable<ListBillingPlansOutput>> {
     return responseBody(
       await this.#execute((options) =>
-        this.#scope.billing.listBillingPlans({ path: { projectId } }, options)
+        this.#scope.billing.listBillingPlans({ query: { category } }, options)
       )
     )
   }
@@ -2003,15 +2084,12 @@ export class ProjectService {
     )
   }
 
-  async queryMessageMetrics(
+  async queryEvents(
     projectId: string,
-    query: MessageMetricsQuery
-  ): Promise<QueryMessageMetricsOutput> {
+    query: EventQuery
+  ): Promise<QueryEventsOutput> {
     return await this.#execute((options) =>
-      this.#scope.queryMessageMetrics(
-        { body: query, path: { projectId } },
-        options
-      )
+      this.#scope.queryEvents({ body: query, path: { projectId } }, options)
     )
   }
 
@@ -2022,13 +2100,13 @@ export class ProjectService {
   ): Promise<
     PaginatedEnvelope<
       'invoices',
-      NonNullable<ListInvoicesOutput>['invoices'][number]
+      NonNullable<ListOrganizationInvoicesOutput>['invoices'][number]
     >
   > {
     const organizationId = await this.organizationIdOf(projectId)
     return await this.#paginateEnvelope<
       'invoices',
-      NonNullable<ListInvoicesOutput>['invoices'][number]
+      NonNullable<ListOrganizationInvoicesOutput>['invoices'][number]
     >({
       ...pagination,
       itemKey: 'invoices',
@@ -2036,7 +2114,7 @@ export class ProjectService {
       request: async (pageSize, pageToken) =>
         responseBody(
           await this.#execute((options) =>
-            this.#organizationScope.billing.listInvoices(
+            this.#organizationScope.billing.listOrganizationInvoices(
               {
                 path: { organizationId },
                 query: {
@@ -2263,43 +2341,67 @@ export class ProjectService {
 
   async previewPlanChange(
     projectId: string,
-    category: string,
-    planCode: string
-  ): Promise<PreviewProjectChangeOutput> {
-    const organizationId = await this.organizationIdOf(projectId)
-    return await this.#execute((options) =>
-      this.#organizationScope.billing.previewProjectChange(
-        {
-          body: { category, planCode },
-          path: { organizationId, projectId }
-        },
-        options
+    subscriptionId: string,
+    planId: string,
+    promotionCode?: string
+  ): Promise<NonNullable<PreviewProjectBillingChangeOutput>> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.billing.previewProjectBillingChange(
+          {
+            body: {
+              planId,
+              subscriptionId,
+              type: 'plan_change',
+              ...(promotionCode === undefined ? {} : { promotionCode })
+            },
+            path: { projectId }
+          },
+          options
+        )
       )
     )
   }
 
+  // Changes the plan of the subscription that holds the category, and waits
+  // until the change succeeds or fails. The API opens no subscription, so a
+  // category the project holds none in has nothing to change.
   async purchasePlan(
     projectId: string,
     category: string,
-    planCode: string,
-    idempotencyKey: string = randomUUID()
-  ): Promise<Exclude<ChangePlanOutput, PendingBillingOperation>> {
-    const organizationId = await this.organizationIdOf(projectId)
-    const initial = await this.#execute((options) =>
-      this.#organizationScope.billing.changePlan(
-        {
-          body: { category, planCode },
-          headers: { idempotencyKey },
-          path: { organizationId, projectId }
-        },
-        options
-      )
+    planId: string,
+    idempotencyKey: string = randomUUID(),
+    promotionCode?: string,
+    onPaymentAction?: (action: BillingPaymentAction) => void
+  ): Promise<SettledBillingOperation> {
+    const subscription = await this.subscriptionFor(projectId, category)
+    if (subscription === undefined) {
+      throw subscriptionNotFound(category)
+    }
+    const initial: ChangeProjectSubscriptionPlanOutput = await this.#execute(
+      (options) =>
+        this.#scope.billing.changeProjectSubscriptionPlan(
+          {
+            body: {
+              planId,
+              ...(promotionCode === undefined ? {} : { promotionCode })
+            },
+            headers: { idempotencyKey },
+            path: { projectId, subscriptionId: subscription.id }
+          },
+          options
+        )
     )
-    return await this.pollBillingOperation(projectId, initial)
+    return await this.pollBillingOperation(
+      projectId,
+      responseBody(initial),
+      onPaymentAction
+    )
   }
 
   async provisionImessageDedicatedLine(
     projectId: string,
+    input: { readonly promotionCode?: string } = {},
     idempotencyKey: string = randomUUID(),
     accepted?: AcceptedOperationCallback
   ): Promise<OperationWithResource> {
@@ -2307,7 +2409,10 @@ export class ProjectService {
       (options) =>
         this.#resourceRawScope().platforms.provisionImessageDedicatedLine(
           {
-            body: {},
+            body:
+              input.promotionCode === undefined
+                ? {}
+                : { promotionCode: input.promotionCode },
             headers: { idempotencyKey },
             path: { projectId }
           },
@@ -2337,7 +2442,10 @@ export class ProjectService {
               countryCode: input.countryCode,
               ...(input.areaCode === undefined
                 ? {}
-                : { areaCode: input.areaCode })
+                : { areaCode: input.areaCode }),
+              ...(input.promotionCode === undefined
+                ? {}
+                : { promotionCode: input.promotionCode })
             },
             headers: { idempotencyKey },
             path: { projectId }
@@ -2792,11 +2900,11 @@ export class ProjectService {
   async updateApiKey(
     projectId: string,
     apiKeyId: string,
-    permissions: ApiKeyPermission[]
+    changes: ApiKeyChanges
   ): Promise<UpdateProjectApiKeyOutput> {
     return await this.#execute((options) =>
       this.#scope.updateProjectApiKey(
-        { body: { permissions }, path: { apiKeyId, projectId } },
+        { body: changes, path: { apiKeyId, projectId } },
         options
       )
     )
@@ -2847,9 +2955,12 @@ export class ProjectService {
     )
   }
 
-  async update(projectId: string, name: string): Promise<UpdateProjectOutput> {
+  async update(
+    projectId: string,
+    changes: ProjectChanges
+  ): Promise<UpdateProjectOutput> {
     return await this.#execute((options) =>
-      this.#scope.update({ body: { name }, path: { projectId } }, options)
+      this.#scope.update({ body: changes, path: { projectId } }, options)
     )
   }
 

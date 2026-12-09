@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 import {
   ApiError,
   type CreateProjectApiKeyOutput,
+  type GetProjectApiKeyOutput,
   type ListProjectApiKeysOutput,
   type RevokeProjectApiKeyOutput
 } from '@photon-ai/api'
@@ -53,12 +54,13 @@ const declaredApiKey = (
     createdByAccountId: 'account_owner',
     expiresAt:
       overrides.expiresAt === undefined ? expiresAt : overrides.expiresAt,
+    managedBy: null,
     name,
     permissions: ['project:read'],
     permissionsUpdatedAt: null,
     projectId: 'pho_prj_00000000000000000000000001',
     revokedAt: overrides.revokedAt ?? null
-  }) satisfies Declared<RevokeProjectApiKeyOutput['apiKey']>
+  }) satisfies Declared<RevokeProjectApiKeyOutput>
 
 const apiKeyFixture = (
   apiKeyId: string,
@@ -81,7 +83,7 @@ const apiKeyScope = (revokedApiKeyId = 'api_key_3') => {
   const createProjectApiKey = vi.fn<ProjectScope['createProjectApiKey']>(
     (input) =>
       Promise.resolve({
-        apiKey: apiKeyFixture('api_key_3', 'Deploy key', {
+        ...apiKeyFixture('api_key_3', 'Deploy key', {
           expiresAt: input.body.expiresAt ?? null
         }),
         secret
@@ -89,7 +91,7 @@ const apiKeyScope = (revokedApiKeyId = 'api_key_3') => {
   )
   const revokeProjectApiKey = vi.fn<ProjectScope['revokeProjectApiKey']>(() =>
     Promise.resolve({
-      apiKey: apiKeyFixture(revokedApiKeyId, 'Deploy key', {
+      ...apiKeyFixture(revokedApiKeyId, 'Deploy key', {
         revokedAt: timestamp
       })
     } satisfies Declared<RevokeProjectApiKeyOutput>)
@@ -156,6 +158,7 @@ describe('project API key CLI', () => {
           createdByAccountId: 'account_owner',
           expiresAt,
           futureField: 'from-a-newer-api',
+          managedBy: null,
           name: 'Newest',
           permissions: ['project:read'],
           permissionsUpdatedAt: null,
@@ -168,6 +171,7 @@ describe('project API key CLI', () => {
           createdByAccountId: 'account_owner',
           expiresAt: null,
           futureField: 'from-a-newer-api',
+          managedBy: null,
           name: 'Older',
           permissions: ['project:read'],
           permissionsUpdatedAt: null,
@@ -243,18 +247,17 @@ describe('project API key CLI', () => {
 
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual({
-      apiKey: {
-        apiKeyId: 'api_key_3',
-        createdAt: timestamp,
-        createdByAccountId: 'account_owner',
-        expiresAt,
-        futureField: 'from-a-newer-api',
-        name: 'Deploy key',
-        permissions: ['project:read'],
-        permissionsUpdatedAt: null,
-        projectId: 'pho_prj_00000000000000000000000001',
-        revokedAt: null
-      },
+      apiKeyId: 'api_key_3',
+      createdAt: timestamp,
+      createdByAccountId: 'account_owner',
+      expiresAt,
+      futureField: 'from-a-newer-api',
+      managedBy: null,
+      name: 'Deploy key',
+      permissions: ['project:read'],
+      permissionsUpdatedAt: null,
+      projectId: 'pho_prj_00000000000000000000000001',
+      revokedAt: null,
       secret
     })
     expect(result.stderr).toContain('cannot be retrieved again')
@@ -276,7 +279,7 @@ describe('project API key CLI', () => {
     const authenticated = await createAuthenticatedConfig()
     const createProjectApiKey = vi.fn<ProjectScope['createProjectApiKey']>(() =>
       Promise.resolve({
-        apiKey: apiKeyFixture('api_key_3', 'Deploy key'),
+        ...apiKeyFixture('api_key_3', 'Deploy key'),
         secret: `${secret}\u001b[31m`
       } satisfies Declared<CreateProjectApiKeyOutput>)
     )
@@ -447,18 +450,17 @@ describe('project API key CLI', () => {
       '--yes'
     ])
     expect(JSON.parse(revoked.stdout)).toEqual({
-      apiKey: {
-        apiKeyId: revocableApiKeyId,
-        createdAt: timestamp,
-        createdByAccountId: 'account_owner',
-        expiresAt,
-        futureField: 'from-a-newer-api',
-        name: 'Deploy key',
-        permissions: ['project:read'],
-        permissionsUpdatedAt: null,
-        projectId: 'pho_prj_00000000000000000000000001',
-        revokedAt: timestamp
-      }
+      apiKeyId: revocableApiKeyId,
+      createdAt: timestamp,
+      createdByAccountId: 'account_owner',
+      expiresAt,
+      futureField: 'from-a-newer-api',
+      managedBy: null,
+      name: 'Deploy key',
+      permissions: ['project:read'],
+      permissionsUpdatedAt: null,
+      projectId: 'pho_prj_00000000000000000000000001',
+      revokedAt: timestamp
     })
     expect(cancelled.stdout).not.toContain(revocationSecret)
     expect(cancelled.stderr).not.toContain(revocationSecret)
@@ -712,13 +714,137 @@ describe('project API key CLI', () => {
     expect(help).not.toContain('credential')
   })
 
+  test('views a key by its ID, revoked or not, and prints the response unchanged with --json', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const revoked = apiKeyFixture(revocableApiKeyId, 'Deploy key', {
+      revokedAt: timestamp
+    })
+    const getProjectApiKey = vi.fn<ProjectScope['getProjectApiKey']>(() =>
+      Promise.resolve(revoked satisfies Declared<GetProjectApiKeyOutput>)
+    )
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({ getProjectApiKey })
+    )
+
+    const result = await invoke([
+      'project',
+      'api-key',
+      'view',
+      revocableApiKeyId,
+      '--project',
+      'pho_prj_00000000000000000000000001'
+    ])
+
+    expect(result.exitCodes).toEqual([])
+    expect(result.stderr).toBe('')
+    expect(JSON.parse(result.stdout)).toEqual(revoked)
+    expect(getProjectApiKey).toHaveBeenCalledWith(
+      {
+        path: {
+          apiKeyId: revocableApiKeyId,
+          projectId: 'pho_prj_00000000000000000000000001'
+        }
+      },
+      undefined
+    )
+    expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+      operations: []
+    })
+  })
+
+  test('says in text when the viewed key was revoked and when it expires', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const getProjectApiKey = vi.fn<ProjectScope['getProjectApiKey']>(() =>
+      Promise.resolve(
+        apiKeyFixture(revocableApiKeyId, 'Deploy key', {
+          revokedAt: timestamp
+        })
+      )
+    )
+    const stdout = collector()
+    const stderr = collector()
+
+    await runCli(
+      [
+        'project',
+        'api-key',
+        'view',
+        revocableApiKeyId,
+        '--project',
+        'pho_prj_00000000000000000000000001'
+      ],
+      {
+        configDirectory: authenticated.configDirectory,
+        deviceScope: unusedDeviceScope(),
+        now: () => TEST_NOW,
+        platform: 'linux',
+        projectScope: asProjectScope({ getProjectApiKey }),
+        stderr,
+        stdout
+      }
+    )
+
+    expect(stderr.value()).toBe('')
+    expect(stdout.value()).toContain('API key')
+    expect(stdout.value()).toContain(revocableApiKeyId)
+    expect(stdout.value()).toMatch(new RegExp(`Revoked\\s+${timestamp}`, 'u'))
+    expect(stdout.value()).toMatch(new RegExp(`Expires\\s+${expiresAt}`, 'u'))
+  })
+
+  test('refuses a full API key on view before any request, and suggests its ID', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const getProjectApiKey = vi.fn<ProjectScope['getProjectApiKey']>()
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({ getProjectApiKey })
+    )
+
+    const result = await invoke([
+      'project',
+      'api-key',
+      'view',
+      revocableApiKeyCredential,
+      '--project',
+      'pho_prj_00000000000000000000000001'
+    ])
+
+    expect(result.exitCodes).toEqual([2])
+    expect(result.stdout).not.toContain(revocationSecret)
+    expect(result.stderr).not.toContain(revocationSecret)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: {
+        code: 'ARGUMENT_VALIDATION',
+        detail: 'The value is a full API key. Only its ID is accepted.',
+        next: [
+          {
+            description: 'Show the key by its ID',
+            run: `${CLI_NAME} project api-key view ${revocableApiKeyId} --project pho_prj_00000000000000000000000001 --json`
+          },
+          {
+            description: 'List the API key IDs',
+            run: `${CLI_NAME} project api-key list`
+          }
+        ]
+      }
+    })
+    expect(getProjectApiKey).not.toHaveBeenCalled()
+  })
+
+  test('describes the view argument as an API key ID', async () => {
+    const help = await printed(['project', 'api-key', 'view', '--help'])
+
+    expect(help).toContain('API key ID to show')
+    expect(help).toContain('including a revoked or expired one')
+  })
+
   test('replays an uncertain create without storing or logging the secret', async () => {
     const authenticated = await createAuthenticatedConfig()
     const createProjectApiKey = vi
       .fn<ProjectScope['createProjectApiKey']>()
       .mockRejectedValueOnce(unavailable())
       .mockResolvedValueOnce({
-        apiKey: apiKeyFixture('api_key_replayed', 'Replay key'),
+        ...apiKeyFixture('api_key_replayed', 'Replay key'),
         secret
       } satisfies Declared<CreateProjectApiKeyOutput>)
     const scope = asProjectScope({ createProjectApiKey })
@@ -940,7 +1066,7 @@ describe('project API key CLI', () => {
       .fn<ProjectScope['revokeProjectApiKey']>()
       .mockRejectedValueOnce(revokeUnavailable())
       .mockResolvedValueOnce({
-        apiKey: apiKeyFixture(revocableApiKeyId, 'Revoke replay', {
+        ...apiKeyFixture(revocableApiKeyId, 'Revoke replay', {
           revokedAt: timestamp
         })
       } satisfies Declared<RevokeProjectApiKeyOutput>)
@@ -994,7 +1120,7 @@ describe('project API key CLI', () => {
       operation: { kind: 'api-key.revoke', status: 'resolved' }
     })
     expect(JSON.parse(replayed.stdout).result).toEqual({
-      apiKey: apiKeyFixture(revocableApiKeyId, 'Revoke replay', {
+      ...apiKeyFixture(revocableApiKeyId, 'Revoke replay', {
         revokedAt: timestamp
       })
     })
@@ -1012,7 +1138,7 @@ describe('project API key CLI', () => {
       .fn<ProjectScope['createProjectApiKey']>()
       .mockRejectedValueOnce(unavailable())
       .mockResolvedValueOnce({
-        apiKey: apiKeyFixture('api_key_json_replay', 'JSON replay'),
+        ...apiKeyFixture('api_key_json_replay', 'JSON replay'),
         secret
       } satisfies Declared<CreateProjectApiKeyOutput>)
     const invoke = cliInvoker(
@@ -1038,7 +1164,7 @@ describe('project API key CLI', () => {
     const replayed = await invoke(['operation', 'replay', operationId, '--yes'])
     expect(JSON.parse(replayed.stdout)).toMatchObject({
       operation: { kind: 'api-key.create', operationId, status: 'resolved' },
-      result: { apiKey: { apiKeyId: 'api_key_json_replay' }, secret }
+      result: { apiKeyId: 'api_key_json_replay', secret }
     })
     expect(replayed.stderr).not.toContain(secret)
     expect(replayed.stderr).toContain('cannot be retrieved again')
@@ -1049,7 +1175,7 @@ describe('project API key CLI', () => {
     const unsafeSecret = 'private-secret\nsecond-line'
     const createProjectApiKey = vi.fn<ProjectScope['createProjectApiKey']>(() =>
       Promise.resolve({
-        apiKey: apiKeyFixture('api_key_unsafe', 'Unsafe key'),
+        ...apiKeyFixture('api_key_unsafe', 'Unsafe key'),
         secret: unsafeSecret
       } satisfies Declared<CreateProjectApiKeyOutput>)
     )

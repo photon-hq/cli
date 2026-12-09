@@ -23,12 +23,14 @@ export const projectSlugSchema = z
   .min(3)
   .max(63)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
+export const promotionCodeSchema = z.string().min(1).max(255)
 export const smsPurchaseInputSchema = z.strictObject({
   areaCode: z
     .string()
     .regex(/^[2-9][0-9]{2}$/u)
     .optional(),
-  countryCode: z.literal('US')
+  countryCode: z.literal('US'),
+  promotionCode: promotionCodeSchema.optional()
 })
 export type SmsPurchaseInput = z.infer<typeof smsPurchaseInputSchema>
 

@@ -10,6 +10,8 @@ import { type PollUntilSettledOptions, pollUntilSettled } from '../core/poll.ts'
 import { normalizeSdkError, responseApiError } from '../core/sdk-error.ts'
 
 interface ApiServiceOptions {
+  /** The same client without the sign-in. */
+  anonymousApi: Photon
   api: Photon
   clock: PollClock
   fetch: ApiFetch
@@ -28,8 +30,10 @@ export interface ApiResponse {
 // The signed-in SDK client for the commands generated from the API contract,
 // which call its functions directly, and the signed-in fetch `photon api`
 // sends its requests with. Their errors go through the same mapper as every
-// other command's.
+// other command's. An operation the contract lets anyone call goes through
+// the client without the sign-in instead.
 export class ApiService {
+  readonly #anonymousApi: Photon
   readonly #api: Photon
   readonly #clock: PollClock
   readonly #fetch: ApiFetch
@@ -37,6 +41,7 @@ export class ApiService {
   readonly #signal: AbortSignal | undefined
 
   constructor(options: ApiServiceOptions) {
+    this.#anonymousApi = options.anonymousApi
     this.#api = options.api
     this.#clock = options.clock
     this.#fetch = options.fetch
@@ -49,6 +54,25 @@ export class ApiService {
   ): Promise<Result> {
     try {
       return await this.#request.run((options) => request(this.#api, options))
+    } catch (error) {
+      throw normalizeSdkError(error, {
+        ...(this.#signal === undefined ? {} : { signal: this.#signal })
+      })
+    }
+  }
+
+  /**
+   * Calls an operation that needs no credential without the sign-in, so it
+   * works signed out, and a stored sign-in or PHOTON_API_TOKEN goes nowhere.
+   */
+  async callAnonymously<Result>(
+    request: (api: Photon, options?: RequestOptions) => Promise<Result>
+  ): Promise<Result> {
+    try {
+      return await request(
+        this.#anonymousApi,
+        this.#signal === undefined ? undefined : { signal: this.#signal }
+      )
     } catch (error) {
       throw normalizeSdkError(error, {
         ...(this.#signal === undefined ? {} : { signal: this.#signal })

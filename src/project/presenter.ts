@@ -14,13 +14,12 @@ import type { CliOutput } from '../core/output.ts'
 import { detail } from '../core/presenter.ts'
 import { CLI_NAME } from '../meta.ts'
 import { selectImessageHealthStatus } from './imessage.ts'
-import type { PlatformResource } from './service.ts'
+import type { BillingPaymentAction, PlatformResource } from './service.ts'
 import { selectTelegramBotDetail } from './telegram.ts'
 
 type ApiKeyResource =
-  | CreateProjectApiKeyOutput['apiKey']
   | NonNullable<ListProjectApiKeysOutput>['apiKeys'][number]
-  | RevokeProjectApiKeyOutput['apiKey']
+  | RevokeProjectApiKeyOutput
 type WebhookDestinationResource =
   | CreateWebhookDestinationOutput['destination']
   | DeleteWebhookDestinationOutput
@@ -54,7 +53,8 @@ export const isSafeApiKeySecret = (value: unknown): value is string =>
 // response with it.
 export const withSafeApiKeySecret = <
   Result extends {
-    apiKey: { apiKeyId: string; projectId: string }
+    apiKeyId: string
+    projectId: string
     secret: null | string
   }
 >(
@@ -62,7 +62,7 @@ export const withSafeApiKeySecret = <
 ): Result & { secret: string } => {
   const { secret } = result
   if (secret === null) {
-    const { apiKeyId, projectId } = result.apiKey
+    const { apiKeyId, projectId } = result
     throw new CliError(
       'API_KEY_SECRET_NOT_DELIVERED',
       'Photon did not return the API key secret.',
@@ -130,13 +130,8 @@ const isApiKey = (value: unknown): value is ApiKeyResource =>
 
 export const isApiKeyCreationResult = (
   value: unknown
-): value is CreateProjectApiKeyOutput =>
-  typeof value === 'object' &&
-  value !== null &&
-  'apiKey' in value &&
-  isApiKey(value.apiKey) &&
-  'secret' in value &&
-  isSafeApiKeySecret(value.secret)
+): value is CreateProjectApiKeyOutput & { secret: string } =>
+  isApiKey(value) && 'secret' in value && isSafeApiKeySecret(value.secret)
 
 export const apiKeyDetails = (
   output: CliOutput,
@@ -159,10 +154,10 @@ export const apiKeyDetails = (
 
 export const apiKeyCreationDetails = (
   output: CliOutput,
-  result: CreateProjectApiKeyOutput,
+  result: CreateProjectApiKeyOutput & { secret: string },
   heading = 'Created API key'
 ): string[] => [
-  ...apiKeyDetails(output, result.apiKey, heading),
+  ...apiKeyDetails(output, result, heading),
   ...detail(output, 'One-time secret', [
     { label: 'Secret', value: result.secret }
   ])
@@ -337,6 +332,47 @@ export const webhookSigningSecretRotationDetails = (
     },
     { label: 'New signing secret', value: result.signingSecret }
   ])
+
+/** Cents as decimal currency units, such as 4900 as 49.00. */
+export const formatCents = (amountCents: number): string => {
+  const sign = amountCents < 0 ? '-' : ''
+  const absoluteCents = Math.abs(amountCents)
+  const whole = Math.trunc(absoluteCents / 100)
+  const fraction = Math.trunc(absoluteCents % 100)
+    .toString()
+    .padStart(2, '0')
+  return `${sign}${whole.toString()}.${fraction}`
+}
+
+/**
+ * What a command that waits on a billing operation says once while the
+ * operation waits for a person to confirm its payment: the invoice, and the
+ * command that gets the page where they confirm it.
+ */
+export const paymentActionMessage = (action: BillingPaymentAction): string =>
+  `The payment of ${formatCents(action.amountCents)} ${action.currency} on invoice ${action.invoiceNumber ?? action.invoiceId} waits for a person to confirm it. Get the page where they confirm it with "${CLI_NAME} org billing invoice payment-session create ${action.invoiceId} --org ${action.organizationId}". This command waits until the payment is confirmed or fails.`
+
+/** The end of a purchase's question when it redeems a promotion code. */
+export const withPromotionCode = (promotionCode: string | undefined): string =>
+  promotionCode === undefined ? '' : ` with promotion code ${promotionCode}`
+
+const SMS_CHARGE = 'The project will be charged once provisioning succeeds.'
+
+/**
+ * An SMS number's charge follows its delivery, so Billing redeems its
+ * promotion code only after the purchase succeeds, and hands the number back
+ * if it refuses the code.
+ */
+export const smsPurchaseConsequence = (
+  promotionCode: string | undefined
+): string =>
+  promotionCode === undefined
+    ? SMS_CHARGE
+    : `${SMS_CHARGE} Billing redeems the promotion code with that charge, and if it refuses the code, Photon hands the number back.`
+
+/** What a purchased SMS number still waits on when it redeems a code. */
+export const smsPromotionCodeWarning = (promotionCode: string): string =>
+  `Billing redeems promotion code ${promotionCode} with the number's charge, after delivery. If it refuses the code, Photon hands the number back.`
 
 export const platformResourcePhoneNumber = (
   resource: PlatformResource

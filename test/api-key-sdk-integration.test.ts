@@ -60,12 +60,13 @@ const declaredApiKey = (revokedAt: null | string) =>
     createdAt: timestamp,
     createdByAccountId: 'account_owner',
     expiresAt,
+    managedBy: null,
     name: 'SDK key',
     permissions: ['project:read'],
     permissionsUpdatedAt: null,
     projectId: 'pho_prj_00000000000000000000000001',
     revokedAt
-  }) satisfies Declared<RevokeProjectApiKeyOutput['apiKey']>
+  }) satisfies Declared<RevokeProjectApiKeyOutput>
 
 const apiKey = (overrides: Partial<{ revokedAt: null | string }> = {}) => ({
   ...declaredApiKey(overrides.revokedAt ?? null),
@@ -148,7 +149,7 @@ describe('generated project API key SDK integration', () => {
           writeJson(
             response,
             {
-              apiKey: apiKey(),
+              ...apiKey(),
               secret
             } satisfies Declared<CreateProjectApiKeyOutput>,
             201
@@ -160,9 +161,12 @@ describe('generated project API key SDK integration', () => {
             `/v1/projects/pho_prj_00000000000000000000000001/api-keys/${apiKeyId}` &&
           method === 'DELETE'
         ) {
-          writeJson(response, {
-            apiKey: apiKey({ revokedAt: timestamp })
-          } satisfies Declared<RevokeProjectApiKeyOutput>)
+          writeJson(
+            response,
+            apiKey({
+              revokedAt: timestamp
+            }) satisfies Declared<RevokeProjectApiKeyOutput>
+          )
           return
         }
 
@@ -232,7 +236,8 @@ describe('generated project API key SDK integration', () => {
       'sdk-api-key-create'
     ])
     expect(created.output).toMatchObject({
-      apiKey: { apiKeyId, futureField: 'from-a-newer-api' },
+      apiKeyId,
+      futureField: 'from-a-newer-api',
       secret
     })
     expect(created.stderr).toContain('cannot be retrieved again')
@@ -251,9 +256,7 @@ describe('generated project API key SDK integration', () => {
       'sdk-api-key-revoke'
     ])
     expect(revoked.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
-    expect(revoked.output).toEqual({
-      apiKey: apiKey({ revokedAt: timestamp })
-    })
+    expect(revoked.output).toEqual(apiKey({ revokedAt: timestamp }))
     expect(JSON.stringify(revoked.output)).not.toContain(secret)
 
     const listRequest = captured.find(({ method }) => method === 'GET')

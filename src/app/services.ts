@@ -59,6 +59,7 @@ import {
   type OrganizationScope,
   OrganizationService
 } from '../organization/service.ts'
+import { TenDlcService } from '../organization/ten-dlc-service.ts'
 import { ProjectContextService } from '../project/context-service.ts'
 import { ProjectFolderRepository } from '../project/folder-repository.ts'
 import {
@@ -68,6 +69,10 @@ import {
   ProjectService,
   type ProjectTolerantScope
 } from '../project/service.ts'
+import {
+  type TelemetryScope,
+  TelemetryService
+} from '../project/telemetry-service.ts'
 import { type VoiceScope, VoiceService } from '../project/voice-service.ts'
 import { TelemetryControl } from '../telemetry/control.ts'
 import type { TelemetryOptions } from '../telemetry/run.ts'
@@ -117,6 +122,7 @@ export interface PhotonServiceOptions
   stdout?: WritableOutput
   /** How this build sends usage events; none sends nothing. */
   telemetry?: TelemetryOptions
+  telemetryScope?: TelemetryScope
   updateDependencies?: UpdateDependencies
   voiceScope?: VoiceScope
 }
@@ -130,6 +136,8 @@ export interface PhotonCommandServices {
     countdown: (tick: (secondsRemaining: number) => void) => Promise<void>
     open: BrowserLauncher
   }
+  /** Developer OpenTelemetry traces, which `project telemetry` reads. */
+  developerTelemetry: TelemetryService
   input: CliInput
   // Internal-only commands' services: empty in production builds.
   internal: InternalCommandServices
@@ -145,6 +153,7 @@ export interface PhotonCommandServices {
   randomBytes: (size: number) => Buffer
   setExitCode: (exitCode: number) => void
   telemetry: TelemetryControl
+  tenDlc: TenDlcService
   update: UpdateService
   voice: VoiceService
 }
@@ -198,6 +207,29 @@ const createRepository = (
 
 const effectivePollClock = (clock: PollClock | undefined): PollClock =>
   clock ?? systemPollClock
+
+const createTenDlcService = (
+  options: PhotonServiceOptions,
+  account: AccountService,
+  scope: OrganizationScope
+): TenDlcService =>
+  new TenDlcService({
+    account,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    scope,
+    ...(options.signal === undefined ? {} : { signal: options.signal })
+  })
+
+const createDeveloperTelemetryService = (
+  options: PhotonServiceOptions,
+  request: AuthenticatedRequest,
+  projects: TelemetryScope
+): TelemetryService =>
+  new TelemetryService({
+    request,
+    scope: options.telemetryScope ?? projects,
+    ...(options.signal === undefined ? {} : { signal: options.signal })
+  })
 
 const createInput = (
   options: PhotonServiceOptions,
@@ -256,6 +288,19 @@ const createAccountService = (
       : { timeoutMs: options.timeoutMs }),
     warning: dependencies.warning
   })
+
+// A new sign-in reads the account in one attempt, so a failed read prints no
+// retry notice and leaves the login's output as it is.
+const signInAccountScope = (
+  options: PhotonServiceOptions,
+  createApiClient: ReturnType<typeof createPhotonTransport>['createApiClient'],
+  credentialProvider: BearerCredentialProvider
+): AccountScope =>
+  options.accountScope ??
+  createApiClient({
+    getBearer: () => credentialProvider.getBearer(),
+    retry: false
+  }).account
 
 const createAuthenticatedRequest = (
   credentialProvider: BearerCredentialProvider,
@@ -332,10 +377,16 @@ const createOrganizationContext = (
       ? {}
       : { explicitOrganizationId: options.organizationId }),
     folder,
-    listOrganizationIds: async () =>
-      (await organizations.list()).organizations.map(
-        ({ organizationId }) => organizationId
-      ),
+    // Two are enough to tell one organization from several.
+    listOrganizationIds: async () => {
+      const { nextPageToken, organizations: listed } = await organizations.list(
+        { limit: 2 }
+      )
+      return {
+        ...(nextPageToken === undefined ? {} : { nextPageToken }),
+        organizationIds: listed.map(({ organizationId }) => organizationId)
+      }
+    },
     ...(options.now === undefined ? {} : { now: options.now }),
     repository: new OrganizationContextRepository({
       apiOrigin,
@@ -486,6 +537,15 @@ export const createPhotonCommandServices = (
     request: authenticatedRequest,
     warning
   })
+  const signInAccountService = createAccountService(options, {
+    account: signInAccountScope(options, createApiClient, credentialProvider),
+    apiOrigin,
+    environmentKey: apiKey,
+    fetch,
+    repository,
+    request: authenticatedRequest,
+    warning: () => undefined
+  })
   const auth = new AuthLifecycleService({
     accountService,
     accountServiceKeyInput: createAccountServiceKeyInput(options),
@@ -508,7 +568,8 @@ export const createPhotonCommandServices = (
     repository,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    ...(options.signal === undefined ? {} : { signal: options.signal })
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    signInAccountService
   })
   const oauth = createOauthService(
     options,
@@ -527,7 +588,7 @@ export const createPhotonCommandServices = (
   )
   const folder = new ProjectFolderRepository({
     apiOrigin,
-    cwd: options.cwd ?? process.cwd()
+    cwd: options.cwd
   })
   const organizationContext = createOrganizationContext(
     options,
@@ -573,12 +634,19 @@ export const createPhotonCommandServices = (
     projectScope,
     request: authenticatedRequest
   })
+  const tenDlc = createTenDlcService(options, accountService, organizationScope)
+  const developerTelemetry = createDeveloperTelemetryService(
+    options,
+    authenticatedRequest,
+    authenticatedPhoton.projects
+  )
   const voice = new VoiceService({
     request: authenticatedRequest,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     scope: options.voiceScope ?? authenticatedPhoton.projects.platforms
   })
   const api = new ApiService({
+    anonymousApi: createApiClient({ onRetry }),
     api: authenticatedPhoton,
     clock: effectivePollClock(options.clock),
     fetch: createApiFetch({
@@ -623,6 +691,7 @@ export const createPhotonCommandServices = (
       repository,
       warning
     }),
+    tenDlc,
     voice,
     warning
   })
@@ -640,6 +709,7 @@ export const createPhotonCommandServices = (
         }),
       open: browserLauncher
     },
+    developerTelemetry,
     input,
     internal,
     mfaQr: effectiveMfaQr(options.mfaQr),
@@ -658,6 +728,7 @@ export const createPhotonCommandServices = (
         process.exitCode = exitCode
       }),
     telemetry: createTelemetryControl(options),
+    tenDlc,
     update: createUpdateService(options, fetch, output),
     voice
   }

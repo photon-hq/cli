@@ -2,6 +2,7 @@ import type { CommandRunner } from 'gunshi'
 import { detail, inert, presentList, table } from '../../../core/presenter.ts'
 import { secretFingerprint } from '../../../operation/types.ts'
 import { resolveOrganizationId } from '../../../organization/command-helpers.ts'
+import { validatePagination } from '../../../project/validation.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   OrgInvitationAcceptParams,
@@ -14,8 +15,14 @@ export const runList: CommandRunner<OrgInvitationListParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  const pagination = validatePagination(
+    context.values.limit,
+    context.values.pageToken
+  )
+  const organizationId = await resolveOrganizationId(photon)
   const result = await photon.organizations.listInvitations(
-    await resolveOrganizationId(photon)
+    organizationId,
+    pagination
   )
   presentList(photon.output, {
     document: result,
@@ -31,7 +38,13 @@ export const runList: CommandRunner<OrgInvitationListParams> = async (
         { style: 'cyan', text: invitation.invitationId },
         { style: 'dim', text: invitation.expiresAt }
       ])
-    )
+    ),
+    page: {
+      command: context,
+      inDocument: true,
+      scope: { org: organizationId },
+      token: result.nextPageToken
+    }
   })
 }
 

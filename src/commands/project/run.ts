@@ -10,6 +10,7 @@ import { projectDeleteRemovalFeeConsequence } from '../../project/removal-fee.ts
 import { isProjectSetupPending } from '../../project/service.ts'
 import {
   validatePagination,
+  validateProjectChanges,
   validateProjectFilters,
   validateProjectName
 } from '../../project/validation.ts'
@@ -223,12 +224,15 @@ export const runView: CommandRunner<ProjectViewParams> = async (context) => {
 export const runEdit: CommandRunner<ProjectEditParams> = async (context) => {
   const { photon } = context.extensions
   warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
+  const changes = validateProjectChanges({
+    ...(context.values.name === undefined ? {} : { name: context.values.name }),
+    ...(context.values.slug === undefined ? {} : { slug: context.values.slug })
+  })
   const selected = await photon.projectContext.resolve()
-  const name = validateProjectName(context.values.name)
   const { result: project } = await photon.operations.execute(
-    { kind: 'project.update', name, projectId: selected.projectId },
+    { kind: 'project.update', ...changes, projectId: selected.projectId },
     undefined,
-    async () => await photon.projects.update(selected.projectId, name)
+    async () => await photon.projects.update(selected.projectId, changes)
   )
   photon.output.success(project, [
     photon.output.style('green', inert(`Updated project ${project.name}.`)),

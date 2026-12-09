@@ -9,12 +9,13 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createPhotonCommandServices } from '../src/app/services.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
+import { runCli } from '../src/main.ts'
 import { ProjectContextService } from '../src/project/context-service.ts'
 import { ProjectFolderRepository } from '../src/project/folder-repository.ts'
-import { createAuthenticatedConfig } from './project-test-support.ts'
+import { collector, createAuthenticatedConfig } from './project-test-support.ts'
 import { stagingTarget } from './target-support.ts'
 
 const API_ORIGIN = 'https://api.example.test'
@@ -399,5 +400,76 @@ describe('the folder file', () => {
       (error as Error & { cause: { issues: { message: string }[] } }).cause
         .issues[0]?.message
     ).toBe('Project ID must be a canonical pho_prj_ identifier.')
+  })
+})
+
+// A shell or an agent can stay in a folder that was deleted. Node then can't
+// name the current folder: process.cwd() throws ENOENT from uv_cwd.
+describe('a current folder that no longer exists', () => {
+  const removeCurrentFolder = () =>
+    vi.spyOn(process, 'cwd').mockImplementation(() => {
+      throw Object.assign(
+        new Error(
+          'ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd'
+        ),
+        { code: 'ENOENT', errno: -2, syscall: 'uv_cwd' }
+      )
+    })
+
+  const runInRemovedFolder = async (args: string[]) => {
+    const configDirectory = await temporaryFolder()
+    const stdout = collector()
+    const exitCodes: number[] = []
+    const cwd = removeCurrentFolder()
+    try {
+      await runCli([...args, '--json'], {
+        configDirectory,
+        platform: 'linux',
+        setExitCode: (exitCode) => exitCodes.push(exitCode),
+        stderr: collector(),
+        stdout
+      })
+    } finally {
+      cwd.mockRestore()
+    }
+    return {
+      error: (JSON.parse(stdout.value()) as { error: { code: string } }).error,
+      exitCodes
+    }
+  }
+
+  test('is read only when a command needs the folder file, and named then', async () => {
+    const cwd = removeCurrentFolder()
+    try {
+      const folder = new ProjectFolderRepository({ apiOrigin: API_ORIGIN })
+      expect(cwd).not.toHaveBeenCalled()
+
+      const error = await folder.find().catch((caught: unknown) => caught)
+
+      expect(error).toMatchObject({
+        code: 'WORKING_DIRECTORY_UNAVAILABLE',
+        exitCode: 1,
+        message: 'The folder this command runs in no longer exists.'
+      })
+    } finally {
+      cwd.mockRestore()
+    }
+  })
+
+  test('lets whoami answer, instead of an unexpected error', async () => {
+    const { error, exitCodes } = await runInRemovedFolder(['whoami'])
+
+    expect(error.code).toBe('NOT_AUTHENTICATED')
+    expect(exitCodes).toEqual([4])
+  })
+
+  test('names the folder when the command needs it', async () => {
+    const { error, exitCodes } = await runInRemovedFolder(['unlink'])
+
+    expect(error).toMatchObject({
+      code: 'WORKING_DIRECTORY_UNAVAILABLE',
+      message: 'The folder this command runs in no longer exists.'
+    })
+    expect(exitCodes).toEqual([1])
   })
 })

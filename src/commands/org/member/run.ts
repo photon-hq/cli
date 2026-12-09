@@ -3,7 +3,11 @@ import type { PhotonCommandServices } from '../../../app/services.ts'
 import { inert, presentList, table } from '../../../core/presenter.ts'
 import { resolveOrganizationId } from '../../../organization/command-helpers.ts'
 import type { AssignableOrganizationRole } from '../../../organization/service.ts'
-import { validateEmail } from '../../../project/validation.ts'
+import {
+  validateEmail,
+  validatePagination
+} from '../../../project/validation.ts'
+import { warnIgnoredIdempotencyKey } from '../../args.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   OrgMemberEditParams,
@@ -38,8 +42,14 @@ export const runInvite: CommandRunner<OrgMemberInviteParams> = async (
 
 export const runList: CommandRunner<OrgMemberListParams> = async (context) => {
   const { photon } = context.extensions
+  const pagination = validatePagination(
+    context.values.limit,
+    context.values.pageToken
+  )
+  const organizationId = await resolveOrganizationId(photon)
   const result = await photon.organizations.listMembers(
-    await resolveOrganizationId(photon)
+    organizationId,
+    pagination
   )
   presentList(photon.output, {
     document: result,
@@ -55,12 +65,17 @@ export const runList: CommandRunner<OrgMemberListParams> = async (context) => {
         member.status,
         { style: 'dim', text: member.updatedAt }
       ])
-    )
+    ),
+    page: {
+      command: context,
+      inDocument: true,
+      scope: { org: organizationId },
+      token: result.nextPageToken
+    }
   })
 }
 
-// Membership changes carry the member's current version. A retry with the
-// same --idempotency-key reuses the version recorded by the first attempt.
+// Membership changes carry the member's current version.
 const memberVersion = async (
   photon: PhotonCommandServices,
   organizationId: string,
@@ -73,64 +88,42 @@ const editIntent = async (
   photon: PhotonCommandServices,
   organizationId: string,
   accountId: string,
-  role: AssignableOrganizationRole,
-  suppliedIdempotencyKey: string | undefined
-) =>
-  (await photon.operations.continuationIntent(
-    'organization-member.update',
-    suppliedIdempotencyKey,
-    (intent) =>
-      intent.organizationId === organizationId &&
-      intent.accountId === accountId &&
-      intent.role === role
-  )) ?? {
-    accountId,
-    expectedVersion: await memberVersion(photon, organizationId, accountId),
-    kind: 'organization-member.update' as const,
-    organizationId,
-    role
-  }
+  role: AssignableOrganizationRole
+) => ({
+  accountId,
+  expectedVersion: await memberVersion(photon, organizationId, accountId),
+  kind: 'organization-member.update' as const,
+  organizationId,
+  role
+})
 
 const removeIntent = async (
   photon: PhotonCommandServices,
   organizationId: string,
-  accountId: string,
-  suppliedIdempotencyKey: string | undefined
-) =>
-  (await photon.operations.continuationIntent(
-    'organization-member.remove',
-    suppliedIdempotencyKey,
-    (intent) =>
-      intent.organizationId === organizationId && intent.accountId === accountId
-  )) ?? {
-    accountId,
-    expectedVersion: await memberVersion(photon, organizationId, accountId),
-    kind: 'organization-member.remove' as const,
-    organizationId
-  }
+  accountId: string
+) => ({
+  accountId,
+  expectedVersion: await memberVersion(photon, organizationId, accountId),
+  kind: 'organization-member.remove' as const,
+  organizationId
+})
 
 export const runEdit: CommandRunner<OrgMemberEditParams> = async (context) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const organizationId = await resolveOrganizationId(photon)
   const accountId = context.values['account-id']
   const { role } = context.values
-  const intent = await editIntent(
-    photon,
-    organizationId,
-    accountId,
-    role,
-    context.values.idempotencyKey
-  )
+  const intent = await editIntent(photon, organizationId, accountId, role)
   const { result: member } = await photon.operations.execute(
     intent,
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
+    undefined,
+    async () =>
       await photon.organizations.updateMemberRole(
         organizationId,
         accountId,
         role,
-        intent.expectedVersion,
-        idempotencyKey
+        intent.expectedVersion
       )
   )
   photon.output.success(
@@ -146,6 +139,7 @@ export const runRemove: CommandRunner<OrgMemberRemoveParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const organizationId = await resolveOrganizationId(photon)
   const accountId = context.values['account-id']
   const confirmed = await confirmRiskyAction(context, {
@@ -156,21 +150,15 @@ export const runRemove: CommandRunner<OrgMemberRemoveParams> = async (
     cancelled(photon)
     return
   }
-  const intent = await removeIntent(
-    photon,
-    organizationId,
-    accountId,
-    context.values.idempotencyKey
-  )
+  const intent = await removeIntent(photon, organizationId, accountId)
   const { result: member } = await photon.operations.execute(
     intent,
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
+    undefined,
+    async () =>
       await photon.organizations.removeMember(
         organizationId,
         accountId,
-        intent.expectedVersion,
-        idempotencyKey
+        intent.expectedVersion
       )
   )
   photon.output.success(

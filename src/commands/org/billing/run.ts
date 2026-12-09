@@ -48,11 +48,11 @@ export const runSetup: CommandRunner<PaymentSetupParams> = async (context) => {
   )
   const opened =
     !(context.values.noBrowser ?? false) &&
-    (await openCheckout(photon, checkout.checkoutUrl))
+    (await openCheckout(photon, checkout.url))
   if (!opened) {
     photon.output.success(
       { checkout, opened },
-      inert(`Checkout URL: ${checkout.checkoutUrl}`)
+      inert(`Checkout URL: ${checkout.url}`)
     )
     return
   }

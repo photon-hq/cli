@@ -9,14 +9,26 @@ import {
   resolveProjectId
 } from '../../../project/command-helpers.ts'
 import {
+  formatCents,
+  paymentActionMessage,
+  withPromotionCode
+} from '../../../project/presenter.ts'
+import {
   planChangeRemovalFeeConsequence,
   type RemovalFees,
   releasesDedicatedImessageLines
 } from '../../../project/removal-fee.ts'
 import {
+  type BillingPaymentAction,
+  type BillingPlan,
+  type SettledBillingOperation,
+  subscriptionNotFound
+} from '../../../project/service.ts'
+import {
   validateBillingCategory,
   validateBillingPlanCode,
-  validatePagination
+  validatePagination,
+  validatePromotionCode
 } from '../../../project/validation.ts'
 import {
   type ConfirmingCommand,
@@ -36,60 +48,46 @@ type BillingOverviewParams = PhotonCommandParams
 
 const releasedCharges = new Intl.ListFormat('en', { type: 'conjunction' })
 
-const formatCents = (amountCents: number): string => {
-  const sign = amountCents < 0 ? '-' : ''
-  const absoluteCents = Math.abs(amountCents)
-  const whole = Math.trunc(absoluteCents / 100)
-  const fraction = Math.trunc(absoluteCents % 100)
-    .toString()
-    .padStart(2, '0')
-  return `${sign}${whole.toString()}.${fraction}`
-}
-
 export const runOverview: CommandRunner<BillingOverviewParams> = async (
   context
 ) => {
   const { photon } = context.extensions
   const projectId = await resolveProjectId(photon)
-  const [overview, terms] = await Promise.all([
-    photon.projects.getBillingOverview(projectId),
-    photon.projects.getEffectiveTerms(projectId)
+  const [{ subscriptions }, { usage }] = await Promise.all([
+    photon.projects.listSubscriptions(projectId),
+    photon.projects.getBillingUsage(projectId)
   ])
-  const entitlements = overview.subscriptions.flatMap((subscription) =>
+  const entitlements = subscriptions.flatMap((subscription) =>
     subscription.entitlements.map((entitlement) => [
       subscription.category,
       entitlement.featureKey,
       entitlement.value
     ])
   )
-  photon.output.success({ billing: overview, terms }, [
+  photon.output.success({ billing: { subscriptions, usage } }, [
     photon.output.style('bold', 'Subscriptions'),
     ...table(
       photon.output,
-      ['CATEGORY', 'PLAN', 'STATUS', 'PERIOD END', 'CANCELS', 'SCHEDULED'],
-      overview.subscriptions.map((subscription) => {
-        const scheduled =
-          terms.subscriptions.find(
-            (entry) => entry.category === subscription.category
-          )?.scheduledPlanChange ?? null
+      ['CATEGORY', 'PLAN', 'STANDING', 'PERIOD END', 'SCHEDULED'],
+      subscriptions.map((subscription) => {
+        const scheduled = subscription.scheduledPlanChange
+        const periodEnd = usage.find(
+          (entry) => entry.subscriptionId === subscription.id
+        )?.currentPeriodEnd
         return [
           subscription.category,
-          subscription.planCode,
-          subscription.status,
-          { style: 'dim', text: subscription.currentPeriodEnd ?? '—' },
-          { style: 'dim', text: subscription.cancelsAt ?? '—' },
+          subscription.planId,
+          String(subscription.standing),
+          { style: 'dim', text: periodEnd ?? '—' },
           scheduled === null
             ? { style: 'dim', text: '—' }
-            : `${scheduled.planCode} on ${scheduled.effectiveAt}`
+            : `${scheduled.planId} on ${scheduled.effectiveAt}`
         ]
       }),
       'No subscriptions found.'
     ),
     '',
-    photon.output.style(
-      'bold',
-      `Entitlements (version ${overview.entitlementsVersion.toString()})`
-    ),
+    photon.output.style('bold', 'Entitlements'),
     ...table(
       photon.output,
       ['CATEGORY', 'FEATURE', 'VALUE'],
@@ -101,13 +99,15 @@ export const runOverview: CommandRunner<BillingOverviewParams> = async (
     ...table(
       photon.output,
       ['CATEGORY', 'METRIC', 'UNITS', 'AMOUNT', 'CURRENCY'],
-      overview.usage.map((usage) => [
-        usage.category,
-        usage.metricCode,
-        usage.units.toString(),
-        formatCents(usage.amountCents),
-        usage.currency
-      ]),
+      usage.flatMap((entry) =>
+        entry.items.map((item) => [
+          entry.category,
+          item.metricCode,
+          item.units.toString(),
+          formatCents(item.amountCents),
+          entry.currency
+        ])
+      ),
       'No usage found.'
     )
   ])
@@ -131,8 +131,8 @@ export const runInvoiceList: CommandRunner<InvoiceListParams> = async (
       ['NUMBER', 'INVOICE ID', 'STATUS', 'TOTAL', 'CURRENCY', 'ISSUED'],
       result.invoices.map((invoice) => [
         invoice.number,
-        { style: 'cyan', text: invoice.invoiceId },
-        invoice.paymentStatus,
+        { style: 'cyan', text: invoice.id },
+        String(invoice.status),
         formatCents(invoice.totalCents),
         invoice.currency,
         { style: 'dim', text: invoice.issuedAt ?? '—' }
@@ -147,6 +147,22 @@ export const runInvoiceList: CommandRunner<InvoiceListParams> = async (
   })
 }
 
+// When a plan change takes effect: a time for one the API scheduled.
+const effectiveAtOf = (operation: SettledBillingOperation): string | null => {
+  const { response } = operation
+  return response?.type === 'subscription.change_plan'
+    ? response.effectiveAt
+    : null
+}
+
+// While a billing operation waits for a person to confirm its payment, the
+// command keeps waiting, as the API asks, and says once where they confirm it.
+const paymentActionWarning =
+  (photon: PhotonCommandServices) =>
+  (action: BillingPaymentAction): void => {
+    photon.output.warning(paymentActionMessage(action))
+  }
+
 export const runOperationView: CommandRunner<
   BillingOperationViewParams
 > = async (context) => {
@@ -159,22 +175,35 @@ export const runOperationView: CommandRunner<
         projectId,
         context.values['operation-id']
       )
-      return await photon.projects.pollBillingOperation(projectId, initial)
+      return await photon.projects.pollBillingOperation(
+        projectId,
+        initial,
+        paymentActionWarning(photon)
+      )
     },
     { nonInteractive: 'silent' }
   )
+  const { error, response } = operation
   photon.output.success(
     operation,
     detail(photon.output, 'Billing operation', [
-      { label: 'ID', value: operation.operationId },
-      { label: 'Kind', value: operation.kind },
+      { label: 'ID', value: operation.id },
+      { label: 'Type', value: operation.type },
       { label: 'Status', value: operation.status },
-      { label: 'Failure', value: operation.failure?.code },
-      { label: 'Failure detail', value: operation.failure?.detail },
-      { label: 'Retryable', value: operation.failure?.retryable },
-      { label: 'Result version', value: operation.result?.version },
-      { label: 'Submitted', value: operation.submittedAt },
-      { label: 'Resolved', value: operation.resolvedAt }
+      { label: 'Error', value: error?.code },
+      { label: 'Error reason', value: error?.reason },
+      { label: 'Error detail', value: error?.detail },
+      { label: 'Retryable', value: error?.retryable },
+      {
+        label: 'Plan',
+        value:
+          response?.type === 'subscription.change_plan'
+            ? response.planId
+            : undefined
+      },
+      { label: 'Effective', value: effectiveAtOf(operation) },
+      { label: 'Created', value: operation.createdAt },
+      { label: 'Completed', value: operation.completedAt }
     ])
   )
 }
@@ -185,14 +214,16 @@ export const runPlanPurchase: CommandRunner<PlanPurchaseParams> = async (
   const { photon } = context.extensions
   const category = validateBillingCategory(context.values.category)
   const planCode = validateBillingPlanCode(context.values.planCode)
+  const promotionCode = validatePromotionCode(context.values.promotionCode)
   const projectId = await resolveProjectId(photon)
   const release = await periodEndRelease(context, {
     category,
     planCode,
-    projectId
+    projectId,
+    promotionCode
   })
   const confirmed = await confirmRiskyAction(context, {
-    action: `purchase plan ${planCode} in category ${category} for project ${projectId}`,
+    action: `purchase plan ${planCode} in category ${category} for project ${projectId}${withPromotionCode(promotionCode)}`,
     ...(release === undefined
       ? {}
       : {
@@ -211,14 +242,22 @@ export const runPlanPurchase: CommandRunner<PlanPurchaseParams> = async (
     'Purchasing the plan and waiting for the billing operation to finish…',
     async () =>
       await photon.operations.execute(
-        { category, kind: 'billing.plan.purchase', planCode, projectId },
+        {
+          category,
+          kind: 'billing.plan.purchase',
+          planCode,
+          projectId,
+          ...(promotionCode === undefined ? {} : { promotionCode })
+        },
         context.values.idempotencyKey,
         async ({ idempotencyKey }) => {
           const operation = await photon.projects.purchasePlan(
             projectId,
             category,
             planCode,
-            idempotencyKey
+            idempotencyKey,
+            promotionCode,
+            paymentActionWarning(photon)
           )
           const rejected = billingRejection(operation)
           if (rejected !== undefined) {
@@ -234,10 +273,13 @@ export const runPlanPurchase: CommandRunner<PlanPurchaseParams> = async (
     operation,
     photon.output.style(
       'green',
-      inert(`Completed plan purchase ${operation.operationId}.`)
+      inert(`Completed plan purchase ${operation.id}.`)
     )
   )
 }
+
+const planName = (plans: readonly BillingPlan[], planId: string): string =>
+  plans.find((plan) => plan.id === planId)?.name ?? planId
 
 // Cancelling is a change to the category's default plan, which the API
 // schedules for the end of the billing period, as the Dashboard cancels.
@@ -247,11 +289,13 @@ export const runSubscriptionCancel: CommandRunner<
   const { photon } = context.extensions
   const category = validateBillingCategory(context.values.category)
   const projectId = await resolveProjectId(photon)
-  const [catalog, overview] = await Promise.all([
-    photon.projects.listBillingPlans(projectId),
-    photon.projects.getBillingOverview(projectId)
+  const [{ plans }, held] = await Promise.all([
+    photon.projects.listBillingPlans(category),
+    photon.projects.subscriptionFor(projectId, category)
   ])
-  const defaultPlan = catalog.plans[category]?.find((plan) => plan.isDefault)
+  const defaultPlan = plans.find(
+    (plan) => plan.category === category && plan.isDefault
+  )
   if (defaultPlan === undefined) {
     throw new CliError(
       'BILLING_DEFAULT_PLAN_NOT_FOUND',
@@ -266,10 +310,7 @@ export const runSubscriptionCancel: CommandRunner<
       }
     )
   }
-  const held = overview.subscriptions.find(
-    (entry) => entry.category === category
-  )
-  if (held === undefined || held.planCode === defaultPlan.planCode) {
+  if (held === undefined || held.planId === defaultPlan.id) {
     photon.output.success(
       {
         subscription: {
@@ -284,11 +325,12 @@ export const runSubscriptionCancel: CommandRunner<
   }
   const release = await periodEndRelease(context, {
     category,
-    planCode: defaultPlan.planCode,
-    projectId
+    planCode: defaultPlan.id,
+    projectId,
+    subscriptionId: held.id
   })
   const confirmed = await confirmRiskyAction(context, {
-    action: `cancel the ${held.planName} plan for project ${projectId}`,
+    action: `cancel the ${planName(plans, held.planId)} plan for project ${projectId}`,
     consequence:
       release === undefined
         ? `It moves to ${defaultPlan.name} at the end of the billing period.`
@@ -306,12 +348,12 @@ export const runSubscriptionCancel: CommandRunner<
     category,
     failure: 'The cancellation failed.',
     idempotencyKey: context.values.idempotencyKey,
-    planCode: defaultPlan.planCode,
+    planCode: defaultPlan.id,
     projectId
   })
   const subscription = {
     cancellationScheduled: true,
-    cancelsAt: operation.result?.effectiveAt ?? null,
+    cancelsAt: effectiveAtOf(operation),
     category
   }
   const when =
@@ -337,17 +379,12 @@ export const runSubscriptionResume: CommandRunner<
   const { photon } = context.extensions
   const projectId = await resolveProjectId(photon)
   const category = validateBillingCategory(context.values.category)
-  const [overview, terms] = await Promise.all([
-    photon.projects.getBillingOverview(projectId),
-    photon.projects.getEffectiveTerms(projectId)
+  const [{ plans }, held] = await Promise.all([
+    photon.projects.listBillingPlans(category),
+    photon.projects.subscriptionFor(projectId, category)
   ])
-  const held = overview.subscriptions.find(
-    (entry) => entry.category === category
-  )
-  const scheduled = terms.subscriptions.find(
-    (entry) => entry.category === category
-  )?.scheduledPlanChange
-  if (held === undefined || scheduled === undefined || scheduled === null) {
+  const scheduled = held?.scheduledPlanChange ?? null
+  if (held === undefined || scheduled === null) {
     photon.output.success(
       { subscription: { category, resumed: false } },
       `The ${category} subscription has no change scheduled for the period end; nothing changed.`
@@ -358,7 +395,7 @@ export const runSubscriptionResume: CommandRunner<
     category,
     failure: 'Keeping the plan failed.',
     idempotencyKey: context.values.idempotencyKey,
-    planCode: held.planCode,
+    planCode: held.planId,
     projectId
   })
   photon.output.success(
@@ -366,7 +403,7 @@ export const runSubscriptionResume: CommandRunner<
     photon.output.style(
       'green',
       inert(
-        `Kept the ${held.planName} plan for ${category}; the change scheduled for ${scheduled.effectiveAt} is dropped.`
+        `Kept the ${planName(plans, held.planId)} plan for ${category}; the change scheduled for ${scheduled.effectiveAt} is dropped.`
       )
     )
   )
@@ -389,7 +426,13 @@ const withRemovalFeeConsequence = (
 // the user, mustn't read as if the change releases nothing or costs nothing.
 const periodEndRelease = async (
   context: ConfirmingCommand,
-  change: { category: string; planCode: string; projectId: string }
+  change: {
+    category: string
+    planCode: string
+    projectId: string
+    promotionCode?: string | undefined
+    subscriptionId?: string
+  }
 ): Promise<
   { charges: string; removalFees?: RemovalFees; when: string } | undefined
 > => {
@@ -400,10 +443,22 @@ const periodEndRelease = async (
   return await photon.output.withLoading(
     'Previewing the plan change…',
     async () => {
+      const subscriptionId =
+        change.subscriptionId ??
+        (
+          await photon.projects.subscriptionFor(
+            change.projectId,
+            change.category
+          )
+        )?.id
+      if (subscriptionId === undefined) {
+        throw subscriptionNotFound(change.category)
+      }
       const preview = await photon.projects.previewPlanChange(
         change.projectId,
-        change.category,
-        change.planCode
+        subscriptionId,
+        change.planCode,
+        change.promotionCode
       )
       const effect = preview.change
       if (
@@ -462,7 +517,9 @@ const changePlan = async (
             projectId,
             category,
             planCode,
-            idempotencyKey
+            idempotencyKey,
+            undefined,
+            paymentActionWarning(photon)
           )
           const rejected = billingRejection(operation, failure)
           if (rejected !== undefined) {

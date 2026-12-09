@@ -9,10 +9,11 @@ import {
   unlink,
   writeFile
 } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { CliError } from '../core/errors.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
+import { resolveFromWorkingDirectory } from '../core/working-directory.ts'
 import { CLI_NAME } from '../meta.ts'
 
 const FOLDER_DIRECTORY = '.photon'
@@ -61,7 +62,9 @@ type ParsedFile =
 
 interface ProjectFolderRepositoryOptions {
   apiOrigin: string
-  cwd: string
+  // The folder the command runs in. Without it, the process's own, read the
+  // first time a command needs the folder file.
+  cwd?: string | undefined
 }
 
 const storageError = (path: string, cause: unknown): CliError =>
@@ -108,12 +111,20 @@ const readOptional = async (path: string): Promise<string | undefined> => {
 // read and edit, not one of the private credential files.
 export class ProjectFolderRepository {
   readonly #apiOrigin: string
-  readonly #cwd: string
+  readonly #cwdOption: string | undefined
+  #folder: string | undefined
   #found: Promise<FolderProject | undefined> | undefined
 
   constructor(options: ProjectFolderRepositoryOptions) {
     this.#apiOrigin = options.apiOrigin
-    this.#cwd = resolve(options.cwd)
+    this.#cwdOption = options.cwd
+  }
+
+  // Read on first use, so a command that never needs the folder file (whoami,
+  // login) still runs in a folder that no longer exists.
+  #cwd(): string {
+    this.#folder ??= resolveFromWorkingDirectory(this.#cwdOption ?? '.')
+    return this.#folder
   }
 
   // The nearest file this build saved, from the current folder up, read once
@@ -147,7 +158,7 @@ export class ProjectFolderRepository {
     } catch (error) {
       throw invalidProjectError(error)
     }
-    const directory = join(this.#cwd, FOLDER_DIRECTORY)
+    const directory = join(this.#cwd(), FOLDER_DIRECTORY)
     const path = join(directory, FOLDER_FILE)
     const temporary = join(directory, `.${FOLDER_FILE}.${randomUUID()}.tmp`)
     try {
@@ -166,7 +177,7 @@ export class ProjectFolderRepository {
   // Adds .photon/ to the .gitignore beside it, creating the file if needed,
   // as "vercel link" does with .vercel. Reports whether it added the line.
   async ignoreInGit(): Promise<boolean> {
-    const path = join(this.#cwd, '.gitignore')
+    const path = join(this.#cwd(), '.gitignore')
     const existing = await readOptional(path)
     if (
       existing
@@ -225,7 +236,7 @@ export class ProjectFolderRepository {
     | { parsed: Exclude<ParsedFile, { kind: 'other-build' }>; path: string }
     | undefined
   > {
-    let directory = this.#cwd
+    let directory = this.#cwd()
     for (;;) {
       const path = join(directory, FOLDER_DIRECTORY, FOLDER_FILE)
       // biome-ignore lint/performance/noAwaitInLoops: the nearest file wins, so the search reads one folder at a time.

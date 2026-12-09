@@ -326,9 +326,7 @@ describe('Account Service Key HTTP compatibility integration', () => {
       'service-key',
       'revoke',
       serviceKeyId,
-      '--yes',
-      '--idempotency-key',
-      'wire-revoke'
+      '--yes'
     ])
     expect(revoked.stderr).toBe('')
     expect(revoked.value).toEqual({ serviceKey: serviceKey(createdAt) })
@@ -368,7 +366,7 @@ describe('Account Service Key HTTP compatibility integration', () => {
     expect(captured[3]?.headers.authorization).toBe(
       'Bearer rotated-account-access-token'
     )
-    expect(captured[3]?.headers['idempotency-key']).toBe('wire-revoke')
+    expect(captured[3]?.headers['idempotency-key']).toBeUndefined()
     expect(token).toHaveBeenCalledOnce()
   })
 
@@ -510,9 +508,7 @@ describe('Account Service Key HTTP compatibility integration', () => {
       'service-key',
       'revoke',
       managedServiceKeyId,
-      '--yes',
-      '--idempotency-key',
-      'ask-wire-revoke'
+      '--yes'
     ])
     expect(revoked.stderr).toBe('')
     expect(revoked.value).toEqual({
@@ -549,7 +545,7 @@ describe('Account Service Key HTTP compatibility integration', () => {
     })
     expect(createRequest.headers['idempotency-key']).toBe('ask-wire-create')
     expect(captured[3]?.body).toBe('')
-    expect(captured[3]?.headers['idempotency-key']).toBe('ask-wire-revoke')
+    expect(captured[3]?.headers['idempotency-key']).toBeUndefined()
     expect(authorize).not.toHaveBeenCalled()
     expect(token).not.toHaveBeenCalled()
   })

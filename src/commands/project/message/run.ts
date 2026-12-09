@@ -126,6 +126,9 @@ export const sendToHandle = async (
       body: {
         content: intent.content,
         ...(intent.email === undefined ? {} : { email: intent.email }),
+        ...(intent.parentMessageId === undefined
+          ? {}
+          : { parentMessageId: intent.parentMessageId }),
         senderId,
         spaceId: idOf(space, 'Space')
       },
@@ -139,8 +142,17 @@ export const sendToHandle = async (
 
 export const runSend: CommandRunner<MessageSendParams> = async (context) => {
   const { photon } = context.extensions
-  const { content, email, idempotencyKey, platform, senderId, text, to, wait } =
-    context.values
+  const {
+    content,
+    email,
+    idempotencyKey,
+    parentMessageId,
+    platform,
+    senderId,
+    text,
+    to,
+    wait
+  } = context.values
   const sources: Sources = {}
   const message = await contentOf(photon, text, content, sources)
   const emailOptions =
@@ -174,6 +186,7 @@ export const runSend: CommandRunner<MessageSendParams> = async (context) => {
       ? {}
       : { email: emailOptions as NonNullable<MessageSendIntent['email']> }),
     kind: 'message.send',
+    ...(parentMessageId === undefined ? {} : { parentMessageId }),
     platform,
     projectId,
     senderId,

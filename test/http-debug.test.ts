@@ -1,6 +1,7 @@
 import {
   ApiError,
   type GetWhatsappBusinessVerificationCodeOutput,
+  type QueryDeveloperOtelOutput,
   type ReplaceVoiceProfileInboundOutput,
   type RotateVoiceProfileOutboundCredentialOutput
 } from '@photon-ai/api'
@@ -254,6 +255,53 @@ describe('sanitized HTTP diagnostics', () => {
         request: { body: { kind: 'json', value: '[REDACTED]' } },
         response: { body: { kind: 'json', value: '[REDACTED]' } }
       })
+    }
+  })
+
+  test('redacts complete SQL request and response bodies', async () => {
+    const sentinels = {
+      parameter: 'SENTINEL-SQL-PARAMETER',
+      sql: 'SELECT SENTINEL-SQL-TEXT FROM otel_traces',
+      sqlResponse: 'SENTINEL-SQL-RESPONSE'
+    }
+    const result = {
+      columns: [{ name: 'result', type: 'String' }],
+      rows: [[sentinels.sqlResponse]],
+      statistics: { bytesRead: 128, elapsedSeconds: 0.01, rowsRead: 1 }
+    } satisfies Declared<QueryDeveloperOtelOutput>
+    const receivedBodies: unknown[] = []
+    const transport: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init)
+      receivedBodies.push(await request.json())
+      return Response.json(result)
+    }
+    const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
+    const debugFetch = recorder.wrap(transport)
+    const responses = await Promise.all([
+      debugFetch(`${API_ORIGIN}/v1/projects/pho_prj_123/developer/otel/query`, {
+        body: JSON.stringify({
+          parameters: { value: sentinels.parameter },
+          sql: sentinels.sql
+        }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST'
+      })
+    ])
+    await Promise.all(responses.map(async (response) => await response.json()))
+    await recorder.settle()
+
+    expect(receivedBodies).toHaveLength(1)
+    const trace = recorder.snapshot()
+    expect(trace?.exchanges).toHaveLength(1)
+    for (const exchange of trace?.exchanges ?? []) {
+      expect(exchange).toMatchObject({
+        request: { body: { kind: 'json', value: '[REDACTED]' } },
+        response: { body: { kind: 'json', value: '[REDACTED]' } }
+      })
+    }
+    const serialized = JSON.stringify(trace)
+    for (const sentinel of Object.values(sentinels)) {
+      expect(serialized).not.toContain(sentinel)
     }
   })
 

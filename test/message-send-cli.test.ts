@@ -64,20 +64,25 @@ const recipient = {
 } satisfies CreateOrGetUserOutput
 
 const space = {
+  avatar: null,
+  background: null,
   createdAt,
   details: {},
   id: SPACE_ID,
   kind: 'direct',
   metadata: {},
+  name: null,
   participantIds: [SENDER_ID, RECIPIENT_ID],
   platform: 'sms',
   projectId: PROJECT_ID,
+  reads: [],
   updatedAt: createdAt
 } satisfies CreateOrGetSpaceOutput
 
 const dispatched = {
   content: { format: 'plain', text: 'Hello', type: 'text' },
   createdAt,
+  deletedAt: null,
   id: MESSAGE_ID,
   metadata: {},
   platform: 'sms',
@@ -115,8 +120,11 @@ const delivered = {
 const failed = {
   ...dispatched,
   failure: {
-    code: 'recipient_unreachable',
-    message: 'The recipient could not be reached.'
+    code: 'RECIPIENT_UNREACHABLE',
+    detail: 'The recipient could not be reached.',
+    status: 422,
+    title: 'Recipient Unreachable',
+    type: 'https://photon.codes/docs/problems/recipient-unreachable'
   },
   status: 'failed',
   timestamps: { dispatchedAt: createdAt, failedAt: deliveredAt },
@@ -564,7 +572,7 @@ describe('project message send', () => {
 
     expect(result.exitCodes).toEqual([1])
     expect(errorOf(result.stdout)).toMatchObject({
-      code: 'recipient_unreachable',
+      code: 'RECIPIENT_UNREACHABLE',
       detail: 'The recipient could not be reached.'
     })
   })
@@ -680,6 +688,74 @@ describe('project message send', () => {
     }
     expect(again[2]?.headers['idempotency-key']).toBe('message-send-2')
     expect(routes(api.requests).at(-1)).toBe(`GET ${MESSAGE_PATH}`)
+  })
+
+  test('sends --parent-message-id as parentMessageId, records it, and a replay sends it again', async () => {
+    const parentMessageId = 'pho_msg_00000000000000000000000002'
+    const api = await startApi([
+      ok(recipient, 201),
+      ok(space, 201),
+      unavailable,
+      ok(recipient),
+      ok(space),
+      accepted(dispatched),
+      ok(delivered)
+    ])
+
+    const failedSend = await api.run(
+      smsText(
+        '--parent-message-id',
+        parentMessageId,
+        '--idempotency-key',
+        'message-send-parent',
+        '--yes'
+      )
+    )
+    expect(failedSend.exitCodes).toEqual([1])
+    expect(api.requests[2]?.body).toEqual({
+      content: { format: 'plain', text: 'Hello', type: 'text' },
+      parentMessageId,
+      senderId: SENDER_ID,
+      spaceId: SPACE_ID
+    })
+    const { operationId } = errorOf(failedSend.stdout) as {
+      operationId: string
+    }
+    const viewed = await api.run(['operation', 'view', operationId])
+    expect(JSON.parse(viewed.stdout)).toMatchObject({
+      operation: { input: { parentMessageId } }
+    })
+
+    const replayed = await api.run([
+      'operation',
+      'replay',
+      operationId,
+      '--yes'
+    ])
+    expect(replayed.exitCodes, replayed.stdout).toEqual([])
+    expect(api.requests[5]?.body).toEqual(api.requests[2]?.body)
+    expect(api.requests[5]?.headers['idempotency-key']).toBe(
+      'message-send-parent'
+    )
+  })
+
+  test('refuses a --parent-message-id that is not a Message ID, naming the flag, before any request', async () => {
+    const api = await startApi([])
+
+    const result = await api.run(
+      smsText(
+        '--parent-message-id',
+        'pho_usr_00000000000000000000000001',
+        '--yes'
+      )
+    )
+
+    expect(result.exitCodes).toEqual([2])
+    expect(errorOf(result.stdout)).toMatchObject({
+      code: 'ARGUMENT_VALIDATION',
+      detail: expect.stringContaining('--parent-message-id')
+    })
+    expect(api.requests).toEqual([])
   })
 
   test('asks before a replay as send does, naming the channel, the recipient and the cost', async () => {

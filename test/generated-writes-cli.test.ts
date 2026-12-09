@@ -23,16 +23,18 @@ import {
 
 // The writes generated from the pinned contract (test/generated/, written by
 // test/command-generator.test.ts) run through the registry, runCli and the
-// SDK against a local API: previewOrganizationChange for a nested body and
-// --input, changePlan for Idempotency-Key, the journal, a 202 whose
-// Location is the billing operation and a project's path that names its
-// organization, connectTelegramBot for a 202 whose Location's response holds
-// the operation, deleteWebhookDestination for a path ID in the question,
-// resendOrganizationInvitation for a path ID without a pattern in the
-// question, and updateServiceIdentity for one beside --input. Two more
+// SDK against a local API: previewOrganizationBillingChange for a nested body,
+// a discriminator and --input, connectTelegramBot for a 202 whose Location's
+// response holds the operation, sendMessage for a 202 whose Location is the
+// Message it dispatched, deleteWebhookDestination for a path ID in the
+// question, resendOrganizationInvitation for a path ID without a pattern in
+// the question, and updateServiceIdentity for one beside --input. More
 // commands, made here, give a body array the most items a contract allows
-// and a body ID field its pattern, and put a path flag in the question, which
-// none of those has.
+// and a body ID field its pattern, answer a fire-and-forget 202, put a path
+// flag in the question, and run a plan change for Idempotency-Key, the
+// journal, a 202 whose Location is the billing operation and a project's
+// path that names its organization, which none of those has. The made-here
+// space create stands in for the fixture's.
 vi.mock('../src/commands/generated/index.gen.ts', async () => {
   const fixture = await import('./generated/index.gen.ts')
   const { generatedCommand: command } = await import(
@@ -86,6 +88,7 @@ vi.mock('../src/commands/generated/index.gen.ts', async () => {
     ],
     scope: { field: 'id', kind: 'project' },
     write: {
+      async: { events: ['space.created', 'space.create.failed'] },
       body: 'required',
       confirm: false,
       idempotencyKey: 'Idempotency-Key',
@@ -117,6 +120,72 @@ vi.mock('../src/commands/generated/index.gen.ts', async () => {
     ],
     scope: { field: 'organizationId', kind: 'organization' },
     write: {
+      confirm: true,
+      idempotencyKey: 'Idempotency-Key',
+      journal: 'keyed'
+    }
+  })
+  // No public operation's path names a project and its organization since
+  // billing moved under the project, and the generator can't follow a plan
+  // change's 202 (two GETs return a billing operation). This one keeps those
+  // tests: a plan change whose path also takes the project's organization.
+  const changePlan = command({
+    arguments: [],
+    call: async (api, input, options) =>
+      await api.raw.projects.billing.changeProjectSubscriptionPlan(
+        input as Parameters<
+          typeof api.raw.projects.billing.changeProjectSubscriptionPlan
+        >[0],
+        options
+      ),
+    columns: [],
+    command: ['org', 'billing', 'project', 'purchase'],
+    description: 'Change plan',
+    operationId: 'changeProjectSubscriptionPlan',
+    options: [
+      {
+        description: "The subscription's ID",
+        field: 'subscriptionId',
+        in: 'path',
+        name: 'subscription-id',
+        required: true,
+        type: 'string'
+      },
+      {
+        description: 'The plan to change to',
+        field: 'planId',
+        in: 'body',
+        name: 'plan-id',
+        required: true,
+        type: 'string'
+      },
+      {
+        description: 'A promotion code',
+        field: 'promotionCode',
+        in: 'body',
+        name: 'promotion-code',
+        type: 'string'
+      }
+    ],
+    poll: async (api, input, options) =>
+      await api.raw.projects.billing.getProjectBillingOperation(
+        input as Parameters<
+          typeof api.raw.projects.billing.getProjectBillingOperation
+        >[0],
+        options
+      ),
+    scope: {
+      field: 'projectId',
+      kind: 'project',
+      organization: 'organizationId'
+    },
+    write: {
+      accepted: {
+        field: 'status',
+        path: '/v1/projects/{projectId}/billing/operations/{operationId}',
+        pending: ['pending', 'requires_action']
+      },
+      body: 'required',
       confirm: true,
       idempotencyKey: 'Idempotency-Key',
       journal: 'keyed'
@@ -158,24 +227,32 @@ vi.mock('../src/commands/generated/index.gen.ts', async () => {
   })
   // The contract marks deleteWebhookDestination idempotent. Without its
   // marks, it's a write that can't be replayed, with a command to check it.
-  const unreplayable = fixture.generatedCommands.map((entry) =>
-    entry.generated.operationId === 'deleteWebhookDestination'
-      ? command({
-          ...entry.generated,
-          write: {
-            confirm: true,
-            journal: 'none',
-            view: {
-              arguments: ['destinationId'],
-              command: ['project', 'webhook', 'destination', 'view']
+  const unreplayable = fixture.generatedCommands
+    .filter((entry) => entry.generated.operationId !== 'createOrGetSpace')
+    .map((entry) =>
+      entry.generated.operationId === 'deleteWebhookDestination'
+        ? command({
+            ...entry.generated,
+            write: {
+              confirm: true,
+              journal: 'none',
+              view: {
+                arguments: ['destinationId'],
+                command: ['project', 'webhook', 'destination', 'view']
+              }
             }
-          }
-        })
-      : entry
-  )
+          })
+        : entry
+    )
   return {
     ...fixture,
-    generatedCommands: [...unreplayable, createSpace, resendByFlag, disconnect]
+    generatedCommands: [
+      ...unreplayable,
+      changePlan,
+      createSpace,
+      resendByFlag,
+      disconnect
+    ]
   }
 })
 
@@ -187,13 +264,14 @@ const projectId = 'pho_prj_00000000000000000000000001'
 const destinationId = 'pho_whd_01h455vb4pex5vsknk084sn02q'
 const platformOperationId = 'pho_opr_01h455vb4pex5vsknk084sn02q'
 const billingOperationId = 'bop_01h455vb4pex5vsknk084sn02q'
+const subscriptionId = 'sub_pho_prj_00000000000000000000000001_messaging'
 const invitationId = 'pho_oinv_01h455vb4pex5vsknk084sn02q'
 const serviceIdentityId = 'pho_sid_01h455vb4pex5vsknk084sn02q'
 const ORG = `/v1/organizations/${organizationId}`
 const PROJECT = `/v1/projects/${projectId}`
 const PREVIEW = `POST ${ORG}/billing/preview`
 const READ_PROJECT = `GET ${PROJECT}`
-const PURCHASE = `POST ${ORG}/billing/projects/${projectId}/purchase`
+const PURCHASE = `POST ${PROJECT}/billing/subscriptions/${subscriptionId}/change-plan`
 const EDIT_IDENTITY = `PATCH ${ORG}/service-identities/${serviceIdentityId}`
 const BILLING_OPERATION = `GET ${PROJECT}/billing/operations/${billingOperationId}`
 const TELEGRAM = `POST ${PROJECT}/platforms/telegram/bots`
@@ -202,16 +280,18 @@ const DESTINATION = `DELETE ${PROJECT}/webhooks/destinations/${destinationId}`
 const SPACES = `POST ${PROJECT}/spaces`
 const spaceId = 'pho_spc_00000000000000000000000001'
 const messageId = 'pho_msg_00000000000000000000000001'
-const TYPING = `POST ${PROJECT}/spaces/${spaceId}/typing`
+const SEND = `POST ${PROJECT}/messages`
 const MESSAGE = `GET ${PROJECT}/messages/${messageId}`
-const SET_TYPING = [
+const SEND_TYPING = [
   'project',
-  'space',
-  'typing',
+  'message',
+  'create',
+  '--space-id',
   spaceId,
   '--sender-id',
   'pho_usr_00000000000000000000000001',
-  '--typing',
+  '--content',
+  '{"type":"typing","active":true}',
   '--project',
   projectId,
   '--yes',
@@ -219,8 +299,9 @@ const SET_TYPING = [
 ]
 const dispatchedAt = '2026-01-01T00:00:00.000Z'
 const typingMessage = {
-  content: { type: 'space.typing.update', typing: true },
+  content: { active: true, type: 'typing' },
   createdAt: dispatchedAt,
+  deletedAt: null,
   id: messageId,
   metadata: {},
   platform: 'whatsapp',
@@ -263,8 +344,8 @@ const acceptedTyping = {
   timestamps: { acceptedAt: '2026-01-01T00:00:01.000Z', dispatchedAt }
 }
 
-// changePlan's path names the project's organization, which the CLI reads
-// from the project.
+// The plan change's path names the project's organization, which the CLI
+// reads from the project.
 const projectRead = {
   [READ_PROJECT]: [
     {
@@ -277,6 +358,7 @@ const projectRead = {
         billingInitialization: 'completed',
         createdAt: timestamp,
         deletedAt: null,
+        managedBy: null,
         name: 'Acme Support',
         organizationId,
         projectId,
@@ -326,17 +408,24 @@ const preview = {
   upcomingInvoices: []
 }
 const billingOperation = (status: 'pending' | 'succeeded') => ({
-  failure: null,
-  kind: 'change_plan',
-  operationId: billingOperationId,
-  paymentAction: null,
-  resolvedAt: status === 'pending' ? null : timestamp,
-  result:
+  completedAt: status === 'pending' ? null : timestamp,
+  createdAt: timestamp,
+  error: null,
+  id: billingOperationId,
+  metadata: { subject: { projectId, type: 'project' } },
+  nextAction: null,
+  response:
     status === 'pending'
       ? null
-      : { effectiveAt: periodEnd, type: 'version', version: 'version_1' },
+      : {
+          category: 'messaging',
+          effectiveAt: periodEnd,
+          planId: 'messaging_business',
+          type: 'subscription.change_plan'
+        },
   status,
-  submittedAt: timestamp
+  type: 'subscription.change_plan',
+  updatedAt: timestamp
 })
 const platformOperation = (state: string) => ({
   cancellable: false,
@@ -362,17 +451,21 @@ const tombstone = {
   url: 'https://hooks.example.test/deliver'
 }
 const space = {
+  avatar: null,
+  background: null,
   createdAt: timestamp,
   details: {},
   id: 'pho_spc_01h455vb4pex5vsknk084s0001',
   kind: 'direct',
   metadata: {},
+  name: null,
   participantIds: [
     'pho_usr_00000000000000000000000001',
     'pho_usr_00000000000000000000000002'
   ],
   platform: 'whatsapp',
   projectId,
+  reads: [],
   updatedAt: timestamp
 }
 const unavailable = {
@@ -571,6 +664,8 @@ const PURCHASE_PLAN = [
   'billing',
   'project',
   'purchase',
+  '--subscription-id',
+  subscriptionId,
   '--project',
   projectId
 ]
@@ -599,7 +694,7 @@ const EDIT_SERVICE_IDENTITY = [
   '--org',
   organizationId
 ]
-const PLAN_FLAGS = ['--category', 'platforms', '--plan-code', 'business']
+const PLAN_FLAGS = ['--plan-id', 'messaging_business']
 const CONNECT_BOT = [
   'project',
   'platform',
@@ -685,7 +780,9 @@ describe('a generated write that confirms', () => {
       [...PURCHASE_PLAN, ...PLAN_FLAGS, '--no-wait'],
       { answer: false }
     )
-    expect(declined.questions).toEqual([`Change plan in project ${projectId}?`])
+    expect(declined.questions).toEqual([
+      `Change plan for subscription ID ${subscriptionId} in project ${projectId}?`
+    ])
     expect(api.received).toEqual([])
 
     const confirmed = await api.run([
@@ -739,10 +836,7 @@ describe("a generated write's Idempotency-Key and journal record", () => {
       PURCHASE
     ])
     expect(api.received[1]?.headers['idempotency-key']).toBe('plan-change-1')
-    expect(api.received[1]?.body).toEqual({
-      category: 'platforms',
-      planCode: 'business'
-    })
+    expect(api.received[1]?.body).toEqual({ planId: 'messaging_business' })
 
     const listed = await api.run(['operation', 'list', '--json'])
     const [record] = (
@@ -761,9 +855,9 @@ describe("a generated write's Idempotency-Key and journal record", () => {
         command: 'org billing project purchase',
         idempotencyKey: 'plan-change-1',
         input: {
-          apiOperation: 'changePlan',
-          bodyFields: ['category', 'planCode'],
-          path: { organizationId, projectId }
+          apiOperation: 'changeProjectSubscriptionPlan',
+          bodyFields: ['planId'],
+          path: { organizationId, projectId, subscriptionId }
         },
         kind: 'generated',
         status: 'failed'
@@ -1091,21 +1185,22 @@ describe('a generated write that Photon accepts with a 202', () => {
     }
     const api = await fakeApi({
       [MESSAGE]: [notFound, { body: typingMessage }, { body: acceptedTyping }],
-      [TYPING]: [dispatched]
+      [SEND]: [dispatched]
     })
 
-    const result = await api.run(SET_TYPING)
+    const result = await api.run(SEND_TYPING)
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual(acceptedTyping)
     expect(api.received.map(({ route }) => route)).toEqual([
-      TYPING,
+      SEND,
       MESSAGE,
       MESSAGE,
       MESSAGE
     ])
     expect(api.received[0]?.body).toEqual({
+      content: { active: true, type: 'typing' },
       senderId: 'pho_usr_00000000000000000000000001',
-      typing: true
+      spaceId
     })
 
     const failing = await fakeApi({
@@ -1114,20 +1209,23 @@ describe('a generated write that Photon accepts with a 202', () => {
           body: {
             ...typingMessage,
             failure: {
-              code: 'recipient_unreachable',
-              message: 'The recipient could not be reached.'
+              code: 'RECIPIENT_UNREACHABLE',
+              detail: 'The recipient could not be reached.',
+              status: 422,
+              title: 'Recipient Unreachable',
+              type: 'https://photon.codes/docs/problems/recipient-unreachable'
             },
             status: 'failed',
             timestamps: { dispatchedAt, failedAt: '2026-01-01T00:00:01.000Z' }
           }
         }
       ],
-      [TYPING]: [dispatched]
+      [SEND]: [dispatched]
     })
-    const failed = await failing.run(SET_TYPING)
+    const failed = await failing.run(SEND_TYPING)
     expect(failed.exitCodes).toEqual([1])
     expect(errorOf(failed.stdout)).toMatchObject({
-      code: 'recipient_unreachable',
+      code: 'RECIPIENT_UNREACHABLE',
       detail: 'The recipient could not be reached.',
       message: 'Photon could not complete the work it accepted.'
     })
@@ -1135,7 +1233,7 @@ describe('a generated write that Photon accepts with a 202', () => {
 
   test('stops following after five 404s, so a Location that never answers fails', async () => {
     const api = await fakeApi({
-      [TYPING]: [
+      [SEND]: [
         {
           body: typingMessage,
           headers: { location: `${PROJECT}/messages/${messageId}` },
@@ -1144,12 +1242,44 @@ describe('a generated write that Photon accepts with a 202', () => {
       ]
     })
 
-    const result = await api.run(SET_TYPING)
+    const result = await api.run(SEND_TYPING)
     expect(result.exitCodes).toEqual([1])
     expect(api.received.map(({ route }) => route)).toEqual([
-      TYPING,
+      SEND,
       ...Array.from({ length: 6 }, () => MESSAGE)
     ])
+  })
+
+  test('says which events report a fire-and-forget 202, which has nothing to wait for', async () => {
+    const createSpace = [
+      'project',
+      'space',
+      'create',
+      '--participant-ids',
+      JSON.stringify(space.participantIds),
+      '--platform',
+      'whatsapp',
+      '--project',
+      projectId
+    ]
+    const api = await fakeApi({ [SPACES]: [{ status: 202 }, { status: 202 }] })
+
+    const text = await api.run(createSpace)
+    expect(text.exitCodes).toEqual([])
+    expect(text.stdout).toBe(
+      'Photon accepted the request and finishes it in the background. A space.created or space.create.failed event reports the outcome.\n'
+    )
+    const json = await api.run([...createSpace, '--json'])
+    expect(json.exitCodes).toEqual([])
+    expect(JSON.parse(json.stdout)).toEqual({})
+    expect(api.received.map(({ route }) => route)).toEqual([SPACES, SPACES])
+
+    const noWait = await api.run([...createSpace, '--no-wait', '--json'])
+    expect(noWait.exitCodes).toEqual([2])
+    expect(errorOf(noWait.stdout)).toMatchObject({
+      code: 'ARGUMENT_VALIDATION'
+    })
+    expect(api.received).toHaveLength(2)
   })
 
   test("fails when its Location doesn't name the operation it is followed through", async () => {
@@ -1212,7 +1342,7 @@ describe("a generated write's body", () => {
 
     const result = await api.run([...PREVIEW_CHANGE, '--help'])
     expect(result.stdout).toContain(
-      'A quantity change made now, as a purchase or release makes it. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.'
+      'Simulated immediate quantity change on a fixed charge. Actual fixed-charge units are purchased or released through their owning product APIs. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.'
     )
     expect(result.stdout).toContain(
       'Read the whole request body as JSON from a file, or - for standard input'
@@ -1239,10 +1369,54 @@ describe("a generated write's body", () => {
       expect(JSON.parse(result.stdout)).toEqual(preview)
     }
     expect(api.received.map(({ body }) => body)).toEqual([
-      { fixedCharge },
-      { fixedCharge },
-      { fixedCharge }
+      { fixedCharge, type: 'fixed_charge' },
+      { fixedCharge, type: 'fixed_charge' },
+      { fixedCharge, type: 'fixed_charge' }
     ])
+  })
+
+  test('fills in the discriminator from the one shape the flags fit, takes it as a flag, and checks it in --input', async () => {
+    const api = await fakeApi({ [PREVIEW]: [{ body: preview }] })
+    const text = JSON.stringify(fixedCharge)
+
+    const named = await api.run([
+      ...PREVIEW_CHANGE,
+      '--type',
+      'fixed_charge',
+      '--fixed-charge',
+      text,
+      '--json'
+    ])
+    expect(named.exitCodes).toEqual([])
+    expect(api.received.map(({ body }) => body)).toEqual([
+      { fixedCharge, type: 'fixed_charge' }
+    ])
+
+    const wrong = await api.run([
+      ...PREVIEW_CHANGE,
+      '--type',
+      'plan_change',
+      '--fixed-charge',
+      text,
+      '--json'
+    ])
+    expect(wrong.exitCodes).toEqual([2])
+
+    const file = await jsonFile(
+      'untyped.json',
+      `${JSON.stringify({ fixedCharge })}\n`
+    )
+    const untyped = await api.run([
+      ...PREVIEW_CHANGE,
+      '--input',
+      file,
+      '--no-color'
+    ])
+    expect(untyped.exitCodes).toEqual([2])
+    expect(untyped.stderr).toContain(
+      'The --input body must have the fields of one of its shapes: fixedCharge and type fixed_charge (optionally promotionCode).'
+    )
+    expect(api.received).toHaveLength(1)
   })
 
   test('fails on invalid JSON before any request, naming the flag', async () => {
@@ -1382,6 +1556,20 @@ describe("a generated write's body", () => {
     expect(errorOf(wrongType.stdout).detail).toBe(
       "The --input body's promotionCode must be a string."
     )
+    const nullForAString = await api.run([
+      ...PREVIEW_CHANGE,
+      '--input',
+      await jsonFile(
+        'null.json',
+        `{"fixedCharge":${JSON.stringify(fixedCharge)},"promotionCode":null}`
+      ),
+      '--yes',
+      '--json'
+    ])
+    expect(nullForAString.exitCodes).toEqual([2])
+    expect(errorOf(nullForAString.stdout).detail).toBe(
+      "The --input body's promotionCode must be a string."
+    )
     const outsideChoices = await spaceInput('telegram.json', {
       platform: 'telegram'
     })
@@ -1470,7 +1658,7 @@ describe("a generated write's body", () => {
 })
 
 describe('--input', () => {
-  const body = { fixedCharge, promotionCode: 'SPRING' }
+  const body = { fixedCharge, promotionCode: 'SPRING', type: 'fixed_charge' }
   const text = `${JSON.stringify(body, null, 2)}\n`
 
   test('sends the whole body from a file, and from standard input, as written', async () => {
@@ -1547,7 +1735,7 @@ describe('--input', () => {
       ...projectRead,
       [PURCHASE]: [{ body: billingOperation('pending'), status: 202 }]
     })
-    const plan = { category: 'platforms', planCode: 'business' }
+    const plan = { planId: 'messaging_business' }
     const file = await jsonFile('plan.json', `${JSON.stringify(plan)}\n`)
 
     const refused = await api.run([
@@ -1559,7 +1747,7 @@ describe('--input', () => {
     ])
     expect(refused.exitCodes).toEqual([2])
     expect(refused.stderr).toContain(
-      `This would change plan in project ${projectId}. Confirm it with --yes.`
+      `This would change plan for subscription ID ${subscriptionId} in project ${projectId}. Confirm it with --yes.`
     )
     expect(api.received).toEqual([])
 

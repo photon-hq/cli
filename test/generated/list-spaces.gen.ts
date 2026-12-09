@@ -144,7 +144,7 @@ export const listSpaces = generatedCommand({
   ],
   "paging": {
     "items": "items",
-    "maximumPageSize": 1000
+    "maximumPageSize": 100
   },
   "scope": {
     "field": "id",

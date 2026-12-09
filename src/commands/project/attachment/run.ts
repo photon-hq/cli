@@ -9,11 +9,12 @@ import {
   stat,
   writeFile
 } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { CommandRunner } from 'gunshi'
 import { argumentValidationError, CliError } from '../../../core/errors.ts'
 import { detail, shellArgument } from '../../../core/presenter.ts'
 import { validateFilePath } from '../../../core/validation.ts'
+import { resolveFromWorkingDirectory } from '../../../core/working-directory.ts'
 import { CLI_NAME } from '../../../meta.ts'
 import {
   readAttachmentFile,
@@ -115,7 +116,7 @@ const outputPath = async (
   clobber: boolean,
   attachmentId: string
 ): Promise<string> => {
-  const path = resolve(validateFilePath(output, '--output'))
+  const path = resolveFromWorkingDirectory(validateFilePath(output, '--output'))
   const existing = await existingFile(path)
   if (existing?.isDirectory()) {
     throw argumentValidationError(

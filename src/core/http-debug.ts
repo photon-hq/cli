@@ -252,6 +252,9 @@ const URL_PATTERN =
 const SAFE_ERROR_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u
 const JSON_MEDIA_TYPE_PATTERN =
   /^(?:application|text)\/(?:[a-z0-9.+-]*\+)?json$/u
+// A developer telemetry query and the rows it answers with.
+const DEVELOPER_TELEMETRY_QUERY_PATH_PATTERN =
+  /^\/v1\/projects\/[^/]+\/developer\/otel\/query\/?$/u
 // A Photon App's client assertion, and on redeem the code and its verifier.
 const INSTALLATION_REQUEST_PATH_PATTERN =
   /^\/v1\/installation-requests(?:\/redeem)?\/?$/u
@@ -261,6 +264,10 @@ const WHATSAPP_CONNECT_PATH_PATTERN =
   /^\/v1\/projects\/[^/]+\/platforms\/whatsapp-business\/numbers\/?$/u
 const WHATSAPP_VERIFICATION_CODE_PATH_PATTERN =
   /^\/v1\/projects\/[^/]+\/platforms\/whatsapp-business\/numbers\/[^/]+\/verification-code\/?$/u
+// A hosted billing page's URL, where a person adds a card or pays an invoice,
+// which lets whoever holds it act on the organization's billing.
+const BILLING_SESSION_PATH_PATTERN =
+  /^\/v1\/organizations\/[^/]+\/billing\/(?:payment-method\/sessions|invoices\/[^/]+\/payment-sessions)\/?$/u
 
 const AUTHORIZATION_SCHEME_PATTERN = /((?:Basic|Bearer)\s+)[^\s,;]+/giu
 // Each matches a key, what separates it from its value, and the value.
@@ -604,6 +611,7 @@ const redactRouteSensitiveBody = (
       (INTERNAL_SENSITIVE_PATH_PATTERNS.some((pattern) =>
         pattern.test(url.pathname)
       ) ||
+        DEVELOPER_TELEMETRY_QUERY_PATH_PATTERN.test(url.pathname) ||
         VOICE_PROFILE_PATH_PATTERN.test(url.pathname) ||
         (context.direction === 'request' &&
           (INSTALLATION_REQUEST_PATH_PATTERN.test(url.pathname) ||
@@ -612,7 +620,8 @@ const redactRouteSensitiveBody = (
           context.status !== undefined &&
           context.status >= 200 &&
           context.status < 300 &&
-          WHATSAPP_VERIFICATION_CODE_PATH_PATTERN.test(url.pathname)))
+          (WHATSAPP_VERIFICATION_CODE_PATH_PATTERN.test(url.pathname) ||
+            BILLING_SESSION_PATH_PATTERN.test(url.pathname))))
     ) {
       return { kind: 'json', value: REDACTED }
     }

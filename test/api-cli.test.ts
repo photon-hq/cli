@@ -39,7 +39,7 @@ vi.mock('../src/commands/generated/routes.gen.ts', async (importOriginal) => {
     >()
   return {
     apiRoutes: apiRoutes.map((route) =>
-      route.operationId === 'setSpaceTyping'
+      route.operationId === 'markSpaceRead'
         ? { ...route, confirm: false }
         : route
     )
@@ -54,7 +54,7 @@ const destinationId = 'pho_whd_01h455vb4pex5vsknk084sn02q'
 const ORGANIZATIONS = '/v1/organizations'
 const SPACES = `/v1/projects/${projectId}/spaces`
 const SPACE = `${SPACES}/${spaceId}`
-const TYPING = `${SPACE}/typing`
+const READ = `${SPACE}/read`
 const DESTINATION = `/v1/projects/${projectId}/webhooks/destinations/${destinationId}`
 const UNMATCHED = `/v1/projects/${projectId}/gadgets`
 // A sign-in refresh goes here.
@@ -498,14 +498,14 @@ describe('photon api, a write that confirms', () => {
   })
 
   test("doesn't ask for a write whose operation the generator marks safe", async () => {
-    const api = await fakeApi({ [`POST ${TYPING}`]: [{ status: 204 }] })
+    const api = await fakeApi({ [`POST ${READ}`]: [{ status: 204 }] })
 
-    const result = await api.run(['api', '-X', 'POST', TYPING], {
+    const result = await api.run(['api', '-X', 'POST', READ], {
       answer: false
     })
     expect(result.questions).toEqual([])
     expect(result.exitCodes).toEqual([])
-    expect(api.received.map(({ route }) => route)).toEqual([`POST ${TYPING}`])
+    expect(api.received.map(({ route }) => route)).toEqual([`POST ${READ}`])
   })
 })
 

@@ -7,6 +7,7 @@ import {
 import type { CliOutput } from '../../../core/output.ts'
 import { detail, inert, presentList, table } from '../../../core/presenter.ts'
 import { CLI_NAME } from '../../../meta.ts'
+import { warnIgnoredIdempotencyKey } from '../../args.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   ServiceKeyCreateParams,
@@ -108,6 +109,7 @@ export const runRevoke: CommandRunner<ServiceKeyRevokeParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const serviceKeyId = context.values['service-key-id']
   const confirmed = await confirmRiskyAction(context, {
     action: `revoke account service key ${serviceKeyId}`
@@ -119,9 +121,8 @@ export const runRevoke: CommandRunner<ServiceKeyRevokeParams> = async (
   const intent = { kind: 'account-service-key.revoke' as const, serviceKeyId }
   const { operationId, result } = await photon.operations.executeAwaitingOutput(
     intent,
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
-      await photon.account.revokeServiceKey(serviceKeyId, idempotencyKey)
+    undefined,
+    async () => await photon.account.revokeServiceKey(serviceKeyId)
   )
   const human = serviceKeyRevocationDetails(photon.output, result.serviceKey)
   await photon.operations.deliverOutput(operationId, () =>

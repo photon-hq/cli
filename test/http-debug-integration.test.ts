@@ -5,7 +5,7 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type {
-  CreateOrganizationPaymentMethodCheckoutOutput,
+  CreateOrganizationPaymentMethodSessionOutput,
   DeviceTokenOutput,
   GetAccountOutput,
   GetOrganizationPaymentMethodOutput
@@ -159,7 +159,7 @@ describe('CLI HTTP debug integration', () => {
                   body: { kind: 'empty' },
                   headers: {},
                   method: 'POST',
-                  url: `${baseUrl}/v1/organizations/pho_org_00000000000000000000000001/billing/checkout`
+                  url: `${baseUrl}/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method/sessions`
                 },
                 response: {
                   body: {
@@ -202,14 +202,14 @@ describe('CLI HTTP debug integration', () => {
   })
 
   test('emits buffered diagnostics after successful JSON and human commands', async () => {
-    const checkoutUrl = 'https://checkout.example.test/private-success-session'
+    const url = 'https://checkout.example.test/private-success-session'
     const baseUrl = await listen((_request, response) => {
       writeJson(
         response,
         {
-          checkoutUrl
-        } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>,
-        200,
+          url
+        } satisfies Declared<CreateOrganizationPaymentMethodSessionOutput>,
+        201,
         { 'x-request-id': 'request_payment_success' }
       )
     })
@@ -244,7 +244,7 @@ describe('CLI HTTP debug integration', () => {
     )
 
     expect(JSON.parse(jsonStdout.value())).toEqual({
-      checkout: { checkoutUrl },
+      checkout: { url },
       opened: false
     })
     expect(JSON.parse(jsonStderr.value())).toMatchObject({
@@ -254,14 +254,11 @@ describe('CLI HTTP debug integration', () => {
             {
               request: {
                 method: 'POST',
-                url: `${baseUrl}/v1/organizations/pho_org_00000000000000000000000001/billing/checkout`
+                url: `${baseUrl}/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method/sessions`
               },
               response: {
-                body: {
-                  kind: 'json',
-                  value: { checkoutUrl: '[REDACTED]' }
-                },
-                status: 200
+                body: { kind: 'json', value: '[REDACTED]' },
+                status: 201
               }
             }
           ]
@@ -294,16 +291,14 @@ describe('CLI HTTP debug integration', () => {
       }
     )
 
-    expect(humanStdout.value()).toContain(`Checkout URL: ${checkoutUrl}`)
+    expect(humanStdout.value()).toContain(`Checkout URL: ${url}`)
     expect(humanStderr.value()).toContain('Debug:')
     expect(humanStderr.value()).toContain('HTTP exchanges:')
     expect(humanStderr.value()).toContain(
-      `POST ${baseUrl}/v1/organizations/pho_org_00000000000000000000000001/billing/checkout`
+      `POST ${baseUrl}/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method/sessions`
     )
-    expect(humanStderr.value()).toContain('Response: 200 OK')
-    expect(humanStderr.value()).toContain(
-      'Response body: {"checkoutUrl":"[REDACTED]"}'
-    )
+    expect(humanStderr.value()).toContain('Response: 201 Created')
+    expect(humanStderr.value()).toContain('Response body: "[REDACTED]"')
     expect(humanStderr.value()).not.toMatch(AUTHORIZATION_PATTERN)
     expect(humanStderr.value()).not.toContain('private-success-session')
   })
@@ -327,10 +322,8 @@ describe('CLI HTTP debug integration', () => {
       writeJson(
         response,
         {
-          agreement: { kind: 'self_serve' },
           cardOnFile: false,
-          paymentMethod: null,
-          purchaseRefusal: 'payment_method_required'
+          paymentMethod: null
         } satisfies Declared<GetOrganizationPaymentMethodOutput>,
         200,
         { 'x-request-id': 'request_retry_3' }
@@ -366,10 +359,8 @@ describe('CLI HTTP debug integration', () => {
     )
 
     expect(JSON.parse(stdout.value())).toEqual({
-      agreement: { kind: 'self_serve' },
       cardOnFile: false,
-      paymentMethod: null,
-      purchaseRefusal: 'payment_method_required'
+      paymentMethod: null
     })
     const debug = JSON.parse(stderr.value()) as {
       debug: {

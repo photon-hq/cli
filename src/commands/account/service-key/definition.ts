@@ -1,6 +1,10 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { idArgument } from '../../../core/photon-id.ts'
-import { idempotencyKeyArg, yesArg } from '../../args.ts'
+import {
+  idempotencyKeyArg,
+  ignoredIdempotencyKeyArg,
+  yesArg
+} from '../../args.ts'
 import { runs, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
@@ -29,7 +33,7 @@ const createArgs = {
 } as const
 
 const revokeArgs = {
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   'service-key-id': {
     description: 'Canonical account service key ID to revoke',
     parse: idArgument('accountServiceKey', 'Service key ID'),

@@ -31,6 +31,7 @@ const currentProject = (projectId: string) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name: 'Alpha Project',
     organizationId: ORGANIZATION_ID,
     projectId,

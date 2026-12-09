@@ -4,7 +4,7 @@ import { idempotencyKeyArg, yesArg } from '../../args.ts'
 import { beta } from '../../beta.ts'
 import { expectError, runs, skip, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
-import { paginationArgs } from '../args.ts'
+import { paginationArgs, promotionCodeArg } from '../args.ts'
 import { telegramCommand } from './telegram/definition.ts'
 import { voiceCommand } from './voice/definition.ts'
 
@@ -37,6 +37,14 @@ const operationCancelArgs = {
 const platformPurchaseArgs = {
   idempotencyKey: idempotencyKeyArg,
   yes: yesArg
+} as const
+const imessagePurchaseArgs = {
+  ...platformPurchaseArgs,
+  promotionCode: {
+    ...promotionCodeArg,
+    description:
+      "Promotion code that takes a fixed amount off the line's charge"
+  }
 } as const
 const emailConnectArgs = {
   domain: {
@@ -193,7 +201,7 @@ export type ImessageListParams = PhotonCommandParams<
   typeof platformResourceListArgs
 >
 export type ImessagePurchaseParams = PhotonCommandParams<
-  typeof platformPurchaseArgs
+  typeof imessagePurchaseArgs
 >
 export type OperationCancelParams = PhotonCommandParams<
   typeof operationCancelArgs
@@ -222,6 +230,11 @@ const smsPurchaseArgs = {
     default: 'US',
     description: 'Country for the purchased number',
     type: 'enum'
+  },
+  promotionCode: {
+    ...promotionCodeArg,
+    description:
+      "Promotion code that takes a fixed amount off the number's charge"
   }
 } as const
 export type SmsPurchaseParams = PhotonCommandParams<typeof smsPurchaseArgs>
@@ -257,7 +270,7 @@ const imessageListDefinition = defineWithTypes<ImessageListParams>()({
   toKebab: true
 })
 const imessagePurchaseDefinition = defineWithTypes<ImessagePurchaseParams>()({
-  args: platformPurchaseArgs,
+  args: imessagePurchaseArgs,
   description: 'Purchase a dedicated iMessage line',
   name: 'purchase',
   toKebab: true

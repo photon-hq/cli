@@ -2,7 +2,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type {
   GetProjectOutput,
-  ListInvoicesOutput,
+  ListOrganizationInvoicesOutput,
   ListWebhookDestinationsOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -42,21 +42,21 @@ const invoice = (index: number) =>
   ({
     amountDueCents: 0,
     currency: 'USD',
-    invoiceId: `invoice_${index.toString()}`,
+    dueAt: null,
+    id: `invoice_${index.toString()}`,
     issuedAt: timestamp,
     kind: 'subscription',
     number: `INV-${index.toString()}`,
     pageUrl: null,
     paymentActionRequired: false,
-    paymentDueAt: null,
-    paymentOverdue: false,
-    paymentProcessing: false,
-    paymentStatus: 'paid',
+    paymentFailed: false,
     pdfUrl: null,
-    status: 'finalized',
+    status: 'paid',
     subjects: [],
     totalCents: 1000
-  }) satisfies Declared<NonNullable<ListInvoicesOutput>['invoices'][number]>
+  }) satisfies Declared<
+    NonNullable<ListOrganizationInvoicesOutput>['invoices'][number]
+  >
 
 const writeJson = (response: ServerResponse, body: unknown, status = 200) => {
   response.writeHead(status, { 'content-type': 'application/json' })
@@ -90,8 +90,7 @@ interface FakeApi {
 }
 
 // A fake API that pages webhook destinations and invoices the way Photon does,
-// each list holding `total` items. Invoices also carry the deprecated
-// `nextCursor`, with a value of its own, so a test fails if the CLI follows it.
+// each list holding `total` items.
 const fakeApi = async (total: number): Promise<FakeApi> => {
   const requests: URL[] = []
   let origin = ''
@@ -121,6 +120,7 @@ const fakeApi = async (total: number): Promise<FakeApi> => {
         },
         createdAt: timestamp,
         deletedAt: null,
+        managedBy: null,
         name: 'Alpha',
         organizationId,
         projectId,
@@ -140,9 +140,8 @@ const fakeApi = async (total: number): Promise<FakeApi> => {
       )
       writeJson(response, {
         invoices: indexes.map(invoice),
-        nextCursor: next?.replace('invoice-token-', 'invoice-cursor-') ?? null,
         ...(next === null ? {} : { nextPageToken: next })
-      } satisfies Declared<ListInvoicesOutput>)
+      } satisfies Declared<ListOrganizationInvoicesOutput>)
       return
     }
     writeJson(response, { code: 'NOT_FOUND' }, 404)
@@ -262,19 +261,17 @@ describe('lists that page', () => {
     expect(text.stderr).toContain('No webhook destinations found.\n')
   })
 
-  test("invoice list pages with pageSize and pageToken, and keeps the API's nextCursor beside nextPageToken", async () => {
+  test('invoice list pages with pageSize and pageToken', async () => {
     const api = await fakeApi(5)
 
     const first = await api.run([...INVOICE_LIST, '--limit', '2', '--json'])
     expect(first.exitCodes, first.stdout).toEqual([])
     expect(JSON.parse(first.stdout)).toMatchObject({
-      invoices: [{ invoiceId: 'invoice_0' }, { invoiceId: 'invoice_1' }],
-      nextCursor: 'invoice-cursor-2',
+      invoices: [{ id: 'invoice_0' }, { id: 'invoice_1' }],
       nextPageToken: 'invoice-token-2'
     })
     expect(Object.keys(JSON.parse(first.stdout))).toEqual([
       'invoices',
-      'nextCursor',
       'nextPageToken'
     ])
 
@@ -285,17 +282,9 @@ describe('lists that page', () => {
       '--json'
     ])
     expect(JSON.parse(rest.stdout)).toMatchObject({
-      invoices: [
-        { invoiceId: 'invoice_2' },
-        { invoiceId: 'invoice_3' },
-        { invoiceId: 'invoice_4' }
-      ],
-      nextCursor: null
+      invoices: [{ id: 'invoice_2' }, { id: 'invoice_3' }, { id: 'invoice_4' }]
     })
-    expect(Object.keys(JSON.parse(rest.stdout))).toEqual([
-      'invoices',
-      'nextCursor'
-    ])
+    expect(Object.keys(JSON.parse(rest.stdout))).toEqual(['invoices'])
 
     const text = await api.run([...INVOICE_LIST, '--limit', '2'])
     expect(text.exitCodes).toEqual([])
@@ -329,7 +318,7 @@ describe('lists that page', () => {
     expect(await empty.run([...INVOICE_LIST, '--json'])).toEqual({
       exitCodes: [],
       stderr: '',
-      stdout: `${JSON.stringify({ invoices: [], nextCursor: null })}\n`
+      stdout: `${JSON.stringify({ invoices: [] })}\n`
     })
   })
 
@@ -337,12 +326,9 @@ describe('lists that page', () => {
     const api = await fakeApi(250)
     const listed = JSON.parse(
       (await api.run([...INVOICE_LIST, '--limit', '150', '--json'])).stdout
-    ) as { invoices: unknown[]; nextCursor: string; nextPageToken: string }
+    ) as { invoices: unknown[]; nextPageToken: string }
     expect(listed.invoices).toHaveLength(150)
-    expect(listed).toMatchObject({
-      nextCursor: 'invoice-cursor-150',
-      nextPageToken: 'invoice-token-150'
-    })
+    expect(listed).toMatchObject({ nextPageToken: 'invoice-token-150' })
     expect(
       api.requests
         .filter((url) => url.pathname.endsWith('/billing/invoices'))

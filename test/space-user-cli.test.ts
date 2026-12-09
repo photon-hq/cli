@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { runCli } from '../src/main.ts'
+import { CLI_NAME } from '../src/meta.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -23,14 +24,18 @@ const PROJECT = `/v1/projects/${projectId}`
 const ESCAPE = '\u001b'
 
 const space = {
+  avatar: null,
+  background: null,
   createdAt: timestamp,
   details: {},
   id: spaceId,
   kind: 'direct',
   metadata: {},
+  name: null,
   participantIds: [userId, otherUserId],
   platform: 'whatsapp',
   projectId,
+  reads: [],
   updatedAt: timestamp
 }
 
@@ -248,6 +253,61 @@ describe("a user's handle and name in text output", () => {
       expect(result.stdout).not.toContain(ESCAPE)
       expect(result.stdout).not.toContain('\u0007')
       expect(result.stdout).toContain('Lovelace')
+    }
+  )
+})
+
+describe('the message and space commands Photon removed', () => {
+  const messageId = 'pho_msg_00000000000000000000000001'
+
+  test.each([
+    {
+      argv: ['project', 'message', 'mark-read', messageId, '--yes'],
+      command: `project message mark-read ${messageId}`,
+      detail: `Photon's Messages API no longer marks one Message read. Mark its Space read instead: ${CLI_NAME} project space mark-read <space-id>`
+    },
+    {
+      argv: [
+        'project',
+        'space',
+        'typing',
+        spaceId,
+        '--sender-id',
+        userId,
+        '--typing'
+      ],
+      command: `project space typing ${spaceId}`,
+      detail: `Photon's Spaces API no longer sets typing. Send it as a Message instead: ${CLI_NAME} project message create --space-id <space-id> --sender-id <agent-user-id> --content '{"type":"typing","active":true}'`
+    },
+    {
+      argv: [
+        'project',
+        'space',
+        'profile',
+        'share',
+        spaceId,
+        '--sender-id',
+        userId
+      ],
+      command: `project space profile share ${spaceId}`,
+      detail: `Photon's Spaces API no longer shares a line's profile. Send it as a Message instead: ${CLI_NAME} project message create --space-id <space-id> --sender-id <agent-user-id> --content '{"type":"profile"}'`
+    }
+  ])(
+    '$command says it was removed and how to do the same, with no request',
+    async ({ argv, command, detail }) => {
+      const result = await run([...argv, '--json'], {})
+
+      expect(result.exitCodes).toEqual([2])
+      expect(JSON.parse(result.stdout)).toEqual({
+        error: {
+          code: 'COMMAND_REMOVED',
+          detail,
+          docsUrl: 'https://photon.codes/docs/cli/output#errors',
+          message: `"${CLI_NAME} ${command}" was removed.`,
+          retryable: false
+        }
+      })
+      expect(result.requests).toEqual([])
     }
   )
 })

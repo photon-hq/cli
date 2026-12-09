@@ -2,7 +2,8 @@ import { Readable } from 'node:stream'
 import { stripVTControlCharacters } from 'node:util'
 import {
   ApiError,
-  type GetBillingOperationOutput,
+  type GetProjectBillingOperationOutput,
+  type ListProjectSubscriptionsOutput,
   type ListResourcesOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -46,6 +47,7 @@ const projectFixture = {
   createdAt: TIMESTAMP,
   deletedAt: null,
   flags: ['beta'],
+  managedBy: null,
   name: 'Alpha Project',
   organizationId: TEST_ORGANIZATION_ID,
   projectId: PROJECT_ID,
@@ -110,55 +112,60 @@ const planChangePreview = (
   upcomingInvoices: []
 })
 
-const billingPlan = (planCode: string, isDefault: boolean) => ({
+const billingPlan = (planId: string, isDefault: boolean) => ({
   baseAmountCents: isDefault ? 0 : 25_000,
+  category: 'platforms',
+  categoryDisplayName: null,
   currency: 'USD',
   description: null,
   entitlements: [],
   fixedCharges: [],
+  id: planId,
   interval: 'monthly',
   isDefault,
   minimumCommitment: null,
   name: isDefault ? 'Free' : 'Business',
   payInAdvance: true,
-  planCode,
+  scope: 'project',
   tier: isDefault ? 0 : 2,
   tierDisplayName: isDefault ? 'Free' : 'Business',
   usageCharges: [],
   usageThresholds: []
 })
 
-const billingOverview = {
-  entitlementsVersion: 1,
+const SUBSCRIPTION_ID = `sub_${PROJECT_ID}_platforms`
+
+const subscriptions = {
   subscriptions: [
     {
-      baseAmountCents: 25_000,
-      cancelsAt: null,
       category: 'platforms',
-      currency: 'USD',
-      currentPeriodEnd: PERIOD_END,
       entitlements: [],
-      fixedCharges: [],
-      minimumCommitment: null,
-      planCode: 'business',
-      planName: 'Business',
-      status: 'active',
-      tierDisplayName: 'Business'
+      id: SUBSCRIPTION_ID,
+      planId: 'business',
+      scheduledPlanChange: null,
+      standing: 'active',
+      subject: { projectId: PROJECT_ID, type: 'project' }
     }
-  ],
-  usage: []
-}
+  ]
+} satisfies Declared<NonNullable<ListProjectSubscriptionsOutput>>
 
 const billingOperation = {
-  failure: null,
-  kind: 'purchase_plan',
-  operationId: OPERATION_ID,
-  paymentAction: null,
-  resolvedAt: TIMESTAMP,
-  result: { effectiveAt: PERIOD_END, type: 'version', version: 'v2' },
+  completedAt: TIMESTAMP,
+  createdAt: TIMESTAMP,
+  error: null,
+  id: OPERATION_ID,
+  metadata: { subject: { projectId: PROJECT_ID, type: 'project' } },
+  nextAction: null,
+  response: {
+    category: 'platforms',
+    effectiveAt: PERIOD_END,
+    planId: 'free',
+    type: 'subscription.change_plan'
+  },
   status: 'succeeded',
-  submittedAt: TIMESTAMP
-} satisfies Declared<NonNullable<GetBillingOperationOutput>>
+  type: 'subscription.change_plan',
+  updatedAt: TIMESTAMP
+} satisfies Declared<NonNullable<GetProjectBillingOperationOutput>>
 
 type ResourcePage = NonNullable<ListResourcesOutput>
 
@@ -181,7 +188,7 @@ const createScope = (options: {
     Promise.resolve({ ...projectFixture, deletedAt: TIMESTAMP })
   )
   const changePlan = vi.fn(() => Promise.resolve(billingOperation))
-  const previewProjectChange = vi.fn(() =>
+  const previewProjectBillingChange = vi.fn(() =>
     Promise.resolve(
       options.preview ??
         planChangePreview([
@@ -192,10 +199,6 @@ const createScope = (options: {
 
   return {
     organizationScope: asOrganizationScope({
-      billing: {
-        changePlan,
-        previewProjectChange
-      },
       projects: {
         list: vi.fn(() => Promise.resolve({ projects: [projectFixture] }))
       }
@@ -203,18 +206,17 @@ const createScope = (options: {
     projectRawScope: asProjectRawScope({}),
     projectScope: asProjectScope({
       billing: {
-        getOperation: vi.fn(() => Promise.resolve(billingOperation)),
-        getOverview: vi.fn(() => Promise.resolve(billingOverview)),
+        changeProjectSubscriptionPlan: changePlan,
+        getProjectBillingOperation: vi.fn(() =>
+          Promise.resolve(billingOperation)
+        ),
         listBillingPlans: vi.fn(() =>
           Promise.resolve({
-            plans: {
-              platforms: [
-                billingPlan('free', true),
-                billingPlan('business', false)
-              ]
-            }
+            plans: [billingPlan('free', true), billingPlan('business', false)]
           })
-        )
+        ),
+        listProjectSubscriptions: vi.fn(() => Promise.resolve(subscriptions)),
+        previewProjectBillingChange
       },
       delete: deleteProject,
       get: vi.fn(() => Promise.resolve(projectFixture)),
@@ -224,7 +226,7 @@ const createScope = (options: {
       changePlan,
       deleteProject,
       listResources,
-      previewProjectChange
+      previewProjectChange: previewProjectBillingChange
     }
   }
 }

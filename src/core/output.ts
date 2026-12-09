@@ -98,7 +98,7 @@ const CLIENT_ERROR_DOCS_HINT =
 const SERVER_ERROR_HINT =
   "This failed on Photon's side. If it keeps happening, contact support with the request ID."
 
-const WRITE_FAILURE_CODE = 'OUTPUT_WRITE_FAILED'
+export const WRITE_FAILURE_CODE = 'OUTPUT_WRITE_FAILED'
 const WRITE_FAILURE_MESSAGE =
   'Photon could not write the result to standard output.'
 
@@ -139,6 +139,29 @@ const waitWriteFailures = new WeakSet<CliError>()
  */
 export const writeFailureSurfaced = (stream: WritableOutput): boolean =>
   awaitedWriteFailures.has(stream)
+
+// The streams whose failed write fails the run. A process runs one command,
+// so a stream stays marked for the rest of the process.
+const runFailingWrites = new WeakSet<WritableOutput>()
+
+/**
+ * Records a failed write to `stream` and says whether it fails the run: every
+ * failure does, except EIO on a terminal, which a closed terminal causes.
+ */
+export const recordWriteFailure = (
+  stream: WritableOutput,
+  error: NodeJS.ErrnoException
+): boolean => {
+  if (error.code === 'EIO' && isTerminal(stream)) {
+    return false
+  }
+  runFailingWrites.add(stream)
+  return true
+}
+
+/** Whether a failed write to `stream` failed the run. */
+export const writeFailed = (stream: WritableOutput): boolean =>
+  runFailingWrites.has(stream)
 
 /** The problem's type page when it is a web page, else the CLI's error reference. */
 export const errorDocsUrl = (error: CliError): string =>

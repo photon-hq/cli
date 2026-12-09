@@ -39,11 +39,18 @@ export const countMessages = generatedCommand({
       "type": "enum"
     },
     {
-      "description": "Comma-separated content types to exclude from resource-scoped Message lists and counts. Requires resourceId. A group is excluded when group is selected or all of its parts are excluded; retained Messages are unchanged. Supported values: attachment, group, message.delete, message.read, message.update, poll, poll.update, poll.vote, reaction, space.background.update, space.participants.update, space.profile.share, space.typing.update, text, voice.",
+      "description": "Comma-separated content types to exclude from resource-scoped Message lists and counts. Requires resourceId. A group is excluded when group is selected or all of its parts are excluded; retained Messages are unchanged. Supported values: app, attachment, group, location.request, message.delete, message.read, message.update, poll, poll.vote, profile, reaction, space.background.update, space.profile.share, space.typing.update, sticker, text, typing, voice.",
       "field": "excludeContentTypes",
       "in": "query",
       "name": "exclude-content-types",
       "type": "string"
+    },
+    {
+      "description": "Whether soft-deleted Messages (deletedAt is non-null) are included. Defaults to true.",
+      "field": "includeDeleted",
+      "in": "query",
+      "name": "include-deleted",
+      "type": "boolean"
     },
     {
       "description": "Selects this User's sent or received Messages. Requires spaceId; cannot combine with resourceId.",

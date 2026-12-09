@@ -8,7 +8,6 @@ export type InternalServiceOptions = Record<never, never>
 export type InternalCommandServices = Record<never, never>
 
 export const internalCommands = {
-  account: {},
   'org oauth-client secret': {},
   project: {}
 }
@@ -26,8 +25,6 @@ export const isInternalIntent = (_intent: { kind: string }): _intent is never =>
 export const internalSafeInput = (
   _intent: never
 ): Record<string, unknown> => ({})
-
-export const assertCurrentInternalContract = (_intent: never): void => undefined
 
 export const dispatchInternalOperation = async (
   _record: OperationRecord,

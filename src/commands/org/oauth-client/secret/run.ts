@@ -1,6 +1,11 @@
 import type { CommandRunner } from 'gunshi'
 import { detail } from '../../../../core/presenter.ts'
 import {
+  previousSecretConsequence,
+  previousSecretLifetime,
+  previousSecretSeconds
+} from '../../../../core/previous-secret.ts'
+import {
   OAUTH_SECRET_WARNING,
   withDeliveredOauthClientSecret
 } from '../../../../oauth/presenter.ts'
@@ -9,20 +14,16 @@ import { resolveOrganizationId } from '../../../../organization/command-helpers.
 import { cancelled, confirmRiskyAction } from '../../../helpers.ts'
 import type { OauthSecretRotateParams } from './definition.ts'
 
-const PREVIOUS_SECRET_GRACE_SECONDS = 3600
-
 export const runRotate: CommandRunner<OauthSecretRotateParams> = async (
   context
 ) => {
   const { photon } = context.extensions
   const clientId = context.values['client-id']
-  const emergency = context.values.emergency ?? false
+  const expirePreviousSecretIn = previousSecretSeconds(context.values)
   const organizationId = await resolveOrganizationId(photon)
   const confirmed = await confirmRiskyAction(context, {
     action: `rotate the secret of OAuth client ${clientId}`,
-    consequence: emergency
-      ? 'The current secret stops working now.'
-      : 'The current secret keeps working for one hour.',
+    consequence: previousSecretConsequence(expirePreviousSecretIn),
     scope: { org: organizationId }
   })
   if (!confirmed) {
@@ -33,7 +34,7 @@ export const runRotate: CommandRunner<OauthSecretRotateParams> = async (
     await photon.oauth.rotateClientSecret(
       organizationId,
       clientId,
-      emergency ? 0 : PREVIOUS_SECRET_GRACE_SECONDS,
+      expirePreviousSecretIn,
       validateOauthIdempotencyKey(context.values.idempotencyKey)
     ),
     clientId
@@ -45,7 +46,7 @@ export const runRotate: CommandRunner<OauthSecretRotateParams> = async (
       { label: 'Secret', value: result.secret },
       {
         label: 'Previous secret',
-        value: emergency ? 'stopped now' : 'works for one hour'
+        value: previousSecretLifetime(expirePreviousSecretIn)
       }
     ])
   )

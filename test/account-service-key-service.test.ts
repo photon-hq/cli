@@ -172,9 +172,7 @@ describe('Account Service Key account adapter', () => {
     await expect(service.listServiceKeys()).resolves.toEqual({
       serviceKeys: [serviceKey()]
     })
-    await expect(
-      service.revokeServiceKey(otherServiceKeyId, 'revoke-idempotency')
-    ).resolves.toEqual({
+    await expect(service.revokeServiceKey(otherServiceKeyId)).resolves.toEqual({
       serviceKey: serviceKey({
         revokedAt: createdAt,
         serviceKeyId: otherServiceKeyId
@@ -191,7 +189,6 @@ describe('Account Service Key account adapter', () => {
     expect(list).toHaveBeenCalledWith({}, undefined)
     expect(revoke).toHaveBeenCalledWith(
       {
-        headers: { idempotencyKey: 'revoke-idempotency' },
         path: { serviceKeyId: otherServiceKeyId }
       },
       undefined
@@ -290,9 +287,7 @@ describe('Account Service Key account adapter', () => {
         } satisfies Declared<RevokeAccountServiceKeyOutput>)
     })
 
-    await expect(
-      service.revokeServiceKey(serviceKeyId, 'revoke-contract')
-    ).rejects.toMatchObject({
+    await expect(service.revokeServiceKey(serviceKeyId)).rejects.toMatchObject({
       code: 'ACCOUNT_PROTOCOL_ERROR',
       debugSafe: false
     })

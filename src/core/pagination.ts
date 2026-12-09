@@ -117,6 +117,50 @@ export const paginate = async <Result>(
   }
 }
 
+// The first item that matches, for a lookup the API has no direct read for.
+// It reads full pages until one holds a match or none follows, with the same
+// protocol checks as paginate, and refuses a list longer than
+// MAXIMUM_PAGINATION_PAGES pages instead of reading forever.
+export const findInPages = async <Result>(
+  options: {
+    match: (item: Result) => boolean
+    pageSize: number
+    request: (
+      pageSize: number,
+      pageToken: string | undefined
+    ) => Promise<Page<Result>>
+  },
+  protocol: PaginationProtocol
+): Promise<Result | undefined> => {
+  const seenTokens = new Set<string>()
+  let pageToken: string | undefined
+  let pagesFetched = 0
+  while (pagesFetched < MAXIMUM_PAGINATION_PAGES) {
+    // biome-ignore lint/performance/noAwaitInLoops: pagination requests are sequential by protocol.
+    const page = await options.request(options.pageSize, pageToken)
+    pagesFetched += 1
+    if (page.items.length > options.pageSize) {
+      throw protocol.error(
+        `Photon returned more ${protocol.subject} records than requested.`
+      )
+    }
+    const found = page.items.find(options.match)
+    if (found !== undefined || page.nextPageToken === undefined) {
+      return found
+    }
+    if (seenTokens.has(page.nextPageToken)) {
+      throw protocol.error(
+        `Photon returned a repeated ${protocol.subject} pagination token.`
+      )
+    }
+    seenTokens.add(page.nextPageToken)
+    pageToken = page.nextPageToken
+  }
+  throw protocol.error(
+    `Photon returned more than ${MAXIMUM_PAGINATION_PAGES.toString()} pages of ${protocol.subject} records.`
+  )
+}
+
 // The API's envelope, with the items of every page fetched and the token for
 // the page after them. Its other fields come from the last page.
 export const paginateEnvelope = async <ItemKey extends string, Result>(

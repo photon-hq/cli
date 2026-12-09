@@ -191,6 +191,9 @@ const fits = (option: GeneratedOption, value: unknown): boolean => {
   if (option.type === 'json') {
     return true
   }
+  if (value === null) {
+    return option.nullable === true
+  }
   if (option.type === 'boolean') {
     return typeof value === 'boolean'
   }
@@ -206,7 +209,7 @@ const fits = (option: GeneratedOption, value: unknown): boolean => {
   )
 }
 
-const kindOf = (option: GeneratedOption): string => {
+const scalarKindOf = (option: GeneratedOption): string => {
   if (option.choices !== undefined) {
     return `one of ${option.choices.join(', ')}`
   }
@@ -218,6 +221,11 @@ const kindOf = (option: GeneratedOption): string => {
   }
   return option.type === 'number' ? 'a number' : 'a string'
 }
+
+const kindOf = (option: GeneratedOption): string =>
+  option.nullable === true
+    ? `${scalarKindOf(option)} or null`
+    : scalarKindOf(option)
 
 // An --input field gets the checks its flag gets: its type, its choices and
 // its pattern, on each item when the flag repeats.
@@ -277,7 +285,8 @@ const checkBody = (
 }
 
 // A body that's a choice of shapes takes one: the fields it gives are all
-// one shape's, and that shape's required fields are there.
+// one shape's, that shape's required fields are there, and its discriminator
+// has the shape's value.
 const checkShape = (
   fields: readonly GeneratedOption[],
   shapes: readonly GeneratedShape[],
@@ -291,21 +300,33 @@ const checkShape = (
     shapes.some(
       (shape) =>
         given.every((field) => shape.fields.includes(field)) &&
-        shape.required.every((field) => given.includes(field))
+        shape.required.every((field) => given.includes(field)) &&
+        Object.entries(shape.values ?? {}).every(
+          ([field, value]) => body[field] === value
+        )
     )
   ) {
     return
   }
-  const named = (field: string) => {
+  const named = (field: string, values?: Readonly<Record<string, string>>) => {
     const option = fields.find((candidate) => candidate.field === field)
-    return fromInput || option === undefined ? field : `--${option.name}`
+    const name = fromInput || option === undefined ? field : `--${option.name}`
+    const value = values?.[field]
+    return value === undefined ? name : `${name} ${value}`
   }
-  const choices = shapes.map(({ fields: own, required }) => {
-    const optional = own.filter((field) => !required.includes(field))
-    return `${required.map(named).join(' and ')}${
+  // The flags may leave the discriminator out, since the command fills it in.
+  const choices = shapes.map(({ fields: own, required, values }) => {
+    const inferred = (field: string) =>
+      !fromInput && values?.[field] !== undefined
+    const needed = required.filter((field) => !inferred(field))
+    const optional = [
+      ...own.filter((field) => !required.includes(field)),
+      ...required.filter(inferred)
+    ]
+    return `${needed.map((field) => named(field, values)).join(' and ')}${
       optional.length === 0
         ? ''
-        : ` (optionally ${optional.map(named).join(', ')})`
+        : ` (optionally ${optional.map((field) => named(field, values)).join(', ')})`
     }`
   })
   throw invalidInput(
@@ -313,6 +334,32 @@ const checkShape = (
       ? `The --input body must have the fields of one of its shapes: ${choices.join('; or ')}.`
       : `Give ${choices.join('; or ')}. Or give the whole body with --input.`
   )
+}
+
+// A body the flags build without its discriminator takes it from the one
+// shape the flags given fit: every field given is the shape's, and its
+// required fields are there. A body that fits more than one, or none, keeps
+// it out, so checkShape names the choices.
+const withDiscriminator = (
+  shapes: readonly GeneratedShape[] | undefined,
+  body: Fields
+): Fields => {
+  const [field] = Object.keys(shapes?.[0]?.values ?? {})
+  if (
+    shapes === undefined ||
+    field === undefined ||
+    body[field] !== undefined
+  ) {
+    return body
+  }
+  const given = Object.keys(body)
+  const fitting = shapes.filter(
+    (shape) =>
+      given.every((name) => shape.fields.includes(name)) &&
+      shape.required.every((name) => name === field || given.includes(name))
+  )
+  const value = fitting.length === 1 ? fitting[0]?.values?.[field] : undefined
+  return value === undefined ? body : { ...body, [field]: value }
 }
 
 // The request body from the body flags, or whole from --input, never both,
@@ -336,22 +383,25 @@ const bodyOf = async (
   }
   let body: Fields
   if (input === undefined) {
-    body = Object.fromEntries(
-      await Promise.all(
-        given.map(async (option) => {
-          const value = values[option.name]
-          return [
-            option.field,
-            option.type === 'json'
-              ? await jsonValue(
-                  photon,
-                  `--${option.name}`,
-                  String(value),
-                  sources
-                )
-              : value
-          ] as const
-        })
+    body = withDiscriminator(
+      write.shapes,
+      Object.fromEntries(
+        await Promise.all(
+          given.map(async (option) => {
+            const value = values[option.name]
+            return [
+              option.field,
+              option.type === 'json'
+                ? await jsonValue(
+                    photon,
+                    `--${option.name}`,
+                    String(value),
+                    sources
+                  )
+                : value
+            ] as const
+          })
+        )
       )
     )
   } else {
@@ -524,17 +574,16 @@ interface Polled {
 
 type Running = Polled & { readonly running: true }
 
-// A failure's code and what it says: its detail, or a Message failure's
-// message.
+// A failure's code and its detail: an operation's error, or a Message's
+// failure, both Problem Details.
 const problemOf = (work: Fields): { code?: string; detail?: string } => {
   const problem = work.error ?? work.failure
   if (!isFields(problem)) {
     return {}
   }
-  const says = problem.detail ?? problem.message
   return {
     ...(typeof problem.code === 'string' ? { code: problem.code } : {}),
-    ...(typeof says === 'string' ? { detail: says } : {})
+    ...(typeof problem.detail === 'string' ? { detail: problem.detail } : {})
   }
 }
 
@@ -633,8 +682,9 @@ const follow = async (
 /**
  * Sends a write with its key. A 202's Location names the accepted work, which
  * the journal records as the remote operation and which, unless told not to
- * wait, is followed to the end. A response without a body, such as a 204, is
- * an empty object.
+ * wait, is followed to the end. A fire-and-forget 202 has nothing to follow,
+ * so it calls onFireAndForget with the events that report the outcome. A
+ * response without a body, such as a 204, is an empty object.
  */
 export const sendWrite = async (
   api: ApiService,
@@ -642,13 +692,19 @@ export const sendWrite = async (
   request: GeneratedInput,
   idempotencyKey: string | undefined,
   wait: boolean,
-  updateRemoteOperationId: (operationId: string) => Promise<void>
+  updateRemoteOperationId: (operationId: string) => Promise<void>,
+  onFireAndForget?: (events: readonly string[]) => void
 ): Promise<Fields> => {
   const response = await rawCall(api, operation.call, {
     ...request,
     ...(idempotencyKey === undefined ? {} : { headers: { idempotencyKey } })
   })
   const data = response.data === undefined ? {} : fieldsOf(response.data)
+  const fireAndForget = operation.write?.async
+  if (response.status === ACCEPTED && fireAndForget !== undefined) {
+    onFireAndForget?.(fireAndForget.events)
+    return data
+  }
   const accepted = operation.write?.accepted
   if (response.status !== ACCEPTED || accepted === undefined) {
     return data
@@ -1013,6 +1069,7 @@ const runWrite = async (
     replayPolicy: write.journal,
     request: request as GeneratedIntent['request']
   }
+  let outcomeEvents: readonly string[] | undefined
   const { result } = await photon.operations.execute(
     intent,
     values.idempotencyKey as string | undefined,
@@ -1026,7 +1083,10 @@ const runWrite = async (
             request,
             idempotencyKey,
             values.wait !== false,
-            updateRemoteOperationId
+            updateRemoteOperationId,
+            (events) => {
+              outcomeEvents = events
+            }
           ),
         { nonInteractive: 'silent' }
       ),
@@ -1034,8 +1094,19 @@ const runWrite = async (
       ? {}
       : { check: viewCommandOf(write.view, path, scope) }
   )
-  presentDetail(photon, operation, result)
+  if (outcomeEvents === undefined) {
+    presentDetail(photon, operation, result)
+    return
+  }
+  photon.output.success(result, acceptedInBackground(outcomeEvents))
 }
+
+// What a fire-and-forget 202 tells the person: the work goes on, and which
+// events report how it ends.
+const acceptedInBackground = (events: readonly string[]): string =>
+  events.length === 0
+    ? 'Photon accepted the request.'
+    : `Photon accepted the request and finishes it in the background. A ${events.join(' or ')} event reports the outcome.`
 
 export const runner =
   (operation: GeneratedOperation): CommandRunner<GeneratedParams> =>
@@ -1062,20 +1133,23 @@ export const runner =
     const scope = await scopeOf(operation, photon)
     const { path, query } = inputOf(operation, values, scope)
     await fillOrganization(operation, photon, path)
-    const call = async (pageQuery: Fields = {}): Promise<Fields> =>
-      fieldsOf(
+    const call = async (pageQuery: Fields = {}): Promise<Fields> => {
+      const request: Parameters<ApiService['call']>[0] = async (api, options) =>
+        await operation.call(
+          api,
+          requestOf(path, { ...query, ...pageQuery }),
+          options
+        )
+      return fieldsOf(
         asSent(
           responseBody(
-            await photon.api.call((api, options) =>
-              operation.call(
-                api,
-                requestOf(path, { ...query, ...pageQuery }),
-                options
-              )
-            )
+            operation.anonymous === true
+              ? await photon.api.callAnonymously(request)
+              : await photon.api.call(request)
           )
         )
       )
+    }
 
     if (operation.paging === undefined || pagination === undefined) {
       const result = await call()

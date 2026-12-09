@@ -635,6 +635,31 @@ describe('project attachment download', () => {
     })
   })
 
+  // A shell or an agent can stay in a folder that was deleted: resolving a
+  // relative --output then throws ENOENT from uv_cwd.
+  test('names the removed folder for a relative path, before any request', async () => {
+    const api = await startApi([content(BINARY, 'image/png')])
+    const cwd = vi.spyOn(process, 'cwd').mockImplementation(() => {
+      throw Object.assign(
+        new Error(
+          'ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd'
+        ),
+        { code: 'ENOENT', errno: -2, syscall: 'uv_cwd' }
+      )
+    })
+
+    const result = await api
+      .run([...download, '--output', './out.png'])
+      .finally(() => cwd.mockRestore())
+
+    expect(result.exitCodes).toEqual([1])
+    expect(errorOf(result)).toMatchObject({
+      code: 'WORKING_DIRECTORY_UNAVAILABLE',
+      message: 'The folder this command runs in no longer exists.'
+    })
+    expect(api.requests).toEqual([])
+  })
+
   test('prints what it saved in text', async () => {
     const api = await startApi([content(BINARY, 'image/png')])
     const target = join(api.folder, 'image.png')

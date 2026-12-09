@@ -33,6 +33,7 @@ const project = {
   },
   createdAt: timestamp,
   deletedAt: null,
+  managedBy: null,
   name: 'Support line',
   organizationId: 'pho_org_00000000000000000000000001',
   projectId: 'pho_prj_00000000000000000000000001',
@@ -81,17 +82,16 @@ const ROUTES: Record<string, { body: unknown; status?: number }> = {
   [`DELETE /v1/projects/pho_prj_00000000000000000000000001/api-keys/${apiKeyId}`]:
     {
       body: {
-        apiKey: {
-          apiKeyId,
-          createdAt: timestamp,
-          createdByAccountId: 'account_owner',
-          expiresAt: null,
-          name: 'Deploy key',
-          permissions: ['project:read'],
-          permissionsUpdatedAt: null,
-          projectId: 'pho_prj_00000000000000000000000001',
-          revokedAt: timestamp
-        }
+        apiKeyId,
+        createdAt: timestamp,
+        createdByAccountId: 'account_owner',
+        expiresAt: null,
+        managedBy: null,
+        name: 'Deploy key',
+        permissions: ['project:read'],
+        permissionsUpdatedAt: null,
+        projectId: 'pho_prj_00000000000000000000000001',
+        revokedAt: timestamp
       } satisfies Declared<RevokeProjectApiKeyOutput>
     },
   'GET /v1/organizations': {

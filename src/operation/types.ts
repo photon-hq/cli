@@ -12,6 +12,7 @@ import { MAX_FILE_PATH_LENGTH } from '../core/validation.ts'
 import {
   apiKeyPermissionsSchema,
   projectSlugSchema,
+  promotionCodeSchema,
   smsPurchaseInputSchema
 } from '../project/api-contract.ts'
 import {
@@ -27,6 +28,10 @@ import {
   SHA256_PATTERN,
   safeText
 } from './intent-fields.ts'
+import {
+  TEN_DLC_OPERATION_DEFINITIONS,
+  tenDlcIntentSchemas
+} from './ten-dlc.ts'
 
 export const OPERATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 // Account keeps the idempotent Create workflow for 24 hours. Stop replaying
@@ -148,12 +153,18 @@ const apiKeyCreateIntentSchema = z.strictObject({
   projectId: identifier
 })
 
-const apiKeyUpdateIntentSchema = z.strictObject({
-  apiKeyId: identifier,
-  kind: z.literal('api-key.update'),
-  permissions: apiKeyPermissionsSchema,
-  projectId: identifier
-})
+const apiKeyUpdateIntentSchema = z
+  .strictObject({
+    apiKeyId: identifier,
+    kind: z.literal('api-key.update'),
+    name: safeText(128).optional(),
+    permissions: apiKeyPermissionsSchema.optional(),
+    projectId: identifier
+  })
+  .refine(
+    (intent) => intent.name !== undefined || intent.permissions !== undefined,
+    { message: 'An API key update changes the name, the permissions, or both.' }
+  )
 
 const apiKeyRevokeIntentSchema = z.strictObject({
   apiKeyId: identifier,
@@ -252,11 +263,16 @@ const projectCreateIntentSchema = z.strictObject({
   slug: projectSlugSchema.optional()
 })
 
-const projectUpdateIntentSchema = z.strictObject({
-  kind: z.literal('project.update'),
-  name: projectName,
-  projectId: identifier
-})
+const projectUpdateIntentSchema = z
+  .strictObject({
+    kind: z.literal('project.update'),
+    name: projectName.optional(),
+    projectId: identifier,
+    slug: projectSlugSchema.optional()
+  })
+  .refine((intent) => intent.name !== undefined || intent.slug !== undefined, {
+    message: 'A project update changes the name, the slug, or both.'
+  })
 
 const projectDeleteIntentSchema = z.strictObject({
   kind: z.literal('project.delete'),
@@ -556,7 +572,8 @@ const billingPurchaseIntentSchema = z.strictObject({
   category: storedBillingCategory,
   kind: z.literal('billing.plan.purchase'),
   planCode: storedBillingPlanCode,
-  projectId: identifier
+  projectId: identifier,
+  promotionCode: promotionCodeSchema.optional()
 })
 
 const subscriptionCancelIntentSchema = z.strictObject({
@@ -639,7 +656,8 @@ const smsNumberPurchaseIntentSchema = z.strictObject({
 
 const imessageDedicatedLinePurchaseIntentSchema = z.strictObject({
   kind: z.literal('imessage-dedicated-line.purchase'),
-  projectId: identifier
+  projectId: identifier,
+  promotionCode: promotionCodeSchema.optional()
 })
 
 const emailDomainConnectIntentSchema = z.strictObject({
@@ -690,13 +708,14 @@ const generatedIntentSchema = z.strictObject({
 export type GeneratedIntent = z.infer<typeof generatedIntentSchema>
 
 // A send to a handle: the recipient, the platform, the sending Agent and the
-// request's content and email options, as sent. A replay finds or creates the
-// same User and Space again, which returns the ones the first send made, and
-// sends the same Message with the same key.
+// request's content, email options and parent Message, as sent. A replay
+// finds or creates the same User and Space again, which returns the ones the
+// first send made, and sends the same Message with the same key.
 const messageSendIntentSchema = z.strictObject({
   content: generatedFieldsSchema,
   email: generatedFieldsSchema.optional(),
   kind: z.literal('message.send'),
+  parentMessageId: z.string().regex(ID_FORMATS.message.pattern).optional(),
   platform: z.enum(MESSAGE_PLATFORMS),
   projectId: identifier,
   senderId: z.string().regex(ID_FORMATS.user.pattern),
@@ -773,6 +792,7 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   serviceIdentityCredentialSecretRotateIntentSchema,
   serviceIdentityM2MClientCreateIntentSchema,
   tenDlcBrandOtpTriggerIntentSchema,
+  ...tenDlcIntentSchemas,
   organizationInvitationAcceptIntentSchema,
   organizationInvitationRevokeIntentSchema,
   billingPurchaseIntentSchema,
@@ -815,7 +835,8 @@ export interface OperationDefinition {
   /**
    * Set on a natural write that changes or acts on a resource in place: a 404
    * means the resource is gone, so a replay can't succeed. A natural removal
-   * leaves it unset, since its 404 may mean an earlier attempt removed it.
+   * leaves it unset when its 404 may mean an earlier attempt removed it, and
+   * sets it when Photon answers a repeat some other way.
    */
   notFoundIsFinal?: true
   replayPolicy: OperationReplayPolicy
@@ -824,11 +845,15 @@ export interface OperationDefinition {
 export const OPERATION_DEFINITIONS = {
   'account-avatar.reset': {
     command: 'account avatar reset',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'account-avatar.upload': {
     command: 'account avatar upload',
-    replayPolicy: 'avatar'
+    formerReplayPolicy: 'avatar',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'account-service-key.create': {
     command: 'account service-key create',
@@ -836,7 +861,9 @@ export const OPERATION_DEFINITIONS = {
   },
   'account-service-key.revoke': {
     command: 'account service-key revoke',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'account.delete': {
     command: 'account delete',
@@ -844,7 +871,9 @@ export const OPERATION_DEFINITIONS = {
   },
   'account.update': {
     command: 'account edit',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'agent-avatar.reset': {
     command: 'project agent-profile avatar reset',
@@ -942,7 +971,9 @@ export const OPERATION_DEFINITIONS = {
   },
   'organization-avatar.reset': {
     command: 'org avatar reset',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'organization-avatar.upload': {
     command: 'org avatar upload',
@@ -960,13 +991,19 @@ export const OPERATION_DEFINITIONS = {
     command: 'org member invite',
     replayPolicy: 'keyed'
   },
+  // Photon answers a repeated removal with the removed member, so a 404
+  // means the member isn't in the organization.
   'organization-member.remove': {
     command: 'org member remove',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'organization-member.update': {
     command: 'org member edit',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'organization-sso.subscribe': {
     command: 'org sso subscribe',
@@ -976,9 +1013,14 @@ export const OPERATION_DEFINITIONS = {
     command: 'org sso unsubscribe',
     replayPolicy: 'keyed'
   },
+  // Photon answers a repeated deletion with the same expectedVersion with 204
+  // while the organization is deleting, and with 403 once it is deleted, so a
+  // 404 means the caller isn't a member.
   'organization.delete': {
     command: 'org delete',
-    replayPolicy: 'keyed'
+    formerReplayPolicy: 'keyed',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
   },
   'organization.leave': {
     command: 'org leave',
@@ -1078,6 +1120,7 @@ export const OPERATION_DEFINITIONS = {
     command: 'project platform whatsapp-business number add',
     replayPolicy: 'keyed'
   },
+  ...TEN_DLC_OPERATION_DEFINITIONS,
   ...INTERNAL_OPERATION_DEFINITIONS
 } as const satisfies Record<
   Exclude<OperationKind, 'api' | 'generated'>,

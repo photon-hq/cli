@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import {
   type AcceptOrganizationInvitationOutput,
   ApiError,
-  type ChangePlanOutput,
+  type ChangeProjectSubscriptionPlanOutput,
+  type CheckOrganizationDeletionOutput,
   type CreateAccountProfilePictureUploadOutput,
   type CreateAccountServiceKeyOutput,
   type CreateAgentProfileAvatarUploadOutput,
@@ -15,15 +16,14 @@ import {
   type DeleteProjectOutput,
   type GetAccountOutput,
   type GetAgentProfileOutput,
-  type GetBillingOperationOutput,
-  type GetBillingOverviewOutput,
-  type GetEffectiveTermsOutput,
   type GetOperationOutput,
+  type GetProjectBillingOperationOutput,
   type GetProjectOutput,
   type GetResourceOutput,
   type LeaveOrganizationOutput,
   type ListBillingPlansOutput,
   type ListOrganizationMembersOutput,
+  type ListProjectSubscriptionsOutput,
   type RawResponse,
   type ReleaseSharedLineAssignmentOutput,
   type RemoveOrganizationMemberOutput,
@@ -35,6 +35,7 @@ import {
   type UpdateOrganizationMemberRoleOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { PhotonPluginOptions } from '../src/app/plugin.ts'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
@@ -123,6 +124,7 @@ const projectFixture = {
   },
   createdAt: timestamp,
   deletedAt: null,
+  managedBy: null,
   name: 'Alpha',
   organizationId: 'pho_org_00000000000000000000000001',
   projectId: 'pho_prj_00000000000000000000000001',
@@ -163,12 +165,13 @@ const apiKeyFixture = {
   createdAt: timestamp,
   createdByAccountId: 'pho_acc_00000000000000000000000001',
   expiresAt: null,
+  managedBy: null,
   name: 'Deploy key',
   permissions: ['project:read'],
   permissionsUpdatedAt: null,
   projectId: 'pho_prj_00000000000000000000000001',
   revokedAt: null
-} satisfies Declared<NonNullable<CreateProjectApiKeyOutput>['apiKey']>
+} satisfies Declared<RevokeProjectApiKeyOutput>
 
 const newerApiKey = { ...apiKeyFixture, futureField: 'from-a-newer-api' }
 
@@ -300,17 +303,46 @@ const rawResponse = (
   status: 202
 })
 
-const billingOperation = (operationId: string) =>
+const billingOperation = (id: string) =>
   ({
-    failure: null,
-    kind: 'purchase_plan',
-    operationId,
-    paymentAction: null,
-    resolvedAt: timestamp,
-    result: { effectiveAt: null, type: 'version', version: 'version_1' },
+    completedAt: timestamp,
+    createdAt: timestamp,
+    error: null,
+    id,
+    metadata: {
+      subject: {
+        projectId: 'pho_prj_00000000000000000000000001',
+        type: 'project'
+      }
+    },
+    nextAction: null,
+    response: {
+      category: 'imessage',
+      effectiveAt: null,
+      planId: 'starter',
+      type: 'subscription.change_plan'
+    },
     status: 'succeeded',
-    submittedAt: timestamp
-  }) satisfies Declared<NonNullable<GetBillingOperationOutput>>
+    type: 'subscription.change_plan',
+    updatedAt: timestamp
+  }) satisfies Declared<NonNullable<GetProjectBillingOperationOutput>>
+
+// The project's subscription in each category a plan purchase changes.
+const subscriptionsIn = (...categories: string[]) =>
+  vi.fn().mockResolvedValue({
+    subscriptions: categories.map((category) => ({
+      category,
+      entitlements: [],
+      id: `sub_${category}`,
+      planId: 'free',
+      scheduledPlanChange: null,
+      standing: 'active',
+      subject: {
+        projectId: 'pho_prj_00000000000000000000000001',
+        type: 'project'
+      }
+    }))
+  } satisfies Declared<ListProjectSubscriptionsOutput>)
 
 const unavailable = (): ApiError =>
   new ApiError('service unavailable', {
@@ -400,6 +432,7 @@ const failsOnceThen = (response: object) =>
   vi.fn().mockRejectedValueOnce(unavailable()).mockResolvedValue(response)
 
 type ReplayCall = ReturnType<typeof failsOnceThen>
+type NotFoundCall = () => Promise<never>
 
 const failedOperationId = (stdout: string): string =>
   (JSON.parse(stdout) as { error: { operationId: string } }).error.operationId
@@ -647,6 +680,242 @@ describe('recoverable operation CLI', () => {
     expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
       operations: []
     })
+    await authenticated.remove()
+  })
+
+  test('records each purchase with its --promotion-code, and a replay sends the same code with the same key', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const project = 'pho_prj_00000000000000000000000001'
+    const purchaseSmsNumber = vi
+      .fn()
+      .mockRejectedValueOnce(new TransportError('offline'))
+      .mockResolvedValueOnce(rawResponse(remoteOperation('pending')))
+    const provisionImessageDedicatedLine = vi
+      .fn()
+      .mockRejectedValueOnce(new TransportError('offline'))
+      .mockResolvedValueOnce(
+        rawResponse(
+          remoteOperation('pending', 'remote_operation_imessage', 'cosmos_line')
+        )
+      )
+    const changeProjectSubscriptionPlan = vi
+      .fn()
+      .mockRejectedValueOnce(new TransportError('offline'))
+      .mockResolvedValueOnce(billingOperation('billing_completed'))
+    const getOperation = vi.fn(
+      (input: { path: { operationId: string } }) =>
+        Promise.resolve(
+          input.path.operationId === 'remote_operation_imessage'
+            ? {
+                operation: remoteOperation(
+                  'succeeded',
+                  'remote_operation_imessage',
+                  'cosmos_line'
+                ),
+                resource: imessageResource
+              }
+            : {
+                operation: remoteOperation('succeeded'),
+                resource: smsResource
+              }
+        ) as Promise<Declared<GetOperationOutput>>
+    )
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({
+        billing: {
+          changeProjectSubscriptionPlan,
+          listProjectSubscriptions: subscriptionsIn('imessage')
+        },
+        get: () => Promise.resolve(projectFixture),
+        platforms: { getOperation }
+      }),
+      {
+        clock: instantPollClock(),
+        projectRawScope: asProjectRawScope({
+          platforms: { provisionImessageDedicatedLine, purchaseSmsNumber }
+        })
+      }
+    )
+    const purchases = [
+      {
+        args: ['project', 'platform', 'sms', 'purchase'],
+        body: { countryCode: 'US', promotionCode: 'SMS-SPRING' },
+        code: 'SMS-SPRING',
+        input: {
+          input: { countryCode: 'US', promotionCode: 'SMS-SPRING' },
+          projectId: project
+        },
+        spy: purchaseSmsNumber
+      },
+      {
+        args: ['project', 'platform', 'imessage', 'purchase'],
+        body: { promotionCode: 'LINE-SPRING' },
+        code: 'LINE-SPRING',
+        input: { projectId: project, promotionCode: 'LINE-SPRING' },
+        spy: provisionImessageDedicatedLine
+      },
+      {
+        args: [
+          'project',
+          'billing',
+          'plan',
+          'purchase',
+          '--category',
+          'imessage',
+          '--plan-code',
+          'starter'
+        ],
+        body: { planId: 'starter', promotionCode: 'PLAN-SPRING' },
+        code: 'PLAN-SPRING',
+        input: {
+          category: 'imessage',
+          planCode: 'starter',
+          projectId: project,
+          promotionCode: 'PLAN-SPRING'
+        },
+        spy: changeProjectSubscriptionPlan
+      }
+    ]
+
+    for (const { args, body, code, input, spy } of purchases) {
+      const key = `promotion-${code}`
+      // biome-ignore lint/performance/noAwaitInLoops: each purchase is journaled and replayed in turn.
+      const failed = await invoke([
+        ...args,
+        '--project',
+        project,
+        '--promotion-code',
+        `  ${code} `,
+        '--idempotency-key',
+        key,
+        '--yes'
+      ])
+      const { operationId } = (
+        JSON.parse(failed.stdout) as { error: { operationId: string } }
+      ).error
+      expect(spy).toHaveBeenCalledOnce()
+      expect(spy.mock.calls[0]?.[0]).toMatchObject({
+        body,
+        headers: { idempotencyKey: key }
+      })
+
+      const viewed = await invoke(['operation', 'view', operationId])
+      expect(JSON.parse(viewed.stdout)).toMatchObject({ operation: { input } })
+
+      const replayed = await invoke([
+        'operation',
+        'replay',
+        operationId,
+        '--yes'
+      ])
+      expect(JSON.parse(replayed.stdout)).toMatchObject({
+        operation: { operationId, status: 'resolved' }
+      })
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(spy.mock.calls[1]?.[0]).toEqual(spy.mock.calls[0]?.[0])
+    }
+    await authenticated.remove()
+  })
+
+  test('asks naming the --promotion-code each purchase redeems, and refuses a bad one naming the flag before any request', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const project = 'pho_prj_00000000000000000000000001'
+    const purchaseSmsNumber = vi.fn()
+    const provisionImessageDedicatedLine = vi.fn()
+    const changeProjectSubscriptionPlan = vi.fn()
+    const previewProjectBillingChange = vi.fn()
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({
+        billing: {
+          changeProjectSubscriptionPlan,
+          listProjectSubscriptions: subscriptionsIn('imessage'),
+          previewProjectBillingChange
+        },
+        get: () => Promise.resolve(projectFixture)
+      }),
+      {
+        projectRawScope: asProjectRawScope({
+          platforms: { provisionImessageDedicatedLine, purchaseSmsNumber }
+        })
+      }
+    )
+    const purchases = [
+      {
+        args: ['project', 'platform', 'sms', 'purchase'],
+        question: `purchase one US local SMS number for project ${project} with promotion code SPRING25`
+      },
+      {
+        args: ['project', 'platform', 'imessage', 'purchase'],
+        question: `purchase one dedicated iMessage line for project ${project} with promotion code SPRING25`
+      },
+      {
+        args: [
+          'project',
+          'billing',
+          'plan',
+          'purchase',
+          '--category',
+          'imessage',
+          '--plan-code',
+          'starter'
+        ],
+        question: `purchase plan starter in category imessage for project ${project} with promotion code SPRING25`
+      }
+    ]
+    previewProjectBillingChange.mockResolvedValue({
+      change: {
+        effectiveAt: null,
+        timing: 'immediate',
+        type: 'plan_change',
+        unsoldFixedCharges: []
+      }
+    })
+
+    for (const { args, question } of purchases) {
+      const command = [...args, '--project', project]
+      // biome-ignore lint/performance/noAwaitInLoops: each purchase is a separate run.
+      const asked = await invoke([...command, '--promotion-code', 'SPRING25'])
+      expect(asked.exitCodes).toEqual([2])
+      expect(JSON.parse(asked.stdout)).toMatchObject({
+        error: {
+          code: 'CONFIRMATION_REQUIRED',
+          message: `This would ${question}. Confirm it with --yes.`
+        }
+      })
+      for (const [code, detail] of [
+        ['', '--promotion-code cannot be empty.'],
+        ['x'.repeat(256), '--promotion-code cannot exceed 255 characters.'],
+        [
+          'SPRING\u001b[2J',
+          '--promotion-code cannot contain control or format characters.'
+        ]
+      ] as const) {
+        // biome-ignore lint/performance/noAwaitInLoops: each value is a separate run.
+        const refused = await invoke([
+          ...command,
+          `--promotion-code=${code}`,
+          '--yes'
+        ])
+        expect(refused.exitCodes).toEqual([2])
+        expect(JSON.parse(refused.stdout)).toMatchObject({
+          error: { code: 'ARGUMENT_VALIDATION', detail }
+        })
+      }
+    }
+    expect(previewProjectBillingChange).toHaveBeenCalledOnce()
+    expect(previewProjectBillingChange.mock.calls[0]?.[0]).toMatchObject({
+      body: {
+        planId: 'starter',
+        promotionCode: 'SPRING25',
+        subscriptionId: 'sub_imessage',
+        type: 'plan_change'
+      }
+    })
+    expect(purchaseSmsNumber).not.toHaveBeenCalled()
+    expect(provisionImessageDedicatedLine).not.toHaveBeenCalled()
+    expect(changeProjectSubscriptionPlan).not.toHaveBeenCalled()
     await authenticated.remove()
   })
 
@@ -1738,13 +2007,10 @@ describe('recoverable operation CLI', () => {
         updatedAt: created
       })
     }
-    const changePlan = vi.fn()
+    const changeProjectSubscriptionPlan = vi.fn()
     const invoke = cliInvoker(
       authenticated.configDirectory,
-      asProjectScope({}),
-      {
-        organizationScope: asOrganizationScope({ billing: { changePlan } })
-      }
+      asProjectScope({ billing: { changeProjectSubscriptionPlan } })
     )
 
     const listed = await invoke(['operation', 'list'])
@@ -1767,7 +2033,7 @@ describe('recoverable operation CLI', () => {
         error: { code: 'OPERATION_NOT_REPLAYABLE', operationId }
       })
     }
-    expect(changePlan).not.toHaveBeenCalled()
+    expect(changeProjectSubscriptionPlan).not.toHaveBeenCalled()
     await authenticated.remove()
   })
 
@@ -2283,8 +2549,8 @@ describe('recoverable operation CLI', () => {
   })
 
   // Older builds sent a key for these kinds and journaled it, as keyed or,
-  // for an agent avatar, as avatar. Photon takes no key for them now, so such
-  // a record reads as natural: it still lists, and its replay sends no key.
+  // for an avatar, as avatar. Photon takes no key for them now, so such a
+  // record reads as natural: it still lists, and its replay sends no key.
   test.each([
     {
       intent: {
@@ -2298,7 +2564,9 @@ describe('recoverable operation CLI', () => {
         path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       response: newerProject,
-      scope: (call: ReplayCall) => asProjectScope({ update: call })
+      scopes: (call: ReplayCall) => ({
+        projectScope: asProjectScope({ update: call })
+      })
     },
     {
       intent: {
@@ -2316,18 +2584,68 @@ describe('recoverable operation CLI', () => {
         path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
       response: newerAgentProfile,
-      scope: (call: ReplayCall) =>
-        asProjectScope({ agentProfile: { commitAvatar: call } })
+      scopes: (call: ReplayCall) => ({
+        projectScope: asProjectScope({ agentProfile: { commitAvatar: call } })
+      })
+    },
+    {
+      intent: {
+        accountId: member.accountId,
+        expectedVersion: 'membership-version-1',
+        kind: 'organization-member.update',
+        organizationId: 'pho_org_00000000000000000000000001',
+        role: 'admin'
+      },
+      replayPolicy: 'keyed',
+      request: {
+        body: { expectedVersion: 'membership-version-1', role: 'admin' },
+        path: {
+          memberAccountId: member.accountId,
+          organizationId: 'pho_org_00000000000000000000000001'
+        }
+      },
+      response: { ...newerMember, role: 'admin' },
+      scopes: (call: ReplayCall) => ({
+        organizationScope: asOrganizationScope({
+          updateOrganizationMemberRole: call
+        }),
+        projectScope: asProjectScope({})
+      })
+    },
+    {
+      intent: { changes: { firstName: 'Ada' }, kind: 'account.update' },
+      replayPolicy: 'keyed',
+      request: { body: { firstName: 'Ada' } },
+      response: newerAccount,
+      scopes: (call: ReplayCall) => ({
+        accountScope: asAccountScope({ update: call }),
+        projectScope: asProjectScope({})
+      })
+    },
+    {
+      intent: {
+        kind: 'account-service-key.revoke',
+        serviceKeyId: replayServiceKeyId
+      },
+      replayPolicy: 'keyed',
+      request: { path: { serviceKeyId: replayServiceKeyId } },
+      response: { serviceKey: { ...newerServiceKey, revokedAt: timestamp } },
+      scopes: (call: ReplayCall) => ({
+        accountScope: asAccountScope({ revokeAccountServiceKey: call }),
+        projectScope: asProjectScope({})
+      })
     }
   ] satisfies {
     intent: OperationIntent
     replayPolicy: 'avatar' | 'keyed'
     request: object
     response: object
-    scope: (call: ReplayCall) => ReturnType<typeof asProjectScope>
+    scopes: (call: ReplayCall) => {
+      projectScope: ReturnType<typeof asProjectScope>
+    } & PhotonPluginOptions
   }[])(
     'lists and replays a $intent.kind record an older build journaled as $replayPolicy with a key, sending no key',
-    async ({ intent, replayPolicy, request, response, scope }) => {
+    async ({ intent, replayPolicy, request, response, scopes }) => {
       const authenticated = await createAuthenticatedConfig()
       const repository = new OperationRepository({
         apiOrigin: API_ORIGIN,
@@ -2363,7 +2681,12 @@ describe('recoverable operation CLI', () => {
       const recordPath = join(operationsRoot, scopeKey, `${operationId}.json`)
       await writeFile(recordPath, JSON.stringify(stored), { mode: 0o600 })
       const call = vi.fn().mockResolvedValue(response)
-      const invoke = cliInvoker(authenticated.configDirectory, scope(call))
+      const { projectScope, ...overrides } = scopes(call)
+      const invoke = cliInvoker(
+        authenticated.configDirectory,
+        projectScope,
+        overrides
+      )
 
       const listed = await invoke(['operation', 'list'])
       expect(listed.stderr).toBe('')
@@ -2957,40 +3280,116 @@ describe('recoverable operation CLI', () => {
     await authenticated.remove()
   })
 
+  test('says once where to confirm the payment a replayed plan purchase waits for', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const waiting = {
+      ...billingOperation('billing_waiting'),
+      completedAt: null,
+      nextAction: {
+        amountCents: 4900,
+        currency: 'USD',
+        expiresAt: null,
+        invoiceId: 'pho_inv_00000000000000000000000001',
+        invoiceNumber: 'INV-2026-0009',
+        organizationId: 'pho_org_00000000000000000000000001',
+        type: 'confirm_payment'
+      },
+      response: null,
+      status: 'requires_action'
+    } satisfies Declared<ChangeProjectSubscriptionPlanOutput>
+    const changePlan = vi
+      .fn()
+      .mockRejectedValueOnce(unavailable())
+      .mockResolvedValueOnce(waiting)
+    const getProjectBillingOperation = vi
+      .fn()
+      .mockResolvedValueOnce(waiting)
+      .mockResolvedValueOnce(billingOperation('billing_waiting'))
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({
+        billing: {
+          changeProjectSubscriptionPlan: changePlan,
+          getProjectBillingOperation,
+          listProjectSubscriptions: subscriptionsIn('imessage')
+        },
+        get: () => Promise.resolve(projectFixture)
+      }),
+      { clock: instantPollClock() }
+    )
+
+    const failed = await invoke([
+      'project',
+      'billing',
+      'plan',
+      'purchase',
+      '--category',
+      'imessage',
+      '--plan-code',
+      'starter',
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--yes'
+    ])
+    const operationId = failedOperationId(failed.stdout)
+    const replayed = await invoke(['operation', 'replay', operationId, '--yes'])
+
+    const told = `Get the page where they confirm it with "${CLI_NAME} org billing invoice payment-session create pho_inv_00000000000000000000000001 --org pho_org_00000000000000000000000001".`
+    expect(replayed.stderr).toContain(
+      'The payment of 49.00 USD on invoice INV-2026-0009 waits for a person to confirm it.'
+    )
+    expect(replayed.stderr.split(told)).toHaveLength(2)
+    expect(JSON.parse(replayed.stdout)).toEqual({
+      operation: {
+        kind: 'billing.plan.purchase',
+        operationId,
+        status: 'resolved'
+      },
+      result: billingOperation('billing_waiting')
+    })
+    expect(getProjectBillingOperation).toHaveBeenCalledTimes(2)
+    await authenticated.remove()
+  })
+
   test('removes terminal billing rejection and settles a running purchase', async () => {
     const authenticated = await createAuthenticatedConfig()
     const changePlan = vi
       .fn()
       .mockResolvedValueOnce({
         ...billingOperation('billing_rejected'),
-        failure: {
-          code: 'payment_failed',
-          detail: 'Payment method declined.',
+        error: {
+          code: 'PAYMENT_FAILED',
+          detail: 'The payment failed.',
+          reason: 'payment_declined',
           retryable: false,
+          status: 402,
+          title: 'Payment failed',
+          type: 'https://photon.codes/problems/payment-failed',
           unsoldFixedCharges: []
         },
-        result: null,
+        response: null,
         status: 'failed'
-      } satisfies Declared<ChangePlanOutput>)
+      } satisfies Declared<ChangeProjectSubscriptionPlanOutput>)
       .mockResolvedValueOnce({
         ...billingOperation('billing_running'),
-        resolvedAt: null,
-        result: null,
+        completedAt: null,
+        response: null,
         status: 'pending'
-      } satisfies Declared<ChangePlanOutput>)
+      } satisfies Declared<ChangeProjectSubscriptionPlanOutput>)
       .mockResolvedValueOnce(billingOperation('billing_completed'))
-    const getOperation = vi.fn(() =>
+    const getProjectBillingOperation = vi.fn(() =>
       Promise.resolve(billingOperation('billing_running'))
     )
     const scope = asProjectScope({
-      billing: { getOperation },
+      billing: {
+        changeProjectSubscriptionPlan: changePlan,
+        getProjectBillingOperation,
+        listProjectSubscriptions: subscriptionsIn('imessage')
+      },
       get: () => Promise.resolve(projectFixture)
     })
     const clock = instantPollClock()
-    const invoke = cliInvoker(authenticated.configDirectory, scope, {
-      clock,
-      organizationScope: asOrganizationScope({ billing: { changePlan } })
-    })
+    const invoke = cliInvoker(authenticated.configDirectory, scope, { clock })
     const purchase = (key: string): string[] => [
       'project',
       'billing',
@@ -3012,6 +3411,7 @@ describe('recoverable operation CLI', () => {
     expect(JSON.parse(rejected.stdout)).toMatchObject({
       error: {
         code: 'BILLING_OPERATION_REJECTED',
+        detail: 'payment_declined',
         reason: 'payment_failed',
         remoteOperationId: 'billing_rejected'
       }
@@ -3025,33 +3425,19 @@ describe('recoverable operation CLI', () => {
 
     const settled = await invoke(purchase('billing-running-key'))
     expect(settled.stderr).toBe('')
-    expect(JSON.parse(settled.stdout)).toEqual({
-      failure: null,
-      kind: 'purchase_plan',
-      operationId: 'billing_running',
-      paymentAction: null,
-      resolvedAt: timestamp,
-      result: { effectiveAt: null, type: 'version', version: 'version_1' },
-      status: 'succeeded',
-      submittedAt: timestamp
-    })
-    expect(getOperation).toHaveBeenCalledOnce()
+    expect(JSON.parse(settled.stdout)).toEqual(
+      billingOperation('billing_running')
+    )
+    expect(getProjectBillingOperation).toHaveBeenCalledOnce()
     expect(clock.sleeps).toEqual([2000])
     expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
       operations: []
     })
 
     const completed = await invoke(purchase('billing-completed-key'))
-    expect(JSON.parse(completed.stdout)).toEqual({
-      failure: null,
-      kind: 'purchase_plan',
-      operationId: 'billing_completed',
-      paymentAction: null,
-      resolvedAt: timestamp,
-      result: { effectiveAt: null, type: 'version', version: 'version_1' },
-      status: 'succeeded',
-      submittedAt: timestamp
-    })
+    expect(JSON.parse(completed.stdout)).toEqual(
+      billingOperation('billing_completed')
+    )
     await authenticated.remove()
   })
 
@@ -3074,40 +3460,38 @@ describe('recoverable operation CLI', () => {
     'replays the plan change of subscription $command with the operation the command prints under operation',
     async ({ args, command, subscription }) => {
       const authenticated = await createAuthenticatedConfig()
-      const plan = (planCode: string, isDefault: boolean) =>
+      const plan = (planId: string, isDefault: boolean) =>
         ({
-          baseAmountCents: planCode === 'free' ? 0 : 9900,
+          baseAmountCents: planId === 'free' ? 0 : 9900,
+          category: 'platforms',
+          categoryDisplayName: null,
           currency: 'USD',
           description: null,
           entitlements: [],
           fixedCharges: [],
+          id: planId,
           interval: 'monthly',
           isDefault,
           minimumCommitment: null,
-          name: planCode === 'free' ? 'Free' : 'Business',
+          name: planId === 'free' ? 'Free' : 'Business',
           payInAdvance: true,
-          planCode,
+          scope: 'project',
           tier: null,
           tierDisplayName: null,
           usageCharges: [],
           usageThresholds: []
         }) satisfies Declared<
-          NonNullable<ListBillingPlansOutput>['plans'][string][number]
+          NonNullable<ListBillingPlansOutput>['plans'][number]
         >
       const planChange = {
-        failure: null,
-        kind: 'change_plan',
-        operationId: `pho_bop_${'a'.repeat(64)}`,
-        paymentAction: null,
-        resolvedAt: timestamp,
-        result: {
+        ...billingOperation(`pho_bop_${'a'.repeat(64)}`),
+        response: {
+          category: 'platforms',
           effectiveAt: '2026-08-31T18:00:00.000Z',
-          type: 'version',
-          version: 'version_2'
-        },
-        status: 'succeeded',
-        submittedAt: timestamp
-      } satisfies Declared<ChangePlanOutput>
+          planId: 'free',
+          type: 'subscription.change_plan'
+        }
+      } satisfies Declared<ChangeProjectSubscriptionPlanOutput>
       const settled = { ...planChange, futureField: 'from-a-newer-api' }
       const changePlan = vi
         .fn()
@@ -3117,61 +3501,32 @@ describe('recoverable operation CLI', () => {
         authenticated.configDirectory,
         asProjectScope({
           billing: {
-            getOverview: vi.fn().mockResolvedValue({
-              entitlementsVersion: 1,
+            changeProjectSubscriptionPlan: changePlan,
+            listBillingPlans: vi.fn().mockResolvedValue({
+              plans: [plan('free', true), plan('business', false)]
+            } satisfies Declared<ListBillingPlansOutput>),
+            listProjectSubscriptions: vi.fn().mockResolvedValue({
               subscriptions: [
                 {
-                  baseAmountCents: 9900,
-                  cancelsAt: null,
                   category: 'platforms',
-                  currency: 'USD',
-                  currentPeriodEnd: '2026-08-31T18:00:00.000Z',
                   entitlements: [],
-                  fixedCharges: [],
-                  minimumCommitment: null,
-                  planCode: 'business',
-                  planName: 'Business',
-                  status: 'active',
-                  tierDisplayName: null
+                  id: 'sub_platforms',
+                  planId: 'business',
+                  scheduledPlanChange: {
+                    effectiveAt: '2026-08-31T18:00:00.000Z',
+                    planId: 'free'
+                  },
+                  standing: 'active',
+                  subject: {
+                    projectId: 'pho_prj_00000000000000000000000001',
+                    type: 'project'
+                  }
                 }
-              ],
-              usage: []
-            } satisfies Declared<GetBillingOverviewOutput>),
-            listBillingPlans: vi.fn().mockResolvedValue({
-              plans: {
-                platforms: [plan('free', true), plan('business', false)]
-              }
-            } satisfies Declared<ListBillingPlansOutput>)
+              ]
+            } satisfies Declared<ListProjectSubscriptionsOutput>)
           },
           get: () => Promise.resolve(projectFixture)
-        }),
-        {
-          organizationScope: asOrganizationScope({
-            billing: {
-              changePlan,
-              getEffectiveTerms: vi.fn().mockResolvedValue({
-                subscriptions: [
-                  {
-                    cancelsAt: null,
-                    category: 'platforms',
-                    coupons: [],
-                    currentPeriodEnd: '2026-08-31T18:00:00.000Z',
-                    currentPeriodStart: timestamp,
-                    nextBillingAt: '2026-08-31T18:00:00.000Z',
-                    paymentMode: 'automatic',
-                    plan: plan('business', false),
-                    planSource: 'catalog',
-                    scheduledPlanChange: {
-                      effectiveAt: '2026-08-31T18:00:00.000Z',
-                      planCode: 'free'
-                    }
-                  }
-                ],
-                timeZone: 'UTC'
-              } satisfies Declared<GetEffectiveTermsOutput>)
-            }
-          })
-        }
+        })
       )
       const change = [
         'project',
@@ -3280,6 +3635,75 @@ describe('recoverable operation CLI', () => {
     })
     await authenticated.remove()
   })
+
+  test.each([
+    {
+      args: [
+        'org',
+        'member',
+        'remove',
+        member.accountId,
+        ...REPLAY_ORGANIZATION,
+        '--yes'
+      ],
+      call: 'removeOrganizationMember',
+      organizationScope: (call: NotFoundCall) =>
+        asOrganizationScope({
+          listOrganizationMembers: activeMembers,
+          removeOrganizationMember: call
+        })
+    },
+    {
+      args: ['org', 'delete', ...REPLAY_ORGANIZATION, '--yes'],
+      call: 'closeOrganization',
+      organizationScope: (call: NotFoundCall) =>
+        asOrganizationScope({
+          checkOrganizationDeletion: () =>
+            Promise.resolve({
+              blockers: [],
+              canDelete: true,
+              organizationId: 'pho_org_00000000000000000000000001',
+              version: '1'
+            } satisfies Declared<NonNullable<CheckOrganizationDeletionOutput>>),
+          closeOrganization: call
+        })
+    }
+  ])(
+    'keeps no record of $call Photon answers with not found, since it answers a repeat otherwise',
+    async ({ args, call: operationId, organizationScope }) => {
+      const authenticated = await createAuthenticatedConfig()
+      const call = vi.fn(() =>
+        Promise.reject(
+          new ApiError('not found', {
+            body: {
+              code: 'ORGANIZATION_MEMBER_NOT_FOUND',
+              detail: 'organization member not found'
+            },
+            headers: new Headers(),
+            operationId,
+            status: 404
+          })
+        )
+      )
+      const invoke = cliInvoker(
+        authenticated.configDirectory,
+        asProjectScope({}),
+        { organizationScope: organizationScope(call) }
+      )
+
+      const failed = await invoke(args)
+      const { error } = JSON.parse(failed.stdout) as { error: object }
+      expect(failed.exitCodes).toEqual([1])
+      expect(call).toHaveBeenCalledOnce()
+      expect(error).toMatchObject({ code: 'ORGANIZATION_MEMBER_NOT_FOUND' })
+      expect(error).not.toHaveProperty('operationId')
+      expect(error).not.toHaveProperty('replayable')
+      expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
+        operations: []
+      })
+      await authenticated.remove()
+    }
+  )
 
   test('replays an iMessage assignment create and release with the response the commands print', async () => {
     const authenticated = await createAuthenticatedConfig()
@@ -3468,7 +3892,7 @@ describe('recoverable operation CLI', () => {
       ],
       kind: 'api-key.create',
       response: {
-        apiKey: newerApiKey,
+        ...newerApiKey,
         secret: 'photon_api_key_private_value'
       } satisfies Declared<CreateProjectApiKeyOutput>,
       scopes: (call: ReplayCall) => ({
@@ -3486,7 +3910,8 @@ describe('recoverable operation CLI', () => {
       ],
       kind: 'api-key.revoke',
       response: {
-        apiKey: { ...newerApiKey, revokedAt: timestamp }
+        ...newerApiKey,
+        revokedAt: timestamp
       } satisfies Declared<RevokeProjectApiKeyOutput>,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ revokeProjectApiKey: call })
@@ -3878,7 +4303,8 @@ describe('recoverable operation CLI', () => {
         }
       },
       response: {
-        apiKey: { ...newerApiKey, revokedAt: timestamp }
+        ...newerApiKey,
+        revokedAt: timestamp
       } satisfies Declared<RevokeProjectApiKeyOutput>,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ revokeProjectApiKey: call })

@@ -2,26 +2,26 @@
 // scripts/commands/name-table.ts. Do not edit: change those and run it again.
 import type { GeneratedCommand, GeneratedGroup } from '../../src/commands/generated-command.ts'
 import { getOrganizationCredit } from './get-organization-credit.gen.ts'
-import { previewOrganizationChange } from './preview-organization-change.gen.ts'
-import { changePlan } from './change-plan.gen.ts'
+import { previewOrganizationBillingChange } from './preview-organization-billing-change.gen.ts'
 import { resendOrganizationInvitation } from './resend-organization-invitation.gen.ts'
 import { updateServiceIdentity } from './update-service-identity.gen.ts'
+import { sendMessage } from './send-message.gen.ts'
 import { connectTelegramBot } from './connect-telegram-bot.gen.ts'
+import { createOrGetSpace } from './create-or-get-space.gen.ts'
 import { listSpaces } from './list-spaces.gen.ts'
-import { setSpaceTyping } from './set-space-typing.gen.ts'
 import { getSpace } from './get-space.gen.ts'
 import { deleteWebhookDestination } from './delete-webhook-destination.gen.ts'
 import { getWebhookDestination } from './get-webhook-destination.gen.ts'
 
 export const generatedCommands: readonly GeneratedCommand[] = [
   getOrganizationCredit,
-  previewOrganizationChange,
-  changePlan,
+  previewOrganizationBillingChange,
   resendOrganizationInvitation,
   updateServiceIdentity,
+  sendMessage,
   connectTelegramBot,
+  createOrGetSpace,
   listSpaces,
-  setSpaceTyping,
   getSpace,
   deleteWebhookDestination,
   getWebhookDestination
@@ -35,14 +35,6 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "credit"
     ],
     "description": "Read the current organization's credit"
-  },
-  {
-    "command": [
-      "org",
-      "billing",
-      "project"
-    ],
-    "description": "Change the plans of the organization's projects"
   },
   {
     "command": [

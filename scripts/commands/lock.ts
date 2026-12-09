@@ -70,14 +70,17 @@ const sameWords = (a: readonly string[], b: readonly string[] | undefined) =>
   b !== undefined && a.join(' ') === b.join(' ')
 
 export interface LockChanges {
-  /** Removals and unrecorded renames, which stop generation. */
+  /** Unrecorded removals and renames, which stop generation. */
   readonly errors: readonly string[]
+  /** Each removal the name table records, for the release notes. */
+  readonly removals: readonly string[]
   /** Each rename the name table records, for the release notes. */
   readonly renames: readonly string[]
 }
 
 // Compares the generated commands with the lock: every locked command and
-// flag must still be there, under its name or a recorded new one.
+// flag must still be there, under its name or a recorded new one, unless the
+// name table records why its operation was removed.
 export const compareLock = (
   lock: Lock,
   generated: readonly PlannedOperation[],
@@ -89,9 +92,12 @@ export const compareLock = (
   )
   for (const [operationId, locked] of Object.entries(lock)) {
     const operation = byId.get(operationId)
+    if (operation === undefined && recordedRemoval(nameTable, operationId)) {
+      continue
+    }
     if (operation === undefined) {
       errors.push(
-        `${operationId}: regeneration would remove ${quoted(locked.command)}, which the lock file records. Removing a released command breaks the scripts that run it.`
+        `${operationId}: regeneration would remove ${quoted(locked.command)}, which the lock file records. Removing a released command breaks the scripts that run it; if the API removed the operation, say why under removed in the name table.`
       )
       continue
     }
@@ -125,8 +131,17 @@ export const compareLock = (
       }
     }
   }
-  return { errors, renames: recordedRenames(generated, nameTable) }
+  return {
+    errors,
+    removals: Object.entries(nameTable.removed ?? {}).map(
+      ([operationId, reason]) => `${operationId}: ${reason}`
+    ),
+    renames: recordedRenames(generated, nameTable)
+  }
 }
+
+const recordedRemoval = (nameTable: NameTable, operationId: string) =>
+  (nameTable.removed?.[operationId]?.trim() ?? '') !== ''
 
 const recordedRenames = (
   generated: readonly PlannedOperation[],

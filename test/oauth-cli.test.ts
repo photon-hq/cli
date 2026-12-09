@@ -96,8 +96,13 @@ const secondGrantId = 'pho_grt_01h455vb4pex5vsknk084sn02r'
 const grantOrganizationId = 'pho_org_00000000000000000000000001'
 const grantProjectId = 'pho_prj_00000000000000000000000001'
 
+// Staging's OAuth grant clients carry registeredAt, which production doesn't
+// serve yet. Spread in, it satisfies both SDKs' types.
+const registration = { registeredAt: timestamp }
+
 const grant = withNewField({
   client: {
+    ...registration,
     id: clientId,
     idHost: null,
     name: 'Acme Integration',
@@ -968,6 +973,82 @@ describe('OAuth CLI', () => {
     )
   })
 
+  test('keeps the current secret working for --expire-previous-secret-in seconds, and names the flag when its value is refused', async () => {
+    const { invoke, invokeText, mocks } = await createInvoke()
+    const rotate = ['org', 'oauth-client', 'secret', 'rotate', clientId]
+
+    const asked = await invoke([
+      ...rotate,
+      '--expire-previous-secret-in',
+      '86400'
+    ])
+    expect(asked.exitCodes).toEqual([2])
+    expect(JSON.parse(asked.stdout)).toMatchObject({
+      error: {
+        code: 'CONFIRMATION_REQUIRED',
+        detail:
+          "The current secret keeps working for one day. Photon can't ask because --json is set."
+      }
+    })
+    expect(mocks.rotateOauthClientSecret).not.toHaveBeenCalled()
+
+    const rotated = await invokeText([
+      ...rotate,
+      '--expire-previous-secret-in',
+      '86400',
+      '--yes'
+    ])
+    expect(rotated.exitCodes).toEqual([])
+    expect(mocks.rotateOauthClientSecret).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { expirePreviousSecretIn: 86_400 } }),
+      undefined
+    )
+    expect(rotated.stdout).toContain('works for one day')
+
+    await invoke([...rotate, '--expire-previous-secret-in', '0', '--yes'])
+    expect(mocks.rotateOauthClientSecret).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { expirePreviousSecretIn: 0 } }),
+      undefined
+    )
+    expect(mocks.rotateOauthClientSecret).toHaveBeenCalledTimes(2)
+
+    for (const value of ['604801', '-1', '1.5', 'soon', '']) {
+      // biome-ignore lint/performance/noAwaitInLoops: each value is a separate run.
+      const refused = await invoke([
+        ...rotate,
+        `--expire-previous-secret-in=${value}`,
+        '--yes'
+      ])
+      expect(refused.exitCodes).toEqual([2])
+      expect(JSON.parse(refused.stdout)).toMatchObject({
+        error: {
+          code: 'ARGUMENT_VALIDATION',
+          detail:
+            '--expire-previous-secret-in must be a whole number of seconds from 0 to 604800 (seven days).',
+          next: [
+            { description: 'Run the command with --help for valid options.' }
+          ]
+        }
+      })
+    }
+    const both = await invoke([
+      ...rotate,
+      '--emergency',
+      '--expire-previous-secret-in',
+      '60',
+      '--yes'
+    ])
+    expect(both.exitCodes).toEqual([2])
+    expect(JSON.parse(both.stdout)).toMatchObject({
+      error: {
+        code: 'ARGUMENT_VALIDATION',
+        detail:
+          'Give --emergency or --expire-previous-secret-in, not both: --emergency is --expire-previous-secret-in 0.'
+      }
+    })
+    expect(mocks.rotateOauthClientSecret).toHaveBeenCalledTimes(2)
+  })
+
   test('shows the secret hint and the previous secret on the client', async () => {
     const { invokeText } = await createInvoke()
 
@@ -1273,7 +1354,7 @@ describe('OAuth CLI', () => {
         ([input]) => input.headers?.idempotencyKey
       ),
       mocks.rotateOauthClientSecret.mock.calls.map(
-        ([input]) => input.headers.idempotencyKey
+        ([input]) => input.headers?.idempotencyKey
       )
     ]
     for (const [first, second, ...rest] of keys) {

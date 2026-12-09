@@ -26,6 +26,13 @@ const sendArgs = {
     type: 'string'
   },
   idempotencyKey: idempotencyKeyArg,
+  parentMessageId: {
+    description:
+      'ID of an earlier message in the same space that this one replies to or acts on. For email, the message to reply to',
+    parse: idArgument('message', '--parent-message-id'),
+    toKebab: true,
+    type: 'string'
+  },
   platform: {
     choices: [...SEND_PLATFORMS],
     description: `Platform to send on. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with ${CLI_NAME} project message create`,
@@ -73,8 +80,8 @@ const sendDefinition = defineWithTypes<MessageSendParams>()({
   toKebab: true
 })
 
-// The list, view, count, mark-read and create commands are generated from the
-// API contract and join this group.
+// The list, view, count and create commands are generated from the API
+// contract and join this group.
 export const messageCommand = defineWithTypes<MessageParams>()({
   description: 'List, read and send messages',
   name: 'message',

@@ -60,7 +60,7 @@ import {
   skip,
   tested
 } from '../src/commands/production-test.ts'
-import { changePlan } from './generated/change-plan.gen.ts'
+import { deleteWebhookDestination } from './generated/delete-webhook-destination.gen.ts'
 import { listSpaces } from './generated/list-spaces.gen.ts'
 import { photonKey } from './key-support.ts'
 
@@ -525,17 +525,17 @@ describe('production test declarations', () => {
   })
 
   it("declares a generated write skipped, with the reason, when it confirms, and one that doesn't confirm as run", () => {
-    expect(productionTestOf(changePlan)).toEqual(
+    expect(productionTestOf(deleteWebhookDestination)).toEqual(
       skip(
         'It asks before it runs: its risk marks say destructive or open-world, or the name table marks it confirm.'
       )
     )
     expect(productionTestOf(listSpaces)).toEqual(runs)
-    const { write } = changePlan.generated
+    const { write } = deleteWebhookDestination.generated
     expect(
       productionTestOf(
         generatedCommand({
-          ...changePlan.generated,
+          ...deleteWebhookDestination.generated,
           ...(write === undefined
             ? {}
             : { write: { ...write, confirm: false } })

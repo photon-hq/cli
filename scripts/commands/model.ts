@@ -5,6 +5,7 @@ import {
   fieldLabel,
   type GeneratedAccepted,
   type GeneratedArgument,
+  type GeneratedAsync,
   type GeneratedGroup,
   type GeneratedOperation,
   type GeneratedOption,
@@ -16,6 +17,7 @@ import {
   type Contract,
   type ContractOperation,
   type ContractParameter,
+  type HttpMethod,
   isObject,
   type JsonObject
 } from './contract.ts'
@@ -371,9 +373,58 @@ const shapeFields = (
     ([, property]) => contract.resolve(property).readOnly !== true
   )
 
+// The value a body shape gives a field, when the shape allows exactly one.
+const constantOf = (
+  contract: Contract,
+  shape: JsonObject,
+  field: string
+): string | undefined => {
+  const property = contract.properties(shape)[field]
+  if (property === undefined) {
+    return
+  }
+  const resolved = contract.resolve(property)
+  if (typeof resolved.const === 'string') {
+    return resolved.const
+  }
+  return Array.isArray(resolved.enum) &&
+    resolved.enum.length === 1 &&
+    typeof resolved.enum[0] === 'string'
+    ? resolved.enum[0]
+    : undefined
+}
+
+// The field a body that's a choice of shapes names its shape by (OpenAPI's
+// discriminator), with the value each shape gives it, in the shapes' order.
+// Every shape must require it and allow one value for it, so one flag can
+// take it with the values as its choices.
+const discriminatorOf = (
+  contract: Contract,
+  operation: ContractOperation
+): { field: string; values: string[] } | undefined => {
+  const schema = contract.jsonSchema(operation.requestBody)
+  if (schema === undefined) {
+    return
+  }
+  const { discriminator } = contract.resolve(schema)
+  const field = isObject(discriminator) ? discriminator.propertyName : undefined
+  if (typeof field !== 'string') {
+    return
+  }
+  const shapes = bodyShapes(contract, operation)
+  const values = shapes.map((shape) =>
+    contract.required(shape).has(field)
+      ? constantOf(contract, shape, field)
+      : undefined
+  )
+  return values.every((value) => value !== undefined)
+    ? { field, values }
+    : undefined
+}
+
 // The request body's top-level fields, which become flags of a write: every
 // shape's, each described as the first shape that has it describes it.
-const bodyFields = (
+export const bodyFields = (
   contract: Contract,
   operation: ContractOperation
 ): Readonly<Record<string, JsonObject>> => {
@@ -387,15 +438,20 @@ const bodyFields = (
 }
 
 // Fields two shapes give different values, which one flag can't take: the
-// shapes may describe a field differently, but must take the same values.
+// shapes may describe a field differently, but must take the same values. The
+// discriminator is the exception: its flag takes each shape's value.
 const differingFields = (
   contract: Contract,
   operation: ContractOperation
 ): string[] => {
   const values = new Map<string, JsonObject>()
   const differing = new Set<string>()
+  const discriminator = discriminatorOf(contract, operation)?.field
   for (const shape of bodyShapes(contract, operation)) {
     for (const [field, property] of shapeFields(contract, shape)) {
+      if (field === discriminator) {
+        continue
+      }
       const taken = { ...contract.resolve(property), description: undefined }
       const first = values.get(field)
       if (first === undefined) {
@@ -458,6 +514,62 @@ const runningValues = (
     ...('const' in resolved ? [resolved.const] : [])
   ]
   return RUNNING_VALUES.filter((value) => values.includes(value))
+}
+
+// ADS-0004's fire-and-forget 202: x-photon-async on the response names the
+// events that report the outcome ("event") or says none does ("none").
+const asyncOf = (
+  response: JsonObject | undefined
+): GeneratedAsync | undefined => {
+  const extension = response?.['x-photon-async']
+  if (!isObject(extension)) {
+    return
+  }
+  if (extension.outcome === 'none') {
+    return { events: [] }
+  }
+  const { events } = extension
+  if (
+    extension.outcome === 'event' &&
+    Array.isArray(events) &&
+    events.length > 0 &&
+    events.every((event) => typeof event === 'string')
+  ) {
+    return { events }
+  }
+}
+
+const hasLocation = (response: JsonObject): boolean =>
+  Object.keys(isObject(response.headers) ? response.headers : {}).some(
+    (name) => name.toLowerCase() === 'location'
+  )
+
+// A 202 with no Location that ADS-0004 marks fire-and-forget.
+const fireAndForgetOf = (
+  operation: ContractOperation
+): GeneratedAsync | undefined => {
+  const response: JsonObject | undefined = operation.responses['202']
+  return response === undefined || hasLocation(response)
+    ? undefined
+    : asyncOf(response)
+}
+
+// Why a 202 can't be generated: one with a Location the poller can't follow,
+// or one with neither a Location nor ADS-0004's x-photon-async.
+const acceptedReason = (
+  contract: Contract,
+  operation: ContractOperation
+): string | undefined => {
+  const accepted: JsonObject | undefined = operation.responses['202']
+  if (accepted === undefined) {
+    return
+  }
+  if (hasLocation(accepted)) {
+    return followOf(contract, operation)?.reason
+  }
+  if (fireAndForgetOf(operation) === undefined) {
+    return '202 without Location'
+  }
 }
 
 interface Follow {
@@ -632,19 +744,9 @@ export const check = (
   if (unsupported.length > 0) {
     reasons.push(`no flag type for: ${unsupported.join(', ')}`)
   }
-  const accepted = Object.entries(operation.responses).find(
-    ([status]) => status === '202'
-  )?.[1]
-  const headers = isObject(accepted?.headers) ? accepted.headers : {}
+  const accepted = acceptedReason(contract, operation)
   if (accepted !== undefined) {
-    const reason = Object.keys(headers).some(
-      (name) => name.toLowerCase() === 'location'
-    )
-      ? followOf(contract, operation)?.reason
-      : '202 without Location'
-    if (reason !== undefined) {
-      reasons.push(reason)
-    }
+    reasons.push(accepted)
   }
   const unsent = operation.parameters
     .filter(
@@ -667,10 +769,12 @@ export const check = (
     '2xx',
     undefined
   ]
-  if (
-    successStatus !== '204' &&
-    contract.jsonSchema(successResponse) === undefined
-  ) {
+  // A 204, and ADS-0004's fire-and-forget 202, need no body: there's
+  // nothing to show but that Photon took the request.
+  const bodiless =
+    successStatus === '204' ||
+    (successStatus === '202' && fireAndForgetOf(operation) !== undefined)
+  if (!bodiless && contract.jsonSchema(successResponse) === undefined) {
     reasons.push(`${successStatus} response has no JSON body`)
   }
   return { paged: names.has(PAGE_TOKEN) && names.has(PAGE_SIZE), reasons }
@@ -693,17 +797,29 @@ type Written =
   | { readonly errors: string[] }
   | { readonly pollSdk?: readonly string[]; readonly write?: GeneratedWrite }
 
+// The methods of an update or a replace. ADS-0009 marks every one that
+// changes something destructive, because it overwrites.
+const UPDATE_METHODS: ReadonlySet<HttpMethod> = new Set(['patch', 'put'])
+
 /**
- * Whether a write asks first: destructive or open-world by its risk marks, or
- * a charge the name table marks, and never when it's read-only. The generated
- * writes and `photon api` both take it from here.
+ * Whether a write asks first: open-world by its risk marks, destructive on
+ * anything but an update or a replace (`PATCH` or `PUT`), or a charge the
+ * name table marks, and never when it's read-only. An update doesn't ask for
+ * overwriting alone, as in gh, gcloud and Stripe's CLI; a delete does. The
+ * generated writes and `photon api` both take it from here.
  */
 const confirms = (
-  marks: RiskMarks,
+  operation: ContractOperation,
   entry: NameTableEntry | undefined
-): boolean =>
-  !marks.readOnly &&
-  (marks.destructive || marks.openWorld || entry?.confirm === true)
+): boolean => {
+  const marks = riskMarks(operation.behavior)
+  return (
+    !marks.readOnly &&
+    ((marks.destructive && !UPDATE_METHODS.has(operation.method)) ||
+      marks.openWorld ||
+      entry?.confirm === true)
+  )
+}
 
 // The contract's name for an operation's Idempotency-Key header.
 const idempotencyKeyOf = (operation: ContractOperation): string | undefined =>
@@ -734,7 +850,10 @@ const routeOf = (
 ): ApiRoute => {
   const marks = riskMarks(operation.behavior)
   return {
-    confirm: confirms(marks, input.nameTable.operations[operation.operationId]),
+    confirm: confirms(
+      operation,
+      input.nameTable.operations[operation.operationId]
+    ),
     journal: journalOf(operation, marks),
     method,
     operationId: operation.operationId,
@@ -755,7 +874,7 @@ const questionErrors = (
   const named = Object.entries({ channel, cost, line, removalFee })
     .filter(([, value]) => value !== undefined)
     .map(([key]) => key)
-  if (named.length > 0 && !confirms(riskMarks(operation.behavior), entry)) {
+  if (named.length > 0 && !confirms(operation, entry)) {
     return named.map(
       (key) =>
         `the name table names its ${key}, but it never asks, so no question names it.`
@@ -845,6 +964,7 @@ const writeOf = (
   }
   const { requestBody } = operation
   const shapes = bodyShapes(input.contract, operation)
+  const discriminator = discriminatorOf(input.contract, operation)
   const errors = [
     ...keyErrors(operation, entry),
     ...questionErrors(input.contract, operation, entry, shapes)
@@ -853,27 +973,36 @@ const writeOf = (
     return { errors }
   }
   const { channel, cost, line, removalFee } = entry
+  const fireAndForget = fireAndForgetOf(operation)
   return {
     ...(pollSdk === undefined ? {} : { pollSdk }),
     write: {
       ...(follow?.accepted === undefined ? {} : { accepted: follow.accepted }),
+      ...(fireAndForget === undefined ? {} : { async: fireAndForget }),
       ...(requestBody === undefined
         ? {}
         : { body: requestBody.required === true ? 'required' : 'optional' }),
       ...(channel === undefined ? {} : { channel }),
-      confirm: confirms(marks, entry),
+      confirm: confirms(operation, entry),
       ...(cost === undefined ? {} : { cost }),
       ...keyOf(operation, entry),
       journal: journalOf(operation, marks),
       ...(line === undefined ? {} : { line }),
       ...(removalFee === undefined ? {} : { removalFee }),
-      ...(shapes.length > 1
+      ...(shapes.length > 1 || discriminator !== undefined
         ? {
-            shapes: shapes.map((shape) => ({
+            shapes: shapes.map((shape, index) => ({
               fields: shapeFields(input.contract, shape).map(
                 ([field]) => field
               ),
-              required: [...input.contract.required(shape)]
+              required: [...input.contract.required(shape)],
+              ...(discriminator === undefined
+                ? {}
+                : {
+                    values: {
+                      [discriminator.field]: discriminator.values[index] ?? ''
+                    }
+                  })
             }))
           }
         : {})
@@ -910,8 +1039,31 @@ const optionOf = (
 
 const SCALAR_FLAG_TYPES = ['boolean', 'integer', 'number', 'string'] as const
 
+// A nullable field's one other member, when the schema is anyOf or oneOf
+// with null: its flag takes that member's value, and --input can still send
+// null.
+const nonNullMember = (
+  contract: Contract,
+  schema: JsonObject
+): JsonObject | undefined => {
+  const members = schema.anyOf ?? schema.oneOf
+  if (!Array.isArray(members) || members.length !== 2) {
+    return
+  }
+  const others = members
+    .map((member) => contract.resolve(member))
+    .filter((member) => member.type !== 'null')
+  return others.length === 1 ? others[0] : undefined
+}
+
+// Whether a body field takes null as well as its own type.
+const takesNull = (contract: Contract, field: JsonObject): boolean =>
+  nonNullMember(contract, field) !== undefined ||
+  [field.type].flat().includes('null')
+
 // A body field's flag type: a scalar's own, or JSON for anything nested.
-const bodyValue = (schema: JsonObject): OptionValue => {
+const bodyValue = (contract: Contract, field: JsonObject): OptionValue => {
+  const schema = nonNullMember(contract, field) ?? field
   if (
     Array.isArray(schema.enum) &&
     schema.enum.every((value) => typeof value === 'string')
@@ -930,6 +1082,24 @@ const bodyValue = (schema: JsonObject): OptionValue => {
     : { type }
 }
 
+// The discriminator's description: each shape describes its own value, so
+// the flag's help gives every shape's description.
+const shapeDescriptions = (
+  contract: Contract,
+  operation: ContractOperation,
+  field: string
+): string =>
+  [
+    ...new Set(
+      bodyShapes(contract, operation).flatMap((shape) => {
+        const property = contract.properties(shape)[field]
+        const description =
+          property === undefined ? undefined : contract.description(property)
+        return description === undefined ? [] : [description]
+      })
+    )
+  ].join(' ')
+
 const bodyOptions = (
   contract: Contract,
   operation: ContractOperation,
@@ -938,20 +1108,32 @@ const bodyOptions = (
   const [first, ...others] = bodyShapes(contract, operation).map((shape) =>
     contract.required(shape)
   )
+  const discriminator = discriminatorOf(contract, operation)
+  // The discriminator is never required of the flags: the command fills it
+  // in from the one shape the other flags fit.
   const required = new Set(
-    [...(first ?? [])].filter((field) =>
-      others.every((names) => names.has(field))
+    [...(first ?? [])].filter(
+      (field) =>
+        field !== discriminator?.field &&
+        others.every((names) => names.has(field))
     )
   )
   return Object.entries(bodyFields(contract, operation)).map(
     ([field, property]) => {
       const resolved = contract.resolve(property)
-      const value = bodyValue(resolved)
+      const value: OptionValue =
+        field === discriminator?.field
+          ? { choices: [...new Set(discriminator.values)], type: 'enum' }
+          : bodyValue(contract, resolved)
       const maxItems = Number(resolved.maxItems)
       const pattern = String(resolved.pattern ?? '')
+      const nullable = value.type !== 'json' && takesNull(contract, resolved)
       return {
         ...(value.choices === undefined ? {} : { choices: value.choices }),
-        description: contract.description(property) ?? '',
+        description:
+          field === discriminator?.field
+            ? shapeDescriptions(contract, operation, field)
+            : (contract.description(property) ?? ''),
         field,
         in: 'body',
         ...(Number.isSafeInteger(maxItems) &&
@@ -959,6 +1141,7 @@ const bodyOptions = (
           ? { maxItems }
           : {}),
         name: flagNames[field] ?? kebab(field),
+        ...(nullable ? { nullable: true } : {}),
         ...(ID_PATTERN.test(pattern) ? { pattern } : {}),
         ...(required.has(field) ? { required: true } : {}),
         type: value.type
@@ -1106,9 +1289,14 @@ const listingOf = (
     itemProperties: isObject(items) ? contract.properties(items) : {},
     paging: {
       items: list[0],
+      // ADS-0006 caps a list's maximum at 1000. A larger one, such as the
+      // largest safe integer a schema library writes for any integer, says
+      // nothing about the list, so the command asks for the default.
       maximumPageSize:
-        Number.isSafeInteger(maximum) && maximum > 0
-          ? Math.min(maximum, MAXIMUM_PAGINATION_LIMIT)
+        Number.isSafeInteger(maximum) &&
+        maximum > 0 &&
+        maximum <= MAXIMUM_PAGINATION_LIMIT
+          ? maximum
           : DEFAULT_PAGE_SIZE_LIMIT
     }
   }
@@ -1176,6 +1364,7 @@ const build = (
   ])
   return {
     errors: prefixed([
+      ...anonymousWriteErrors(operation, write),
       ...Object.keys(flagNames)
         .filter((field) => !fields.has(field))
         .map(
@@ -1191,6 +1380,7 @@ const build = (
         )
     ]),
     operation: {
+      ...anonymousOf(operation),
       arguments: inputs.args,
       columns,
       command: [...command],
@@ -1218,6 +1408,22 @@ const build = (
     }
   }
 }
+
+// An operation the contract lets anyone call runs without the sign-in.
+const anonymousOf = (
+  operation: ContractOperation
+): Pick<PlannedOperation, 'anonymous'> =>
+  operation.anonymous ? { anonymous: true } : {}
+
+// A generated command sends the sign-in with every write, so a write the
+// contract lets anyone call gets no command.
+const anonymousWriteErrors = (
+  operation: ContractOperation,
+  write: GeneratedWrite | undefined
+): string[] =>
+  operation.anonymous && write !== undefined
+    ? ['it needs no sign-in, and a generated write always sends one.']
+    : []
 
 const isPrefix = (prefix: readonly string[], words: readonly string[]) =>
   prefix.length < words.length &&

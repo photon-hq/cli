@@ -66,6 +66,8 @@ interface AuthLifecycleServiceOptions {
   output: CliOutput
   repository: AuthRepository
   signal?: AbortSignal
+  /** Reads the account once after a new sign-in: no retries and no notices. */
+  signInAccountService: AccountService
 }
 
 interface DeviceLoginStart {
@@ -362,6 +364,7 @@ export class AuthLifecycleService {
   readonly #output: CliOutput
   readonly #repository: AuthRepository
   readonly #signal: AbortSignal | undefined
+  readonly #signInAccountService: AccountService
 
   constructor(options: AuthLifecycleServiceOptions) {
     this.#accountService = options.accountService
@@ -377,6 +380,7 @@ export class AuthLifecycleService {
     this.#output = options.output
     this.#repository = options.repository
     this.#signal = options.signal
+    this.#signInAccountService = options.signInAccountService
   }
 
   async login(options: LoginOptions): Promise<LoginResult> {
@@ -784,6 +788,7 @@ export class AuthLifecycleService {
       )
     }
     this.#warnFileStorage(persistence.prepared)
+    await this.#recordAccount()
 
     return {
       alreadyAuthenticated: false,
@@ -791,6 +796,24 @@ export class AuthLifecycleService {
       email: grant.user.email,
       name: displayName(grant.user.first_name, grant.user.last_name),
       storage: persistence.prepared.kind
+    }
+  }
+
+  // The grant names the WorkOS user, not the Photon account, so a new sign-in
+  // reads the account once to save its ID. A failed or interrupted read keeps
+  // the login, unless the read removed the sign-in (a deleted account, or a
+  // refresh the API refused): then the login fails with that error.
+  async #recordAccount(): Promise<void> {
+    try {
+      await this.#signInAccountService.get()
+    } catch (error) {
+      const removed = await this.#repository.loadMetadata().then(
+        (metadata) => metadata === undefined,
+        () => false
+      )
+      if (removed) {
+        throw error
+      }
     }
   }
 

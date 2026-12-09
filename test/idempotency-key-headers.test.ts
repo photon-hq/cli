@@ -119,7 +119,7 @@ describe('the key of a write', () => {
     expect(sdkKeyedWrites.map(({ operationId }) => operationId)).toEqual(
       expect.arrayContaining([
         'createOrGetSpace',
-        'markMessageRead',
+        'markSpaceRead',
         'sendMessage'
       ])
     )

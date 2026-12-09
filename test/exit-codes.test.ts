@@ -31,6 +31,7 @@ const apiKey = {
   createdAt: timestamp,
   createdByAccountId: 'account_owner',
   expiresAt: null,
+  managedBy: null,
   name: 'Deploy key',
   permissions: ['project:read'],
   permissionsUpdatedAt: null,
@@ -70,7 +71,8 @@ const fakeProjects = () => {
   )
   const revokeProjectApiKey = vi.fn<ProjectScope['revokeProjectApiKey']>(() =>
     Promise.resolve({
-      apiKey: { ...apiKey, revokedAt: timestamp }
+      ...apiKey,
+      revokedAt: timestamp
     } satisfies Declared<RevokeProjectApiKeyOutput>)
   )
   return {

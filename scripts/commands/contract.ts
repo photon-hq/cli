@@ -16,6 +16,11 @@ export interface ContractParameter {
 }
 
 export interface ContractOperation {
+  /**
+   * The operation lists no security requirement (`security: []`), so it needs
+   * no credential.
+   */
+  readonly anonymous: boolean
   readonly behavior: JsonObject | undefined
   readonly method: HttpMethod
   readonly operationId: string
@@ -32,6 +37,10 @@ const JSON_MEDIA_TYPE = /^application\/(?:json|[\w.-]+\+json)$/u
 
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// An empty security list overrides the document's default: no credential.
+const isAnonymous = (operation: JsonObject): boolean =>
+  Array.isArray(operation.security) && operation.security.length === 0
 
 const objectAt = (value: unknown, key: string): JsonObject | undefined => {
   if (!isObject(value)) {
@@ -175,6 +184,7 @@ export class Contract {
           throw new Error(`${method.toUpperCase()} ${path} has no operationId.`)
         }
         operations.push({
+          anonymous: isAnonymous(operation),
           behavior: objectAt(operation, 'x-photon-behavior'),
           method,
           operationId,

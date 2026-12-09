@@ -39,9 +39,20 @@ export interface GeneratedOption {
   readonly maxItems?: number
   readonly multiple?: true
   readonly name: string
+  /** A scalar field that takes null too, which --input can send. */
+  readonly nullable?: true
   readonly pattern?: string
   readonly required?: true
   readonly type: 'boolean' | 'enum' | 'integer' | 'json' | 'number' | 'string'
+}
+
+/**
+ * A 202 with nothing to follow (ADS-0004's fire-and-forget request): no
+ * Location, and x-photon-async names the events that report its outcome, or
+ * none.
+ */
+export interface GeneratedAsync {
+  readonly events: readonly string[]
 }
 
 /** How a 202 is followed: the GET its Location names, and when it's done. */
@@ -73,6 +84,7 @@ export interface GeneratedView {
 /** What a write needs beyond a read's arguments and flags. */
 export interface GeneratedWrite {
   readonly accepted?: GeneratedAccepted
+  readonly async?: GeneratedAsync
   /** Whether it sends a JSON request body, and whether it must. */
   readonly body?: 'optional' | 'required'
   /**
@@ -81,8 +93,9 @@ export interface GeneratedWrite {
    */
   readonly channel?: string
   /**
-   * Whether it asks first: destructive or open-world by its risk marks, or a
-   * charge the name table marks, and never when it's read-only.
+   * Whether it asks first: open-world by its risk marks, destructive on
+   * anything but an update or a replace (`PATCH` or `PUT`), or a charge the
+   * name table marks, and never when it's read-only.
    */
   readonly confirm: boolean
   /** For a write that charges money: what it costs, which its question says. */
@@ -123,6 +136,8 @@ export interface GeneratedWrite {
 export interface GeneratedShape {
   readonly fields: readonly string[]
   readonly required: readonly string[]
+  /** The value the shape gives its discriminator, by field. */
+  readonly values?: Readonly<Record<string, string>>
 }
 
 export interface GeneratedInput {
@@ -139,6 +154,11 @@ export type GeneratedCall = (
 ) => Promise<unknown>
 
 export interface GeneratedOperation {
+  /**
+   * The contract says the operation needs no credential, so the command runs
+   * signed out and sends no sign-in, even when there is one.
+   */
+  readonly anonymous?: true
   readonly arguments: readonly GeneratedArgument[]
   readonly call: GeneratedCall
   /** The fields a list shows as columns in text output. */
