@@ -1,12 +1,16 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { idArgument } from '../../../core/photon-id.ts'
-import { idempotencyKeyArg, yesArg } from '../../args.ts'
+import {
+  idempotencyKeyArg,
+  ignoredIdempotencyKeyArg,
+  yesArg
+} from '../../args.ts'
 import { beta } from '../../beta.ts'
 import { runs, skip, tested } from '../../production-test.ts'
+import { paginationArgs } from '../../project/args.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
 type MemberParams = PhotonCommandParams
-export type OrgMemberListParams = PhotonCommandParams
 
 const inviteArgs = {
   email: {
@@ -28,7 +32,7 @@ const editArgs = {
     parse: idArgument('account', 'Account ID'),
     type: 'positional'
   },
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   role: {
     choices: ['admin', 'member', 'viewer'],
     description: 'New organization role',
@@ -42,15 +46,17 @@ const removeArgs = {
     parse: idArgument('account', 'Account ID'),
     type: 'positional'
   },
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   yes: yesArg
 } as const
 
+export type OrgMemberListParams = PhotonCommandParams<typeof paginationArgs>
 export type OrgMemberInviteParams = PhotonCommandParams<typeof inviteArgs>
 export type OrgMemberEditParams = PhotonCommandParams<typeof editArgs>
 export type OrgMemberRemoveParams = PhotonCommandParams<typeof removeArgs>
 
 const listDefinition = defineWithTypes<OrgMemberListParams>()({
+  args: paginationArgs,
   description: 'List organization members',
   name: 'list'
 })

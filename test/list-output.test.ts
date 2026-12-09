@@ -122,6 +122,7 @@ const project = (projectId: string, name = projectId) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name,
     organizationId: 'pho_org_00000000000000000000000001',
     projectId,

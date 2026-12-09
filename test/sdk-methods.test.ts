@@ -1,10 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
   calledSdkMethods,
+  handWrittenCalls,
   renderSdkMethods,
   SDK_METHODS_FILE,
   staleSdkMethods
@@ -24,8 +25,6 @@ const PUBLIC_SDK = join(
   'node_modules/@photon-ai/api-public/dist/index.d.ts'
 )
 const COVERED = /^covered \d+ of \d+ public operations$/mu
-const DEVELOPER_OTEL_QUERY_SCHEMA_REASON =
-  /^ {4}getDeveloperOtelQuerySchema:\s*(['"]).*?\1,?\n/mu
 
 const COMMANDS = `import type { Photon, PhotonNamespaces } from '@photon-ai/api'
 
@@ -124,34 +123,53 @@ describe('the list of SDK methods the CLI calls', () => {
     ])
   })
 
-  test('fails pnpm check:commands when a call is added, until one pnpm generate:commands', async () => {
-    const root = await copyOfRepository()
-    roots.push(root)
+  test("lists what the hand-written source calls: SDK methods outside the generated commands' directory, and the generated commands it imports", async () => {
+    const root = await fixture(COMMANDS)
+    const generated = join(fileURLToPath(root), 'src', 'generated')
+    await mkdir(generated)
     await writeFile(
-      join(root, 'src', 'added-call.ts'),
+      join(generated, 'send-message.gen.ts'),
       `import type { Photon } from '@photon-ai/api'
-
-export const getDeveloperOtelQuerySchema = (api: Photon) =>
-  api.projects.getDeveloperOtelQuerySchema
+export const sendMessage = { operationId: 'sendMessage' }
+export const route = (api: Photon) => api.projects.sendMessage
 `
     )
-    // The call covers getDeveloperOtelQuerySchema, so the change that adds it also
-    // drops the name table's reason for it having no command.
-    const nameTableFile = join(root, 'scripts', 'commands', 'name-table.ts')
-    const nameTable = await readFile(nameTableFile, 'utf8')
-    const withoutReason = nameTable.replace(
-      DEVELOPER_OTEL_QUERY_SCHEMA_REASON,
-      ''
+    await writeFile(
+      join(fileURLToPath(root), 'src', 'generated-route.ts'),
+      `import type { Photon } from '@photon-ai/api'
+export const route = (api: Photon) => api.projects.markSpaceRead
+`
     )
-    expect(
-      withoutReason,
-      "the name table's withoutCommand has no entry for getDeveloperOtelQuerySchema"
-    ).not.toBe(nameTable)
-    await writeFile(nameTableFile, withoutReason)
+    await writeFile(
+      join(fileURLToPath(root), 'src', 'send.ts'),
+      `import { sendMessage as definition } from './generated/send-message.gen.ts'
+export const send = () => definition.operationId
+`
+    )
+
+    const calls = await handWrittenCalls(root, 'src/generated/')
+
+    expect(calls.generatedImports).toEqual(['sendMessage'])
+    expect(calls.methods).toContain('projects.markSpaceRead')
+    expect(calls.methods).not.toContain('projects.sendMessage')
+    expect(await calledSdkMethods(root)).toContain('projects.sendMessage')
+  })
+
+  test('fails pnpm check:commands when the list lacks a method the source calls, until one pnpm generate:commands', async () => {
+    const root = await copyOfRepository()
+    roots.push(root)
+    // The list as it was before project view's call to projects.get.
+    const listFile = join(root, SDK_METHODS_FILE)
+    const methods = JSON.parse(await readFile(listFile, 'utf8')) as string[]
+    expect(methods).toContain('projects.get')
+    await writeFile(
+      listFile,
+      renderSdkMethods(methods.filter((method) => method !== 'projects.get'))
+    )
     const failed = await commands(root, 'check')
     expect(failed.exitCode).toBe(1)
     expect(failed.stderr).toBe(
-      'config/sdk-methods.json differs from a fresh run of pnpm generate:commands; run it and commit the result.\n  called but not listed: projects.getDeveloperOtelQuerySchema\n'
+      'config/sdk-methods.json differs from a fresh run of pnpm generate:commands; run it and commit the result.\n  called but not listed: projects.get\n'
     )
 
     expect((await commands(root, 'generate')).exitCode).toBe(0)

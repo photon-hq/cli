@@ -42,17 +42,21 @@ const spaceId = (index: number) =>
 
 // A WhatsApp Space, as the contract's example shows one.
 const space = (index: number) => ({
+  avatar: null,
+  background: null,
   createdAt: timestamp,
   details: {},
   id: spaceId(index),
   kind: 'direct',
   metadata: {},
+  name: null,
   participantIds: [
     'pho_usr_00000000000000000000000001',
     'pho_usr_00000000000000000000000002'
   ],
   platform: 'whatsapp',
   projectId,
+  reads: [],
   updatedAt: timestamp
 })
 
@@ -275,14 +279,18 @@ describe('a generated view', () => {
     expect(result.exitCodes).toEqual([])
     expect(result.stdout.split('\n').map(words)).toEqual([
       'Get a Space',
+      'Avatar —',
+      'Background —',
       `Created at ${timestamp}`,
       'Details {}',
       `ID ${spaceId(2)}`,
       'Kind direct',
       'Metadata {}',
+      'Name —',
       'Participant IDs pho_usr_00000000000000000000000001, pho_usr_00000000000000000000000002',
       'Platform whatsapp',
       `Project ID ${projectId}`,
+      'Reads —',
       `Updated at ${timestamp}`,
       ''
     ])
@@ -426,7 +434,7 @@ describe('generated commands in help, completion, the docs reference and the pro
     log.mockRestore()
     expect(result.exitCodes).toEqual([])
     expect(printed).toBe(
-      'list\tList Spaces (beta)\ntyping\tSet typing in a Space (beta)\nview\tGet a Space (beta)\n:4'
+      'create\tCreate or get a Space (beta)\nlist\tList Spaces (beta)\nview\tGet a Space (beta)\n:4'
     )
   })
 

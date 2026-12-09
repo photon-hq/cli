@@ -1,6 +1,6 @@
 {
   "name": "@photon-ai/cli",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
   "keywords": [
     "photon",
@@ -86,8 +86,8 @@
     "@clack/prompts": "1.9.0",
     "@gunshi/plugin-completion": "1.0.0-rc.5",
     "@gunshi/plugin-suggestion": "1.0.0-rc.5",
-    "@photon-ai/api": "npm:@photon-ai/api@0.10.0",
-    "@photon-ai/api-public": "npm:@photon-ai/api@0.10.0",
+    "@photon-ai/api": "npm:@photon-ai/api@0.12.0",
+    "@photon-ai/api-public": "npm:@photon-ai/api@0.12.0",
     "@types/node": "22.20.7",
     "bun": "1.4.5",
     "env-paths": "4.0.0",

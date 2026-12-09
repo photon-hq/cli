@@ -13,10 +13,8 @@ const SPACE_ID = 'pho_spc_00000000000000000000000001'
 const AGENT_ID = 'pho_usr_00000000000000000000000001'
 const PERSON_ID = 'pho_usr_00000000000000000000000002'
 const RECEIVED_ID = 'pho_msg_00000000000000000000000001'
-const READ_ID = 'pho_msg_00000000000000000000000002'
 const SENT_ID = 'pho_msg_00000000000000000000000003'
 const createdAt = '2026-07-31T18:00:00.000Z'
-const acceptedAt = '2026-07-31T18:00:01.000Z'
 const deliveredAt = '2026-07-31T18:00:02.000Z'
 
 const agent = {
@@ -55,6 +53,7 @@ const space = {
 const received = {
   content: { format: 'plain', text: 'Is my order on its way?', type: 'text' },
   createdAt,
+  deletedAt: null,
   id: RECEIVED_ID,
   metadata: {},
   platform: 'imessage',
@@ -66,37 +65,12 @@ const received = {
   updatedAt: createdAt
 } as const satisfies GetMessageOutput
 
-const read = {
-  content: { type: 'message.read' },
-  createdAt,
-  id: READ_ID,
-  metadata: {},
-  parentMessageId: RECEIVED_ID,
-  platform: 'imessage',
-  projectId: PROJECT_ID,
-  sentBy: agent,
-  space,
-  status: 'dispatched',
-  timestamps: { dispatchedAt: createdAt },
-  updatedAt: createdAt
-} as const satisfies GetMessageOutput
-
-const readAccepted = withNewField({
-  ...read,
-  acceptance: {
-    code: 'delivery_confirmation_not_applicable',
-    message: 'A read receipt has no delivery confirmation.'
-  },
-  status: 'accepted',
-  timestamps: { acceptedAt, dispatchedAt: createdAt },
-  updatedAt: acceptedAt
-} as const satisfies GetMessageOutput)
-
 const TEXT = { format: 'plain', text: 'It ships today.', type: 'text' } as const
 
 const sent = {
   content: TEXT,
   createdAt,
+  deletedAt: null,
   id: SENT_ID,
   metadata: {},
   platform: 'imessage',
@@ -155,30 +129,6 @@ export const MESSAGE_GOLDENS: readonly GoldenCase[] = [
     schema: CountMessagesOutputSchema,
     shows: 'delivered'
   }),
-  // The 202 is the read receipt Photon dispatched; the CLI follows it until
-  // the provider accepts it.
-  {
-    args: [RECEIVED_ID, '--yes', ...PROJECT],
-    command: 'project message mark-read',
-    document: readAccepted,
-    routes: [
-      {
-        body: read,
-        headers: { location: `${PROJECT_PATH}/messages/${READ_ID}` },
-        method: 'POST',
-        path: `${PROJECT_PATH}/messages/${RECEIVED_ID}/read`,
-        status: 202,
-        unshown: true
-      },
-      {
-        body: readAccepted,
-        method: 'GET',
-        path: `${PROJECT_PATH}/messages/${READ_ID}`
-      }
-    ],
-    schema: GetMessageOutputSchema,
-    shows: 'A read receipt has no delivery confirmation.'
-  },
   {
     args: [
       '--content',

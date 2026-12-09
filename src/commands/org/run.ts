@@ -8,6 +8,8 @@ import { CLI_NAME } from '../../meta.ts'
 import { resolveOrganizationId } from '../../organization/command-helpers.ts'
 import { organizationDetails } from '../../organization/presenter.ts'
 import type { OrganizationMember } from '../../organization/service.ts'
+import { validatePagination } from '../../project/validation.ts'
+import { warnIgnoredIdempotencyKey } from '../args.ts'
 import { cancelled, confirmRiskyAction } from '../helpers.ts'
 import type { PhotonCommandParams } from '../types.ts'
 import type {
@@ -15,19 +17,27 @@ import type {
   OrgAvatarUploadParams,
   OrgDeleteParams,
   OrgLeaveParams,
+  OrgListParams,
   OrgTransferOwnershipParams,
   OrgUseParams
 } from './definition.ts'
 
-type OrgListParams = PhotonCommandParams
 type OrgShowParams = PhotonCommandParams
 type OrgClearParams = PhotonCommandParams
 
 export const runList: CommandRunner<OrgListParams> = async (context) => {
   const { photon } = context.extensions
-  const result = await photon.organizations.list()
+  const pagination = validatePagination(
+    context.values.limit,
+    context.values.pageToken
+  )
+  const result = await photon.organizations.list(pagination)
+  const complete =
+    pagination.pageToken === undefined && result.nextPageToken === undefined
   const active = await photon.organizationContext.resolveAmong(
-    result.organizations.map(({ organizationId }) => organizationId)
+    complete
+      ? result.organizations.map(({ organizationId }) => organizationId)
+      : undefined
   )
   const owned = new Set(result.ownedOrganizationIds)
   presentList(photon.output, {
@@ -46,7 +56,8 @@ export const runList: CommandRunner<OrgListParams> = async (context) => {
           : '',
         { style: 'dim', text: organization.updatedAt }
       ])
-    )
+    ),
+    page: { command: context, inDocument: true, token: result.nextPageToken }
   })
 }
 
@@ -207,21 +218,11 @@ const deletionBlocked = (
     }
   )
 
-// A retry with the same --idempotency-key sends the version the first run
-// checked; otherwise the deletion check gives it, or names the blockers.
+// The deletion check gives the version to send, or names the blockers.
 const deleteIntent = async (
   photon: PhotonCommandServices,
-  organizationId: string,
-  suppliedIdempotencyKey: string | undefined
+  organizationId: string
 ) => {
-  const continued = await photon.operations.continuationIntent(
-    'organization.delete',
-    suppliedIdempotencyKey,
-    (intent) => intent.organizationId === organizationId
-  )
-  if (continued !== undefined) {
-    return continued
-  }
   const check = await photon.organizations.checkDeletion(organizationId)
   if (!check.canDelete) {
     throw deletionBlocked(organizationId, check.blockers)
@@ -235,12 +236,9 @@ const deleteIntent = async (
 
 export const runDelete: CommandRunner<OrgDeleteParams> = async (context) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const organizationId = await resolveOrganizationId(photon)
-  const intent = await deleteIntent(
-    photon,
-    organizationId,
-    context.values.idempotencyKey
-  )
+  const intent = await deleteIntent(photon, organizationId)
   if (context.values.yes !== true) {
     const organization = await photon.organizations.get(organizationId)
     const confirmed = await confirmRiskyAction(context, {
@@ -257,13 +255,9 @@ export const runDelete: CommandRunner<OrgDeleteParams> = async (context) => {
   }
   const { result } = await photon.operations.execute(
     intent,
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) => {
-      await photon.organizations.close(
-        organizationId,
-        intent.expectedVersion,
-        idempotencyKey
-      )
+    undefined,
+    async () => {
+      await photon.organizations.close(organizationId, intent.expectedVersion)
       return { deleted: true, organizationId }
     }
   )
@@ -385,6 +379,7 @@ export const runAvatarReset: CommandRunner<OrgAvatarResetParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const organizationId = await resolveOrganizationId(photon)
   const current = await photon.organizations.get(organizationId)
   const confirmed = await confirmRiskyAction(context, {
@@ -395,23 +390,18 @@ export const runAvatarReset: CommandRunner<OrgAvatarResetParams> = async (
     cancelled(photon)
     return
   }
-  const intent = (await photon.operations.continuationIntent(
-    'organization-avatar.reset',
-    context.values.idempotencyKey,
-    (recorded) => recorded.organizationId === organizationId
-  )) ?? {
+  const intent = {
     expectedVersion: current.version,
     kind: 'organization-avatar.reset' as const,
     organizationId
   }
   const { result: organization } = await photon.operations.execute(
     intent,
-    context.values.idempotencyKey,
-    async ({ idempotencyKey }) =>
+    undefined,
+    async () =>
       await photon.organizations.removeAvatar(
         organizationId,
-        intent.expectedVersion,
-        idempotencyKey
+        intent.expectedVersion
       )
   )
   photon.output.success(organization, [

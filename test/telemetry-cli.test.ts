@@ -1,16 +1,21 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import type {
+  DeviceAuthorizeOutput,
+  DeviceTokenOutput,
   GetAccountOutput,
   ListOrganizationsOutput,
   ListProjectsOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
+import { recordWriteFailure } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import {
@@ -29,6 +34,7 @@ import {
   asOrganizationScope,
   collector,
   createAuthenticatedConfig,
+  instantPollClock,
   TEST_NOW,
   TEST_ORGANIZATION_ID,
   unusedDeviceScope
@@ -50,6 +56,7 @@ const project = {
   },
   createdAt: timestamp,
   deletedAt: null,
+  managedBy: null,
   name: 'Alpha Project',
   organizationId: TEST_ORGANIZATION_ID,
   projectId: PROJECT_ID,
@@ -71,6 +78,7 @@ const account = {
 } satisfies Declared<GetAccountOutput>
 
 const servers: ReturnType<typeof createServer>[] = []
+const directories: string[] = []
 
 afterEach(async () => {
   await Promise.all(
@@ -81,6 +89,47 @@ afterEach(async () => {
         })
     )
   )
+  await Promise.all(
+    directories
+      .splice(0)
+      .map(
+        async (directory) =>
+          await rm(directory, { force: true, recursive: true })
+      )
+  )
+})
+
+/** A configuration directory with no sign-in. */
+const signedOutConfig = async (): Promise<string> => {
+  const directory = await mkdtemp(join(tmpdir(), 'photon-telemetry-'))
+  directories.push(directory)
+  return directory
+}
+
+/** A Device Flow the browser approves at once, for ada@example.test. */
+const approvingDevice = (): DeviceAuthScope => ({
+  authorize: () =>
+    Promise.resolve({
+      device_code: 'device-code',
+      expires_in: 600,
+      interval: 5,
+      user_code: 'ABCD-EFGH',
+      verification_uri: 'https://auth.example.test/device',
+      verification_uri_complete:
+        'https://auth.example.test/device?user_code=ABCD-EFGH'
+    } satisfies Declared<DeviceAuthorizeOutput>),
+  token: () =>
+    Promise.resolve({
+      access_token: 'access-token',
+      expires_in: 300,
+      refresh_token: 'refresh-token',
+      user: {
+        email: account.email,
+        first_name: account.firstName,
+        id: 'user_ada',
+        last_name: account.lastName
+      }
+    } satisfies Declared<DeviceTokenOutput>)
 })
 
 const reply = (
@@ -97,11 +146,13 @@ const reply = (
 }
 
 /**
- * A local Photon API: the account, one organization and its projects, whose
- * list answers 500 while `failing` is set.
+ * A local Photon API: the account, which answers 503 while `accountFailing`
+ * is set, and one organization and its projects, whose list answers 500
+ * while `failing` is set.
  */
 const startApi = async () => {
-  const api: { failing: boolean; origin: string } = {
+  const api: { accountFailing: boolean; failing: boolean; origin: string } = {
+    accountFailing: false,
     failing: false,
     origin: ''
   }
@@ -109,6 +160,20 @@ const startApi = async () => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost')
     request.resume()
     if (pathname === '/v1/account') {
+      if (api.accountFailing) {
+        reply(
+          response,
+          503,
+          {
+            detail: 'The account service did not answer.',
+            status: 503,
+            title: 'Service Unavailable',
+            type: 'about:blank'
+          },
+          'application/problem+json'
+        )
+        return
+      }
       reply(response, 200, account)
       return
     }
@@ -243,7 +308,11 @@ interface Terminals {
 
 interface InvokeOptions {
   configDirectory: string
+  /** The Device Flow that `login` runs. */
+  device?: DeviceAuthScope
   env?: NodeJS.ProcessEnv
+  /** Streams whose write fails, as the entry point records it. */
+  failedWrites?: readonly ('stderr' | 'stdout')[]
   organizationScope?: ReturnType<typeof asOrganizationScope>
   origin?: string
   telemetry?: TelemetryOptions
@@ -256,12 +325,19 @@ const invoke = async (args: string[], options: InvokeOptions) => {
   const terminal = options.terminal ?? NO_TERMINAL
   const stdout = collector(terminal.stdout)
   const stderr = collector(terminal.stderr)
+  for (const name of options.failedWrites ?? []) {
+    recordWriteFailure(
+      name === 'stdout' ? stdout : stderr,
+      Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+    )
+  }
   const exitCodes: number[] = []
   await runCli(args, {
     ...(options.origin === undefined ? {} : { baseUrl: options.origin }),
+    clock: instantPollClock(),
     configDirectory: options.configDirectory,
     cwd: options.configDirectory,
-    deviceScope: unusedDeviceScope(),
+    deviceScope: options.device ?? unusedDeviceScope(),
     env: options.env ?? {},
     now: () => TEST_NOW,
     ...(options.organizationScope === undefined
@@ -580,6 +656,132 @@ describe('identity', () => {
     expect(serialized).not.toContain('Lovelace')
   })
 
+  test('a device sign-in reads the account, so the next command carries its ID and groups with no whoami in between', async () => {
+    const api = await startApi()
+    const posthog = await startPostHog()
+    const configDirectory = await signedOutConfig()
+    const telemetry = postingTelemetry(posthog.host)
+    const run = async (args: string[]) => {
+      const result = await invoke(args, {
+        configDirectory,
+        device: approvingDevice(),
+        origin: api.origin,
+        telemetry: telemetry.options
+      })
+      await telemetry.posted()
+      return {
+        events: posthog.batches.splice(0).flatMap(({ batch }) => batch),
+        result
+      }
+    }
+
+    const login = await run([
+      'login',
+      '--insecure-storage',
+      '--no-browser',
+      '--json'
+    ])
+    expect(login.result.exitCodes).toEqual([])
+    expect(login.events).toEqual([
+      expect.objectContaining({
+        distinct_id: ACCOUNT_ID,
+        event: '$identify',
+        properties: {
+          $anon_distinct_id: expect.stringMatching(INSTALL_ID),
+          $geoip_disable: true
+        }
+      }),
+      expect.objectContaining({
+        distinct_id: ACCOUNT_ID,
+        event: COMMAND_EVENT,
+        properties: expect.objectContaining({ command: 'login', exit_code: 0 })
+      })
+    ])
+
+    const next = await run(['project', 'list', '--json'])
+    expect(next.result.exitCodes).toEqual([])
+    expect(next.events).toEqual([
+      expect.objectContaining({
+        distinct_id: ACCOUNT_ID,
+        event: COMMAND_EVENT,
+        properties: expect.objectContaining({
+          $groups: { organization: TEST_ORGANIZATION_ID },
+          command: 'project list'
+        })
+      })
+    ])
+    expect(JSON.stringify([login.events, next.events])).not.toContain(
+      account.email
+    )
+  })
+
+  test('a sign-in whose account read fails succeeds with the same output, and the next account read identifies it', async () => {
+    const api = await startApi()
+    const signIn = async (args: string[]) => {
+      const configDirectory = await signedOutConfig()
+      const telemetry = fakeTelemetry()
+      const result = await invoke(
+        ['login', '--insecure-storage', '--no-browser', ...args],
+        {
+          configDirectory,
+          device: approvingDevice(),
+          origin: api.origin,
+          telemetry: telemetry.options
+        }
+      )
+      return {
+        configDirectory,
+        output: {
+          ...result,
+          stderr: result.stderr.replaceAll(configDirectory, '<config>')
+        },
+        telemetry
+      }
+    }
+
+    const failedRead = async (args: string[]) => {
+      api.accountFailing = false
+      const read = await signIn(args)
+      api.accountFailing = true
+      const failed = await signIn(args)
+      expect(failed.output).toEqual(read.output)
+      return failed
+    }
+    await failedRead([])
+    const failed = await failedRead(['--json'])
+    expect(failed.output.exitCodes).toEqual([])
+    expect(JSON.parse(failed.output.stdout)).toMatchObject({
+      alreadyAuthenticated: false,
+      email: account.email
+    })
+    expect(commandEvent(failed.telemetry.events()).distinct_id).toMatch(
+      INSTALL_ID
+    )
+
+    api.accountFailing = false
+    const run = async (args: string[]): Promise<TelemetryEvent[]> => {
+      await invoke(args, {
+        configDirectory: failed.configDirectory,
+        origin: api.origin,
+        telemetry: failed.telemetry.options
+      })
+      return failed.telemetry.deliveries
+        .splice(0)
+        .flatMap(({ events }) => events)
+    }
+    failed.telemetry.deliveries.splice(0)
+    const unidentified = commandEvent(await run(['project', 'list', '--json']))
+    expect(unidentified.distinct_id).toMatch(INSTALL_ID)
+    expect(unidentified.properties).not.toHaveProperty('$groups')
+
+    const verified = await run(['whoami', '--json'])
+    expect(verified.map(({ event }) => event)).toEqual([
+      '$identify',
+      COMMAND_EVENT
+    ])
+    expect(commandEvent(verified).distinct_id).toBe(ACCOUNT_ID)
+  })
+
   test('a run with an API key in the environment sends the install ID', async () => {
     const telemetry = fakeTelemetry()
     await invoke(['project', 'list', '--json'], {
@@ -628,6 +830,53 @@ describe('identity', () => {
     })
     const later = commandEvent(await run(['telemetry', 'status', '--json']))
     expect(later.distinct_id).toBe(signedOut.distinct_id)
+  })
+})
+
+describe('failed writes', () => {
+  test('a failed write to stdout fails a run that had not failed: exit code 1 and OUTPUT_WRITE_FAILED', async () => {
+    const telemetry = fakeTelemetry()
+    await invoke(['telemetry', 'status', '--json'], {
+      configDirectory: await signedIn(),
+      failedWrites: ['stdout'],
+      telemetry: telemetry.options
+    })
+
+    expect(commandEvent(telemetry.events()).properties).toMatchObject({
+      error_code: 'OUTPUT_WRITE_FAILED',
+      exit_code: 1
+    })
+  })
+
+  test('a failed write to stderr alone gives exit code 1 and no error code, as the CLI names none', async () => {
+    const telemetry = fakeTelemetry()
+    await invoke(['telemetry', 'status', '--json'], {
+      configDirectory: await signedIn(),
+      failedWrites: ['stderr'],
+      telemetry: telemetry.options
+    })
+
+    const { properties } = commandEvent(telemetry.events())
+    expect(properties.exit_code).toBe(1)
+    expect(properties).not.toHaveProperty('error_code')
+  })
+
+  test('a run that had already failed keeps its own exit and error codes', async () => {
+    const telemetry = fakeTelemetry()
+    const result = await invoke(
+      ['project', 'list', '--no-such-flag', '--json'],
+      {
+        configDirectory: await signedIn(),
+        failedWrites: ['stdout'],
+        telemetry: telemetry.options
+      }
+    )
+
+    expect(result.exitCodes).toEqual([2])
+    expect(commandEvent(telemetry.events()).properties).toMatchObject({
+      error_code: 'ARGUMENT_VALIDATION',
+      exit_code: 2
+    })
   })
 })
 

@@ -13,13 +13,13 @@ import {
   CreateWebhookDestinationOutputSchema,
   type DeleteAccountOutput,
   DeleteAccountOutputSchema,
-  type GetBillingOperationOutput,
-  GetBillingOperationOutputSchema,
   type GetOperationOutput,
   GetOperationOutputSchema,
-  type GetProjectOutput,
+  type GetProjectBillingOperationOutput,
+  GetProjectBillingOperationOutputSchema,
   type GetResourceOutput,
   GetResourceOutputSchema,
+  type ListProjectSubscriptionsOutput,
   type RetryWebhookDeliveryOutput,
   RetryWebhookDeliveryOutputSchema,
   type RevokeAccountServiceKeyOutput,
@@ -110,14 +110,12 @@ const retriedDelivery = {
   eventId: EVENT_ID
 } satisfies Declared<RetryWebhookDeliveryOutput>
 
-const sentOtp = {
-  data: withNewField({
-    attemptsRemaining: 3,
-    brandId: BRAND_ID,
-    phoneLast4: '0123',
-    status: 'sent'
-  })
-} satisfies Declared<TriggerTenDlcBrandOtpOutput>
+const sentOtp = withNewField({
+  attemptsRemaining: 3,
+  brandId: BRAND_ID,
+  phoneLast4: '0123',
+  status: 'sent'
+}) satisfies Declared<TriggerTenDlcBrandOtpOutput>
 
 // A mutation the API answered with a 503, as the journal keeps it.
 const failed = (
@@ -272,6 +270,7 @@ const project = {
   billingInitialization: 'completed',
   createdAt,
   deletedAt: null,
+  managedBy: null,
   name: 'Acme Support',
   organizationId: ORGANIZATION_ID,
   projectId: PROJECT_ID,
@@ -490,23 +489,48 @@ const TelegramSetupAnswerSchema = z.strictObject({
   )
 })
 
+const BILLING_SUBSCRIPTION_ID = `sub_${PROJECT_ID}_platforms`
+
+// The subscription a plan purchase changes: the one that holds its category.
+const billingSubscriptions = {
+  subscriptions: [
+    {
+      category: 'platforms',
+      entitlements: [],
+      id: BILLING_SUBSCRIPTION_ID,
+      planId: 'free',
+      scheduledPlanChange: null,
+      standing: 'active',
+      subject: { projectId: PROJECT_ID, type: 'project' }
+    }
+  ]
+} satisfies Declared<ListProjectSubscriptionsOutput>
+
 const billingOperation = {
-  failure: null,
-  kind: 'change_plan',
-  operationId: BILLING_OPERATION_ID,
-  paymentAction: null,
-  resolvedAt: null,
-  result: null,
+  completedAt: null,
+  createdAt,
+  error: null,
+  id: BILLING_OPERATION_ID,
+  metadata: { subject: { projectId: PROJECT_ID, type: 'project' } },
+  nextAction: null,
+  response: null,
   status: 'pending',
-  submittedAt: createdAt
-} satisfies Declared<GetBillingOperationOutput>
+  type: 'subscription.change_plan',
+  updatedAt: createdAt
+} satisfies Declared<GetProjectBillingOperationOutput>
 
 const settledBillingOperation = {
   ...billingOperation,
-  resolvedAt: updatedAt,
-  result: { effectiveAt: updatedAt, type: 'version', version: 'version_8' },
-  status: 'succeeded'
-} satisfies Declared<GetBillingOperationOutput>
+  completedAt: updatedAt,
+  response: {
+    category: 'platforms',
+    effectiveAt: null,
+    planId: 'business',
+    type: 'subscription.change_plan'
+  },
+  status: 'succeeded',
+  updatedAt
+} satisfies Declared<GetProjectBillingOperationOutput>
 
 const settledBillingRoute = {
   body: withNewField(settledBillingOperation),
@@ -562,15 +586,16 @@ const apiKey = {
   createdAt,
   createdByAccountId: ACCOUNT_ID,
   expiresAt: null,
+  managedBy: null,
   name: 'Deploy key',
   permissions: ['project:read'],
   permissionsUpdatedAt: null,
   projectId: PROJECT_ID,
   revokedAt: null
-} satisfies Declared<CreateProjectApiKeyOutput['apiKey']>
+} satisfies Declared<Omit<CreateProjectApiKeyOutput, 'secret'>>
 
 const apiKeyCreation = {
-  apiKey: withNewField(apiKey),
+  ...withNewField(apiKey),
   secret: API_KEY_SECRET
 } satisfies Declared<CreateProjectApiKeyOutput>
 
@@ -700,8 +725,9 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     schema: CreateOrganizationInvitationOutputSchema,
     showsNoApiText: true
   }),
-  // A plan purchase reads the project for its organization, buys the plan
-  // and polls the billing operation until it settles, as the command does.
+  // A plan purchase finds the subscription that holds its category, changes
+  // its plan and polls the billing operation until it settles, as the
+  // command does.
   replaysResponse({
     record: failed(
       {
@@ -715,22 +741,22 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     route: settledBillingRoute,
     routes: [
       {
-        body: { ...project } satisfies Declared<GetProjectOutput>,
+        body: billingSubscriptions,
         method: 'GET',
-        path: PROJECT_PATH,
+        path: `${PROJECT_PATH}/billing/subscriptions`,
         unshown: true
       },
       {
         body: billingOperation,
         method: 'POST',
-        path: `/v1/organizations/${ORGANIZATION_ID}/billing/projects/${PROJECT_ID}/purchase`,
-        requestBody: { category: 'platforms', planCode: 'business' },
+        path: `${PROJECT_PATH}/billing/subscriptions/${BILLING_SUBSCRIPTION_ID}/change-plan`,
+        requestBody: { planId: 'business' },
         status: 202,
         unshown: true
       },
       settledBillingRoute
     ],
-    schema: GetBillingOperationOutputSchema,
+    schema: GetProjectBillingOperationOutputSchema,
     showsNoApiText: true
   }),
   // A replayed email connect finishes the request and prints what the
@@ -979,10 +1005,10 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
   // A service key revoke whose answer the CLI never got is sent again, and
   // its result is the key Photon returns.
   replaysResponse({
-    record: failed(
-      { kind: 'account-service-key.revoke', serviceKeyId: SERVICE_KEY_ID },
-      keyed('service-key-revoke-sent')
-    ),
+    record: failed({
+      kind: 'account-service-key.revoke',
+      serviceKeyId: SERVICE_KEY_ID
+    }),
     route: {
       body: withNewField(serviceKeyRevocation),
       method: 'DELETE',
@@ -996,10 +1022,10 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
   // response, so the result names the key.
   replaysDefined({
     record: {
-      ...failed(
-        { kind: 'account-service-key.revoke', serviceKeyId: SERVICE_KEY_ID },
-        keyed('service-key-revoke')
-      ),
+      ...failed({
+        kind: 'account-service-key.revoke',
+        serviceKeyId: SERVICE_KEY_ID
+      }),
       failure: undefined,
       status: 'awaiting-output-ack'
     },
@@ -1158,11 +1184,9 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     }),
     route: {
       body: withNewField({
-        apiKey: withNewField({
-          ...apiKey,
-          permissions: ['insights:read', 'project:read'],
-          permissionsUpdatedAt: updatedAt
-        })
+        ...apiKey,
+        permissions: ['insights:read', 'project:read'],
+        permissionsUpdatedAt: updatedAt
       }),
       method: 'PATCH',
       path: `${PROJECT_PATH}/api-keys/${API_KEY_ID}`,

@@ -13,6 +13,7 @@ import type { AccountScope } from '../src/account/service.ts'
 import { parseAccountServiceKey } from '../src/auth/account-service-key.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
@@ -250,9 +251,9 @@ describe('Account Service Key CLI', () => {
     })
     expect(revoked.stdout).not.toContain(secret)
     expect(revoked.stderr).not.toContain(secret)
+    expect(revoked.stderr).toContain(IGNORED_IDEMPOTENCY_KEY_WARNING)
     const revokeCall = mocks.revoke.mock.calls.at(0)
     expect(revokeCall?.[0]).toEqual({
-      headers: { idempotencyKey: 'account-key-revoke' },
       path: { serviceKeyId: otherServiceKeyId }
     })
   })
@@ -497,9 +498,7 @@ describe('Account Service Key CLI', () => {
       'service-key',
       'revoke',
       serviceKeyId,
-      '--yes',
-      '--idempotency-key',
-      'revoke-late-output-failure'
+      '--yes'
     ])
     expect(failed.exitCodes, failed.stderr).toEqual([1])
     const operationId = String(stderrError(failed.stderr).operationId)
@@ -514,10 +513,8 @@ describe('Account Service Key CLI', () => {
       operationId,
       replayable: true
     }
-    expect(stderrError(failed.stderr)).toMatchObject({
-      ...replayStep,
-      idempotencyKey: 'revoke-late-output-failure'
-    })
+    expect(stderrError(failed.stderr)).toMatchObject(replayStep)
+    expect(stderrError(failed.stderr)).not.toHaveProperty('idempotencyKey')
     expect(
       JSON.parse((await invoke(['operation', 'list'])).stdout)
     ).toMatchObject({

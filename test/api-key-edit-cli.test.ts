@@ -1,4 +1,4 @@
-import type { UpdateProjectApiKeyOutput } from '@photon-ai/api'
+import { ApiError, type UpdateProjectApiKeyOutput } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { CLI_NAME } from '../src/meta.ts'
@@ -17,17 +17,16 @@ const API_KEY_ID = photonKey('sk', '01h455vb4pex5vsknk084sn02q')
 const FULL_KEY = `${API_KEY_ID}_private-key-material`
 
 const updated = {
-  apiKey: {
-    apiKeyId: API_KEY_ID,
-    createdAt: '2026-07-31T18:00:00.000Z',
-    createdByAccountId: 'pho_acc_00000000000000000000000002',
-    expiresAt: null,
-    name: 'Deploy key',
-    permissions: ['insights:read', 'project:read'],
-    permissionsUpdatedAt: '2026-08-01T18:00:00.000Z',
-    projectId: PROJECT_ID,
-    revokedAt: null
-  }
+  apiKeyId: API_KEY_ID,
+  createdAt: '2026-07-31T18:00:00.000Z',
+  createdByAccountId: 'pho_acc_00000000000000000000000002',
+  expiresAt: null,
+  managedBy: null,
+  name: 'Deploy key',
+  permissions: ['insights:read', 'project:read'],
+  permissionsUpdatedAt: '2026-08-01T18:00:00.000Z',
+  projectId: PROJECT_ID,
+  revokedAt: null
 } satisfies Declared<UpdateProjectApiKeyOutput>
 
 const project = () => {
@@ -48,7 +47,7 @@ const edit = (apiKeyId: string, ...args: string[]) => [
 ]
 
 describe('project api-key edit', () => {
-  test('sends the complete new list of permissions without asking, since the change is neither destructive nor open-world', async () => {
+  test('sends the complete new list of permissions without asking, since the change is an update and not open-world', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = project()
 
@@ -120,6 +119,110 @@ describe('project api-key edit', () => {
       `Updated the permissions of API key ${API_KEY_ID}.\n`
     )
     expect(text.stdout).toContain('insights:read, project:read')
+  })
+
+  test('renames the key with --name alone, sending only the name', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = project()
+
+    const text = await terminalInvoker(
+      configDirectory,
+      mocks.scope
+    )(edit(API_KEY_ID, '--name', 'Deploy key'))
+
+    expect(text.exitCodes).toEqual([])
+    expect(text.stdout).toContain(`Updated API key ${API_KEY_ID}.\n`)
+    expect(mocks.updateProjectApiKey).toHaveBeenCalledWith(
+      {
+        body: { name: 'Deploy key' },
+        path: { apiKeyId: API_KEY_ID, projectId: PROJECT_ID }
+      },
+      undefined
+    )
+  })
+
+  test('sends the name and the new list of permissions in one request', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = project()
+
+    const result = await cliInvoker(
+      configDirectory,
+      mocks.scope
+    )(edit(API_KEY_ID, '--name', 'Deploy key', '--permission', 'project:read'))
+
+    expect(result.exitCodes).toEqual([])
+    expect(JSON.parse(result.stdout)).toEqual(updated)
+    expect(mocks.updateProjectApiKey).toHaveBeenCalledWith(
+      {
+        body: { name: 'Deploy key', permissions: ['project:read'] },
+        path: { apiKeyId: API_KEY_ID, projectId: PROJECT_ID }
+      },
+      undefined
+    )
+  })
+
+  test('asks for --name or --permission before any request', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = project()
+
+    const result = await cliInvoker(
+      configDirectory,
+      mocks.scope
+    )(edit(API_KEY_ID))
+
+    expect(result.exitCodes).toEqual([2])
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: {
+        code: 'ARGUMENT_VALIDATION',
+        detail: 'Pass --name, --permission, or both to edit the API key.'
+      }
+    })
+    expect(mocks.updateProjectApiKey).not.toHaveBeenCalled()
+  })
+
+  test('replays a failed rename with the same body', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const updateProjectApiKey = vi
+      .fn<ProjectScope['updateProjectApiKey']>()
+      .mockRejectedValueOnce(
+        new ApiError('service unavailable', {
+          body: { code: 'PROJECTS_UNAVAILABLE' },
+          headers: new Headers(),
+          operationId: 'updateProjectApiKey',
+          requestId: 'req_api_key_edit_test',
+          status: 503
+        })
+      )
+      .mockResolvedValue(updated)
+    const invoke = cliInvoker(
+      configDirectory,
+      asProjectScope({ updateProjectApiKey })
+    )
+
+    const failed = await invoke(edit(API_KEY_ID, '--name', 'Deploy key'))
+    const { operationId } = (
+      JSON.parse(failed.stdout) as { error: { operationId: string } }
+    ).error
+    const replayed = await invoke(['operation', 'replay', operationId, '--yes'])
+
+    expect(replayed.exitCodes).toEqual([])
+    expect(JSON.parse(replayed.stdout).result).toEqual(updated)
+    expect(updateProjectApiKey.mock.calls).toEqual([
+      [
+        {
+          body: { name: 'Deploy key' },
+          path: { apiKeyId: API_KEY_ID, projectId: PROJECT_ID }
+        },
+        undefined
+      ],
+      [
+        {
+          body: { name: 'Deploy key' },
+          path: { apiKeyId: API_KEY_ID, projectId: PROJECT_ID }
+        },
+        undefined
+      ]
+    ])
   })
 
   test('refuses a full API key before any request, with the secret left out of its next step', async () => {

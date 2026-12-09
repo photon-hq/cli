@@ -1,5 +1,5 @@
 import { readFile, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   type BindingElement,
@@ -10,6 +10,8 @@ import {
   isElementAccessExpression,
   isForOfStatement,
   isIdentifier,
+  isImportDeclaration,
+  isNamedImports,
   isObjectBindingPattern,
   isObjectLiteralExpression,
   isParenthesizedExpression,
@@ -44,6 +46,18 @@ export const SDK_METHODS_FILE = 'config/sdk-methods.json'
 // the public repository, which has no src/internal/, writes the same list.
 const PROJECT_FILE = 'tsconfig.public.json'
 const SOURCE_DIRECTORY = 'src/'
+const GENERATED_MODULE = /\.gen\.ts$/u
+
+export interface SourceCalls {
+  /**
+   * The names the scanned files import from a `.gen.ts` module in the
+   * excluded directory, sorted: the generated commands whose definitions
+   * they send requests with, each named by its operationId.
+   */
+  readonly generatedImports: readonly string[]
+  /** The SDK methods the scanned files refer to, sorted. */
+  readonly methods: readonly string[]
+}
 
 export interface CalledOperations {
   readonly operations: ReadonlySet<string>
@@ -144,14 +158,43 @@ const assignedProperties = (node: Node): Node[] => {
   return isForOfStatement(node) ? targetProperties(node.initializer) : []
 }
 
-/**
- * The SDK methods the source under src/ refers to, sorted: each property
- * access, string-keyed element access and destructured property, in a
- * declaration or an assignment, that the type checker resolves to a method of
- * the public SDK's client, in its data or raw form. A reference in a type
- * alone doesn't count.
- */
-export const calledSdkMethods = async (root: string): Promise<string[]> => {
+// The names an import takes from a generated command's module: a `.gen.ts`
+// file in the excluded directory.
+const generatedModuleImports = (
+  node: Node,
+  importer: string,
+  isExcluded: (fileName: string) => boolean
+): string[] => {
+  if (
+    !(
+      isImportDeclaration(node) &&
+      isStringLiteralLikeNode(node.moduleSpecifier) &&
+      node.importClause?.namedBindings !== undefined &&
+      isNamedImports(node.importClause.namedBindings)
+    )
+  ) {
+    return []
+  }
+  const module = resolve(dirname(importer), node.moduleSpecifier.text)
+  if (!(isExcluded(module) && GENERATED_MODULE.test(module))) {
+    return []
+  }
+  return node.importClause.namedBindings.elements.flatMap((element) => {
+    const name = nameText(element.propertyName ?? element.name)
+    return name === undefined ? [] : [name]
+  })
+}
+
+// The SDK methods the source under src/ refers to: each property access,
+// string-keyed element access and destructured property, in a declaration or
+// an assignment, that the type checker resolves to a method of the public
+// SDK's client, in its data or raw form. A reference in a type alone doesn't
+// count. With `excluding`, a directory under the root, its files aren't
+// scanned, and the generated commands the others import from it are listed.
+const scanSource = async (
+  root: string,
+  excluding: string | undefined
+): Promise<SourceCalls> => {
   const sdkFile = await realpath(
     fileURLToPath(
       new URL(
@@ -162,6 +205,10 @@ export const calledSdkMethods = async (root: string): Promise<string[]> => {
   )
   const directory = await realpath(fileURLToPath(root))
   const sourceDirectory = join(directory, SOURCE_DIRECTORY)
+  const excludedDirectory =
+    excluding === undefined ? undefined : join(directory, excluding, sep)
+  const isExcluded = (fileName: string): boolean =>
+    excludedDirectory !== undefined && fileName.startsWith(excludedDirectory)
   const projectFile = join(directory, PROJECT_FILE)
   const api = new API({ cwd: directory })
   try {
@@ -202,7 +249,12 @@ export const calledSdkMethods = async (root: string): Promise<string[]> => {
     const references: Node[] = []
     const bindings: BindingElement[] = []
     const assigned: Node[] = []
+    const generatedImports = new Set<string>()
+    let importer = ''
     const visit = (node: Node): void => {
+      for (const name of generatedModuleImports(node, importer, isExcluded)) {
+        generatedImports.add(name)
+      }
       if (isPropertyAccessExpression(node)) {
         references.push(node.name)
       } else if (
@@ -223,10 +275,14 @@ export const calledSdkMethods = async (root: string): Promise<string[]> => {
     }
     const files = await Promise.all(
       (await program.getSourceFileNames())
-        .filter((fileName) => fileName.startsWith(sourceDirectory))
+        .filter(
+          (fileName) =>
+            fileName.startsWith(sourceDirectory) && !isExcluded(fileName)
+        )
         .map((fileName) => program.getSourceFile(fileName))
     )
     for (const file of files) {
+      importer = file?.fileName ?? ''
       file?.forEachChild(visit)
     }
     const patterns =
@@ -263,11 +319,32 @@ export const calledSdkMethods = async (root: string): Promise<string[]> => {
         return method === undefined ? [] : [method]
       })
     )
-    return [...called].sort((a, b) => a.localeCompare(b, 'en'))
+    const sorted = (names: Iterable<string>) =>
+      [...names].sort((a, b) => a.localeCompare(b, 'en'))
+    return {
+      generatedImports: sorted(generatedImports),
+      methods: sorted(called)
+    }
   } finally {
     await api.close()
   }
 }
+
+/** The SDK methods the source under src/ refers to, sorted. */
+export const calledSdkMethods = async (root: string): Promise<string[]> => [
+  ...(await scanSource(root, undefined)).methods
+]
+
+/**
+ * What the hand-written source calls: the files under src/ outside the
+ * generated commands' directory. Besides calling SDK methods, a hand-written
+ * command can send a request with a generated command's definition, which
+ * it imports from that directory.
+ */
+export const handWrittenCalls = (
+  root: string,
+  generatedDirectory: string
+): Promise<SourceCalls> => scanSource(root, generatedDirectory)
 
 export const renderSdkMethods = (methods: readonly string[]): string =>
   `${JSON.stringify(methods, null, 2)}\n`

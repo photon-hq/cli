@@ -26,6 +26,13 @@ export type ResolvedOrganizationContext =
 
 export type OrganizationContextSource = ResolvedOrganizationContext['source']
 
+// The organizations a lookup read, and the token of the next page when it
+// stopped before the last one.
+export interface OrganizationIdLookup {
+  nextPageToken?: string
+  organizationIds: string[]
+}
+
 interface OrganizationContextServiceOptions {
   authRepository: AuthRepository
   env?: NodeJS.ProcessEnv
@@ -36,36 +43,35 @@ interface OrganizationContextServiceOptions {
   environmentKey?: EnvironmentKey
   explicitOrganizationId?: string
   folder: ProjectFolderRepository
-  listOrganizationIds: () => Promise<string[]>
+  listOrganizationIds: () => Promise<OrganizationIdLookup>
   now?: () => number
   repository: OrganizationContextRepository
 }
 
-const organizationNotSelected = (count: number): CliError =>
+const organizationNotSelected = (none: boolean): CliError =>
   new CliError(
     'ORGANIZATION_NOT_SELECTED',
-    count === 0
+    none
       ? 'Your account does not belong to any organization.'
       : 'Your account belongs to several organizations, and none is selected.',
     {
       exitCode: 2,
-      next:
-        count === 0
-          ? [
-              {
-                description: 'Accept an organization invitation',
-                run: `${CLI_NAME} org invitation accept`
-              }
-            ]
-          : [
-              {
-                description: 'List your organizations',
-                run: `${CLI_NAME} org list`
-              },
-              {
-                description: `Select one with "${CLI_NAME} org use <organization-id>", or pass --org <organization-id>.`
-              }
-            ]
+      next: none
+        ? [
+            {
+              description: 'Accept an organization invitation',
+              run: `${CLI_NAME} org invitation accept`
+            }
+          ]
+        : [
+            {
+              description: 'List your organizations',
+              run: `${CLI_NAME} org list`
+            },
+            {
+              description: `Select one with "${CLI_NAME} org use <organization-id>", or pass --org <organization-id>.`
+            }
+          ]
     }
   )
 
@@ -75,7 +81,7 @@ export class OrganizationContextService {
   readonly #env: NodeJS.ProcessEnv
   readonly #explicitOrganizationId: string | undefined
   readonly #folder: ProjectFolderRepository
-  readonly #listOrganizationIds: () => Promise<string[]>
+  readonly #listOrganizationIds: () => Promise<OrganizationIdLookup>
   readonly #now: () => number
   readonly #repository: OrganizationContextRepository
   #resolved: Promise<ResolvedOrganizationContext> | undefined
@@ -158,21 +164,27 @@ export class OrganizationContextService {
       : (await this.#repository.load(identityId))?.organizationId
   }
 
-  // For "org list": the listed organizations supply the default, and a
+  // For "org list": a listing of every organization supplies the default,
+  // and a partial one (undefined here) leaves it to the usual lookup. A
   // selection that cannot be resolved (none, several, or a corrupt stored
   // context) leaves nothing marked active instead of failing the listing.
   async resolveAmong(
-    organizationIds: readonly string[]
+    organizationIds: readonly string[] | undefined
   ): Promise<ResolvedOrganizationContext | undefined> {
     try {
-      return await this.#resolve(() => Promise.resolve([...organizationIds]))
+      return await this.#resolve(
+        organizationIds === undefined
+          ? undefined
+          : () => Promise.resolve({ organizationIds: [...organizationIds] })
+      )
     } catch {
       // No organization can be marked active; the listing still succeeds.
     }
   }
 
   async #resolve(
-    listOrganizationIds: () => Promise<string[]> = this.#listOrganizationIds
+    listOrganizationIds: () => Promise<OrganizationIdLookup> = this
+      .#listOrganizationIds
   ): Promise<ResolvedOrganizationContext> {
     const fromFlag = this.fromFlag()
     if (fromFlag !== undefined) {
@@ -186,10 +198,19 @@ export class OrganizationContextService {
     if (stored !== undefined) {
       return { organizationId: stored.organizationId, source: 'stored' }
     }
-    const organizationIds = await listOrganizationIds()
+    const { nextPageToken, organizationIds } = await listOrganizationIds()
     const [onlyOrganizationId] = organizationIds
-    if (organizationIds.length !== 1 || onlyOrganizationId === undefined) {
-      throw organizationNotSelected(organizationIds.length)
+    // Only a lookup that read the last page can show the account has one
+    // organization, or none: a page may hold fewer than asked for and still
+    // have more after it.
+    if (
+      nextPageToken !== undefined ||
+      organizationIds.length !== 1 ||
+      onlyOrganizationId === undefined
+    ) {
+      throw organizationNotSelected(
+        nextPageToken === undefined && organizationIds.length === 0
+      )
     }
     return { organizationId: onlyOrganizationId, source: 'default' }
   }

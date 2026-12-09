@@ -67,11 +67,11 @@ const serviceWith = async (
     ...(has('flag') ? { explicitOrganizationId: ORGANIZATIONS.flag } : {}),
     folder,
     listOrganizationIds: () =>
-      Promise.resolve(
-        has('default')
+      Promise.resolve({
+        organizationIds: has('default')
           ? [ORGANIZATIONS.default]
           : [ORGANIZATIONS.default, SECOND_ORGANIZATION]
-      ),
+      }),
     repository: new OrganizationContextRepository({
       apiOrigin: API_ORIGIN,
       configDirectory: authenticated.configDirectory
@@ -120,7 +120,8 @@ describe('the organization a command acts on', () => {
       }),
       env: { PHOTON_ORGANIZATION_ID: '  ' },
       folder: new ProjectFolderRepository({ apiOrigin: API_ORIGIN, cwd }),
-      listOrganizationIds: () => Promise.resolve([ORGANIZATIONS.default]),
+      listOrganizationIds: () =>
+        Promise.resolve({ organizationIds: [ORGANIZATIONS.default] }),
       repository: new OrganizationContextRepository({
         apiOrigin: API_ORIGIN,
         configDirectory: authenticated.configDirectory
@@ -131,4 +132,40 @@ describe('the organization a command acts on', () => {
       source: 'default'
     })
   })
+
+  test.each([
+    ['one organization', [ORGANIZATIONS.default]],
+    ['no organization', []]
+  ])(
+    'has no default when the lookup found %s and still has a page to read',
+    async (_found, organizationIds) => {
+      const authenticated = await createAuthenticatedConfig()
+      const cwd = await mkdtemp(join(tmpdir(), 'photon-folder-'))
+      temporaryFolders.add(cwd)
+      const service = new OrganizationContextService({
+        authRepository: new AuthRepository({
+          configDirectory: authenticated.configDirectory,
+          platform: 'linux'
+        }),
+        env: {},
+        folder: new ProjectFolderRepository({ apiOrigin: API_ORIGIN, cwd }),
+        listOrganizationIds: () =>
+          Promise.resolve({
+            nextPageToken: 'organizations-page-2',
+            organizationIds
+          }),
+        repository: new OrganizationContextRepository({
+          apiOrigin: API_ORIGIN,
+          configDirectory: authenticated.configDirectory
+        })
+      })
+
+      await expect(service.resolve()).rejects.toMatchObject({
+        code: 'ORGANIZATION_NOT_SELECTED',
+        message:
+          'Your account belongs to several organizations, and none is selected.'
+      })
+      await expect(service.resolveAmong(undefined)).resolves.toBeUndefined()
+    }
+  )
 })

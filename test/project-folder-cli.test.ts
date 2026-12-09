@@ -41,6 +41,7 @@ const projectResource = (projectId: string) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name: `Project ${projectId.slice(-1)}`,
     organizationId: ORGANIZATION_ID,
     projectId,
@@ -149,20 +150,30 @@ const folderFile = (folder: string): string =>
   join(folder, '.photon', 'project.json')
 
 interface CommandNode {
+  readonly generated?: { readonly anonymous?: true }
   readonly subCommands?:
     | ReadonlyMap<string, CommandNode>
     | Readonly<Record<string, CommandNode>>
 }
 
-const leafCommands = (path: string[], command: CommandNode): string[][] => {
+interface LeafCommand {
+  readonly anonymous: boolean
+  readonly path: string[]
+}
+
+const leafCommands = (path: string[], command: CommandNode): LeafCommand[] => {
   const children =
     command.subCommands instanceof Map
       ? [...command.subCommands]
       : Object.entries(command.subCommands ?? {})
   return children.length === 0
-    ? [path]
+    ? [{ anonymous: command.generated?.anonymous === true, path }]
     : children.flatMap(([name, child]) => leafCommands([...path, name], child))
 }
+
+const leaves = Object.entries(photonCommands).flatMap(([name, command]) =>
+  leafCommands([name], command as CommandNode)
+)
 
 const help = async (args: string[]): Promise<string> => {
   const lines: string[] = []
@@ -172,17 +183,32 @@ const help = async (args: string[]): Promise<string> => {
 
 describe('help', () => {
   test.each(
-    Object.entries(photonCommands).flatMap(([name, command]) =>
-      leafCommands([name], command as CommandNode)
-        .map((path) => [path.join(' ')])
-        .filter(([path]) => path !== 'link')
-    )
+    leaves
+      .filter(({ anonymous }) => !anonymous)
+      .map(({ path }) => [path.join(' ')])
+      .filter(([path]) => path !== 'link')
   )('%s names --project and PHOTON_PROJECT_ID', async (command) => {
     const text = await help(command.split(' '))
 
     expect(text).toContain('--project <project>')
     expect(text).toContain('PHOTON_PROJECT_ID')
   })
+
+  test.each(
+    leaves
+      .filter(({ anonymous }) => anonymous)
+      .map(({ path }) => [path.join(' ')])
+  )(
+    '%s needs no sign-in, so it names neither --org nor --project',
+    async (command) => {
+      const text = await help(command.split(' '))
+
+      expect(text).not.toContain('--project')
+      expect(text).not.toContain('PHOTON_PROJECT_ID')
+      expect(text).not.toContain('--org')
+      expect(text).not.toContain('PHOTON_ORGANIZATION_ID')
+    }
+  )
 
   test('link names --project as the project it saves, which PHOTON_PROJECT_ID does not stand in for', async () => {
     const text = await help(['link'])

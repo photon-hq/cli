@@ -173,7 +173,7 @@ describe('User-Agent', () => {
       platform: 'linux'
     })
 
-    await services.organizations.list()
+    await services.organizations.list({ limit: 30 })
     await services.oauth.discoverAuthorizationServer()
 
     const expected = photonUserAgent({ CLAUDECODE: '1' })

@@ -1,6 +1,11 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { idArgument, validateOpaqueId } from '../../../core/photon-id.ts'
-import { idempotencyKeyArg, yesArg } from '../../args.ts'
+import {
+  emergencyArg,
+  expirePreviousSecretInArg,
+  idempotencyKeyArg,
+  yesArg
+} from '../../args.ts'
 import { beta } from '../../beta.ts'
 import { skip, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
@@ -79,10 +84,8 @@ const secretRotateArgs = {
     parse: idArgument('serviceCredential', 'Credential ID'),
     type: 'positional'
   },
-  emergency: {
-    description: 'Stop the current secret now instead of in one hour',
-    type: 'boolean'
-  },
+  emergency: emergencyArg,
+  expirePreviousSecretIn: expirePreviousSecretInArg,
   idempotencyKey: {
     ...idempotencyKeyArg,
     description:

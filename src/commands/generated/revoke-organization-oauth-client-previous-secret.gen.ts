@@ -27,7 +27,7 @@ export const revokeOrganizationOauthClientPreviousSecret = generatedCommand({
   },
   "write": {
     "confirm": true,
-    "journal": "none"
+    "journal": "natural"
   },
   call: async (api, input, options) =>
     await api.raw.organizations.revokeOrganizationOauthClientPreviousSecret(input as Parameters<typeof api.raw.organizations.revokeOrganizationOauthClientPreviousSecret>[0], options)

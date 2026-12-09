@@ -11,20 +11,20 @@ import type {
   CreateAgentProfileAvatarUploadOutput,
   DeleteProjectOutput,
   DeviceTokenOutput,
-  GetBillingOperationOutput,
-  GetBillingOverviewOutput,
-  GetEffectiveTermsOutput,
   GetOperationOutput,
+  GetProjectBillingOperationOutput,
+  GetProjectBillingUsageOutput,
   GetProjectOutput,
   GetResourceOutput,
   ListBillingPlansOutput,
-  ListInvoicesOutput,
   ListOperationsOutput,
+  ListOrganizationInvoicesOutput,
   ListOrganizationsOutput,
   ListProjectPlatformsOutput,
+  ListProjectSubscriptionsOutput,
   ListProjectsOutput,
   ListResourcesOutput,
-  PreviewProjectChangeOutput,
+  PreviewProjectBillingChangeOutput,
   ReleaseResourceOutput
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -58,44 +58,86 @@ const imessageOperationId = 'pho_opr_00000000000000000000000003'
 const releaseOperationId = 'pho_opr_00000000000000000000000002'
 const periodEnd = '2026-08-31T18:00:00.000Z'
 
-const billingPlan = (planCode: string, isDefault: boolean) =>
+const subscriptionId = 'sub_pho_prj_00000000000000000000000001_platforms'
+const projectBillingPath =
+  '/v1/projects/pho_prj_00000000000000000000000001/billing'
+const changePlanPath = `${projectBillingPath}/subscriptions/${subscriptionId}/change-plan`
+
+const billingPlan = (planId: string, isDefault: boolean) =>
   ({
     baseAmountCents: isDefault ? 0 : 25_000,
+    category: 'platforms',
+    categoryDisplayName: 'Platforms',
     currency: 'USD',
     description: null,
     entitlements: [],
     fixedCharges: [],
+    id: planId,
     interval: 'monthly',
     isDefault,
     minimumCommitment: null,
-    name: planCode === 'free' ? 'Free' : 'Business',
+    name: planId === 'free' ? 'Free' : 'Business',
     payInAdvance: true,
-    planCode,
-    tier: null,
-    tierDisplayName: null,
+    scope: 'project',
+    tier: isDefault ? 0 : 2,
+    tierDisplayName: isDefault ? 'Free' : 'Business',
     usageCharges: [],
     usageThresholds: []
-  }) satisfies Declared<
-    NonNullable<ListBillingPlansOutput>['plans'][string][number]
-  >
+  }) satisfies Declared<NonNullable<ListBillingPlansOutput>['plans'][number]>
+
+// The project holds Business in platforms, with a move to Free scheduled for
+// the period end: cancel has a plan to leave, and resume a change to drop.
+const subscriptions = {
+  subscriptions: [
+    {
+      category: 'platforms',
+      entitlements: [
+        {
+          featureKey: 'imessage_shared_lines.max_user_assignments',
+          value: '5'
+        }
+      ],
+      id: subscriptionId,
+      planId: 'business',
+      scheduledPlanChange: { effectiveAt: periodEnd, planId: 'free' },
+      standing: 'active',
+      subject: {
+        projectId: 'pho_prj_00000000000000000000000001',
+        type: 'project'
+      }
+    }
+  ]
+} satisfies Declared<NonNullable<ListProjectSubscriptionsOutput>>
 
 const pendingBillingOperation = {
-  failure: null,
-  kind: 'change_plan',
-  operationId: billingOperationId,
-  paymentAction: null,
-  resolvedAt: null,
-  result: null,
+  completedAt: null,
+  createdAt: timestamp,
+  error: null,
+  id: billingOperationId,
+  metadata: {
+    subject: {
+      projectId: 'pho_prj_00000000000000000000000001',
+      type: 'project'
+    }
+  },
+  nextAction: null,
+  response: null,
   status: 'pending',
-  submittedAt: timestamp
-} satisfies Declared<GetBillingOperationOutput>
+  type: 'subscription.change_plan',
+  updatedAt: timestamp
+} satisfies Declared<GetProjectBillingOperationOutput>
 
 const succeededBillingOperation = {
   ...pendingBillingOperation,
-  resolvedAt: timestamp,
-  result: { effectiveAt: periodEnd, type: 'version', version: 'version_1' },
+  completedAt: timestamp,
+  response: {
+    category: 'platforms',
+    effectiveAt: periodEnd,
+    planId: 'business',
+    type: 'subscription.change_plan'
+  },
   status: 'succeeded'
-} satisfies Declared<GetBillingOperationOutput>
+} satisfies Declared<GetProjectBillingOperationOutput>
 
 const refreshedGrant = {
   access_token: 'rotated-project-access-token',
@@ -123,6 +165,7 @@ const declaredProject = (projectId: string, name = projectId) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name,
     organizationId: 'pho_org_00000000000000000000000001',
     projectId,
@@ -351,44 +394,34 @@ describe('generated project SDK integration', () => {
         return
       }
       if (
-        url.pathname ===
-          '/v1/projects/pho_prj_00000000000000000000000001/billing' &&
+        url.pathname === `${projectBillingPath}/subscriptions` &&
         method === 'GET'
       ) {
+        writeJson(response, subscriptions)
+        return
+      }
+      if (url.pathname === `${projectBillingPath}/usage` && method === 'GET') {
         writeJson(response, {
-          entitlementsVersion: 1,
-          subscriptions: [
-            {
-              baseAmountCents: 25_000,
-              cancelsAt: null,
-              category: 'platforms',
-              currency: 'USD',
-              currentPeriodEnd: periodEnd,
-              entitlements: [
-                {
-                  featureKey: 'imessage_shared_lines.max_user_assignments',
-                  value: '5'
-                }
-              ],
-              fixedCharges: [],
-              minimumCommitment: null,
-              planCode: 'business',
-              planName: 'Business',
-              status: 'active',
-              tierDisplayName: 'Business'
-            }
-          ],
           usage: [
             {
-              amountCents: 100,
               category: 'platforms',
+              categoryDisplayName: 'Platforms',
               currency: 'USD',
-              displayName: 'iMessage messages',
-              metricCode: 'imessage_message',
-              units: 10
+              currentPeriodEnd: periodEnd,
+              currentPeriodStart: timestamp,
+              items: [
+                {
+                  amountCents: 100,
+                  displayName: 'iMessage messages',
+                  metricCode: 'imessage_message',
+                  units: 10
+                }
+              ],
+              subscriptionId,
+              usageCents: 100
             }
           ]
-        } satisfies Declared<GetBillingOverviewOutput>)
+        } satisfies Declared<GetProjectBillingUsageOutput>)
         return
       }
       if (
@@ -401,63 +434,27 @@ describe('generated project SDK integration', () => {
             {
               amountDueCents: 0,
               currency: 'USD',
-              invoiceId: 'invoice_1',
+              dueAt: null,
+              id: 'invoice_1',
               issuedAt: timestamp,
               kind: 'subscription',
               number: 'INV-1',
               pageUrl: null,
               paymentActionRequired: false,
-              paymentDueAt: null,
-              paymentOverdue: false,
-              paymentProcessing: false,
-              paymentStatus: 'paid',
+              paymentFailed: false,
               pdfUrl: null,
-              status: 'finalized',
+              status: 'paid',
               subjects: [],
               totalCents: 1000
             }
-          ],
-          nextCursor: null
-        } satisfies Declared<ListInvoicesOutput>)
+          ]
+        } satisfies Declared<ListOrganizationInvoicesOutput>)
         return
       }
-      if (
-        url.pathname ===
-          '/v1/projects/pho_prj_00000000000000000000000001/billing/plans' &&
-        method === 'GET'
-      ) {
+      if (url.pathname === '/v1/billing/plans' && method === 'GET') {
         writeJson(response, {
-          plans: {
-            platforms: [
-              billingPlan('free', true),
-              billingPlan('business', false)
-            ]
-          }
+          plans: [billingPlan('free', true), billingPlan('business', false)]
         } satisfies Declared<ListBillingPlansOutput>)
-        return
-      }
-      if (
-        url.pathname ===
-          '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/terms' &&
-        method === 'GET'
-      ) {
-        writeJson(response, {
-          subscriptions: [
-            {
-              cancelsAt: null,
-              category: 'platforms',
-              coupons: [],
-              currentPeriodEnd: periodEnd,
-              currentPeriodStart: timestamp,
-              nextBillingAt: periodEnd,
-              paymentMode: 'automatic',
-              plan: billingPlan('business', false),
-              planSource: 'catalog',
-              scheduledPlanChange: { effectiveAt: periodEnd, planCode: 'free' }
-            }
-          ],
-          timeZone: 'UTC'
-        } satisfies Declared<GetEffectiveTermsOutput>)
         return
       }
       if (
@@ -474,11 +471,7 @@ describe('generated project SDK integration', () => {
         writeJson(response, operation)
         return
       }
-      if (
-        url.pathname ===
-          '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/purchase' &&
-        method === 'POST'
-      ) {
+      if (url.pathname === changePlanPath && method === 'POST') {
         billingOperationStatuses.push('pending')
         writeJson(response, pendingBillingOperation, 202)
         return
@@ -763,17 +756,14 @@ describe('generated project SDK integration', () => {
       ])
     ).resolves.toMatchObject({
       billing: {
-        entitlementsVersion: 1,
-        subscriptions: [{ category: 'platforms', planCode: 'business' }]
-      },
-      terms: {
         subscriptions: [
           {
             category: 'platforms',
-            scheduledPlanChange: { effectiveAt: periodEnd, planCode: 'free' }
+            planId: 'business',
+            scheduledPlanChange: { effectiveAt: periodEnd, planId: 'free' }
           }
         ],
-        timeZone: 'UTC'
+        usage: [{ category: 'platforms', subscriptionId, usageCents: 100 }]
       }
     })
     await expect(
@@ -786,7 +776,7 @@ describe('generated project SDK integration', () => {
         'pho_prj_00000000000000000000000001'
       ])
     ).resolves.toMatchObject({
-      invoices: [{ invoiceId: 'invoice_1', kind: 'subscription' }]
+      invoices: [{ id: 'invoice_1', kind: 'subscription' }]
     })
     await expect(
       invoke([
@@ -799,11 +789,11 @@ describe('generated project SDK integration', () => {
         'pho_prj_00000000000000000000000001'
       ])
     ).resolves.toMatchObject({
-      operationId: billingOperationId,
-      result: {
+      id: billingOperationId,
+      response: {
         effectiveAt: periodEnd,
-        type: 'version',
-        version: 'version_1'
+        planId: 'business',
+        type: 'subscription.change_plan'
       },
       status: 'succeeded'
     })
@@ -824,8 +814,8 @@ describe('generated project SDK integration', () => {
         'pho_prj_00000000000000000000000001'
       ])
     ).resolves.toMatchObject({
-      operationId: billingOperationId,
-      result: { type: 'version', version: 'version_1' },
+      id: billingOperationId,
+      response: { planId: 'business', type: 'subscription.change_plan' },
       status: 'succeeded'
     })
     await expect(
@@ -1143,9 +1133,8 @@ describe('generated project SDK integration', () => {
     expect(platformRequest).toMatchObject({ body: '', method: 'GET' })
     const billingRequests = captured.filter(
       ({ pathname }) =>
-        pathname.startsWith(
-          '/v1/projects/pho_prj_00000000000000000000000001/billing'
-        ) ||
+        pathname.startsWith(projectBillingPath) ||
+        pathname.startsWith('/v1/billing/') ||
         pathname.startsWith(
           '/v1/organizations/pho_org_00000000000000000000000001/billing'
         )
@@ -1166,11 +1155,13 @@ describe('generated project SDK integration', () => {
         .map(({ body, method, pathname }) => `${method} ${pathname} ${body}`)
         .sort()
     ).toEqual([
-      'GET /v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/terms ',
-      'GET /v1/projects/pho_prj_00000000000000000000000001/billing '
+      `GET ${projectBillingPath}/subscriptions `,
+      `GET ${projectBillingPath}/usage `
     ])
+    // A purchase finds the subscription that holds the category, then
+    // changes its plan.
     expect(
-      billingRequests.slice(2, 7).map(({ body, method, pathname }) => ({
+      billingRequests.slice(2, 8).map(({ body, method, pathname }) => ({
         body,
         method,
         pathname
@@ -1193,10 +1184,14 @@ describe('generated project SDK integration', () => {
         pathname: `/v1/projects/pho_prj_00000000000000000000000001/billing/operations/${billingOperationId}`
       },
       {
-        body: JSON.stringify({ category: 'platforms', planCode: 'business' }),
+        body: '',
+        method: 'GET',
+        pathname: `${projectBillingPath}/subscriptions`
+      },
+      {
+        body: JSON.stringify({ planId: 'business' }),
         method: 'POST',
-        pathname:
-          '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/purchase'
+        pathname: changePlanPath
       },
       {
         body: '',
@@ -1204,7 +1199,9 @@ describe('generated project SDK integration', () => {
         pathname: `/v1/projects/pho_prj_00000000000000000000000001/billing/operations/${billingOperationId}`
       }
     ])
-    const changeRequests = billingRequests.slice(7)
+    // Cancel and resume each read the category's plans and the project's
+    // subscriptions, then change the plan as a purchase does.
+    const changeRequests = billingRequests.slice(8)
     expect(
       changeRequests
         .filter(({ method }) => method === 'GET')
@@ -1212,24 +1209,28 @@ describe('generated project SDK integration', () => {
         .sort()
     ).toEqual(
       [
-        '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/terms',
-        '/v1/projects/pho_prj_00000000000000000000000001/billing',
-        '/v1/projects/pho_prj_00000000000000000000000001/billing',
-        '/v1/projects/pho_prj_00000000000000000000000001/billing/plans',
+        '/v1/billing/plans',
+        '/v1/billing/plans',
+        `${projectBillingPath}/subscriptions`,
+        `${projectBillingPath}/subscriptions`,
+        `${projectBillingPath}/subscriptions`,
+        `${projectBillingPath}/subscriptions`,
         `/v1/projects/pho_prj_00000000000000000000000001/billing/operations/${billingOperationId}`,
         `/v1/projects/pho_prj_00000000000000000000000001/billing/operations/${billingOperationId}`
       ].sort()
     )
+    expect(
+      changeRequests
+        .filter(({ pathname }) => pathname === '/v1/billing/plans')
+        .map(({ searchParams }) => searchParams.get('category'))
+    ).toEqual(['platforms', 'platforms'])
     const planChanges = billingRequests.filter(
-      ({ method, pathname }) =>
-        method === 'POST' &&
-        pathname ===
-          '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/purchase'
+      ({ method, pathname }) => method === 'POST' && pathname === changePlanPath
     )
     expect(planChanges.map(({ body }) => JSON.parse(body))).toEqual([
-      { category: 'platforms', planCode: 'business' },
-      { category: 'platforms', planCode: 'free' },
-      { category: 'platforms', planCode: 'business' }
+      { planId: 'business' },
+      { planId: 'free' },
+      { planId: 'business' }
     ])
     expect(planChanges[0]?.headers['idempotency-key']).toBe(
       'integration-plan-purchase'
@@ -1250,7 +1251,7 @@ describe('generated project SDK integration', () => {
     expect(idempotentMethods.map(({ pathname }) => pathname)).toEqual(
       expect.arrayContaining([
         '/v1/organizations/pho_org_00000000000000000000000001/projects',
-        '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/purchase',
+        changePlanPath,
         '/v1/projects/pho_prj_00000000000000000000000001/platforms/imessage/dedicated',
         '/v1/projects/pho_prj_00000000000000000000000001/platforms/sms/numbers'
       ])
@@ -1282,35 +1283,13 @@ describe('generated project SDK integration', () => {
     unsoldFixedCharges: { fixedChargeCode: string; quantity: number }[]
   }) => {
     const projectPath = '/v1/projects/pho_prj_00000000000000000000000001'
-    const previewPath =
-      '/v1/organizations/pho_org_00000000000000000000000001/billing/projects/pho_prj_00000000000000000000000001/preview'
+    const previewPath = `${projectBillingPath}/preview`
     const captured: CapturedRequest[] = []
     const routes: Record<string, unknown> = {
       [`GET ${projectPath}`]: project('pho_prj_00000000000000000000000001'),
-      [`GET ${projectPath}/billing`]: {
-        entitlementsVersion: 1,
-        subscriptions: [
-          {
-            baseAmountCents: 25_000,
-            cancelsAt: null,
-            category: 'platforms',
-            currency: 'USD',
-            currentPeriodEnd: periodEnd,
-            entitlements: [],
-            fixedCharges: [],
-            minimumCommitment: null,
-            planCode: 'business',
-            planName: 'Business',
-            status: 'active',
-            tierDisplayName: 'Business'
-          }
-        ],
-        usage: []
-      } satisfies Declared<GetBillingOverviewOutput>,
-      [`GET ${projectPath}/billing/plans`]: {
-        plans: {
-          platforms: [billingPlan('free', true), billingPlan('business', false)]
-        }
+      [`GET ${projectBillingPath}/subscriptions`]: subscriptions,
+      'GET /v1/billing/plans': {
+        plans: [billingPlan('free', true), billingPlan('business', false)]
       } satisfies Declared<ListBillingPlansOutput>,
       [`GET ${projectPath}/platforms/resources`]: {
         resources: options.resources ?? []
@@ -1339,7 +1318,7 @@ describe('generated project SDK integration', () => {
         nextInvoiceAt: null,
         timeZone: 'UTC',
         upcomingInvoices: []
-      } satisfies Declared<PreviewProjectChangeOutput>
+      } satisfies Declared<PreviewProjectBillingChangeOutput>
     }
     const server = createServer(async (request, response) => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
@@ -1426,13 +1405,13 @@ describe('generated project SDK integration', () => {
       }))
     ).toEqual([
       {
-        body: { category: 'platforms', planCode: 'free' },
+        body: { planId: 'free', subscriptionId, type: 'plan_change' },
         pathname: harness.previewPath
       }
     ])
     expect(preview[0]?.headers['idempotency-key']).toBeUndefined()
     expect(
-      harness.captured.some(({ pathname }) => pathname.endsWith('/purchase'))
+      harness.captured.some(({ pathname }) => pathname.endsWith('/change-plan'))
     ).toBe(false)
     await harness.cleanup()
   })

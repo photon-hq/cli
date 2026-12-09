@@ -16,7 +16,10 @@ import type { EmailDomainAutomaticSetup } from '../../../project/email-domain.ts
 import {
   platformResourceDomain,
   platformResourceHealth,
-  platformResourcePhoneNumber
+  platformResourcePhoneNumber,
+  smsPromotionCodeWarning,
+  smsPurchaseConsequence,
+  withPromotionCode
 } from '../../../project/presenter.ts'
 import {
   isResourceOperationInProgress,
@@ -28,7 +31,8 @@ import {
 import {
   validateAssignmentInput,
   validateEmailDomain,
-  validatePagination
+  validatePagination,
+  validatePromotionCode
 } from '../../../project/validation.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type { PhotonCommandParams } from '../../types.ts'
@@ -720,16 +724,20 @@ export const runSmsPurchase: CommandRunner<SmsPurchaseParams> = async (
   context
 ) => {
   const { photon } = context.extensions
-  const input = validateSmsPurchaseInput({
-    countryCode: context.values.country,
-    ...(context.values.areaCode === undefined
-      ? {}
-      : { areaCode: context.values.areaCode })
-  })
+  const promotionCode = validatePromotionCode(context.values.promotionCode)
+  const input = {
+    ...validateSmsPurchaseInput({
+      countryCode: context.values.country,
+      ...(context.values.areaCode === undefined
+        ? {}
+        : { areaCode: context.values.areaCode })
+    }),
+    ...(promotionCode === undefined ? {} : { promotionCode })
+  }
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
-    action: `purchase one US local SMS number for project ${projectId}`,
-    consequence: 'The project will be charged once provisioning succeeds.',
+    action: `purchase one US local SMS number for project ${projectId}${withPromotionCode(promotionCode)}`,
+    consequence: smsPurchaseConsequence(promotionCode),
     scope: { project: projectId }
   })
   if (!confirmed) {
@@ -765,6 +773,9 @@ export const runSmsPurchase: CommandRunner<SmsPurchaseParams> = async (
     ),
     ...platformResourceDetails(photon.output, 'SMS resource', resource, false)
   ])
+  if (promotionCode !== undefined) {
+    photon.output.warning(smsPromotionCodeWarning(promotionCode))
+  }
 }
 
 export const runEmailConnect: CommandRunner<EmailConnectParams> = async (
@@ -908,9 +919,10 @@ export const runImessagePurchase: CommandRunner<
   ImessagePurchaseParams
 > = async (context) => {
   const { photon } = context.extensions
+  const promotionCode = validatePromotionCode(context.values.promotionCode)
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
-    action: `purchase one dedicated iMessage line for project ${projectId}`,
+    action: `purchase one dedicated iMessage line for project ${projectId}${withPromotionCode(promotionCode)}`,
     consequence: 'The project will be charged once provisioning succeeds.',
     scope: { project: projectId }
   })
@@ -918,8 +930,9 @@ export const runImessagePurchase: CommandRunner<
     cancelled(photon)
     return
   }
+  const input = promotionCode === undefined ? {} : { promotionCode }
   const execution = await photon.operations.execute(
-    { kind: 'imessage-dedicated-line.purchase', projectId },
+    { kind: 'imessage-dedicated-line.purchase', projectId, ...input },
     context.values.idempotencyKey,
     async ({ idempotencyKey, updateRemoteOperationId }) =>
       await photon.output.withLoading(
@@ -927,6 +940,7 @@ export const runImessagePurchase: CommandRunner<
         async () =>
           await photon.projects.provisionImessageDedicatedLine(
             projectId,
+            input,
             idempotencyKey,
             updateRemoteOperationId
           ),

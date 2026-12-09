@@ -7,7 +7,11 @@ import { authIdentityDescriptor } from '../auth/types.ts'
 import { BUILD_CONFIG } from '../build-config.ts'
 import { CliError } from '../core/errors.ts'
 import type { WritableOutput } from '../core/output.ts'
-import { outputOptionsFromArgs } from '../core/output.ts'
+import {
+  outputOptionsFromArgs,
+  WRITE_FAILURE_CODE,
+  writeFailed
+} from '../core/output.ts'
 import {
   canShowTelemetryNotice,
   isTerminal,
@@ -271,6 +275,25 @@ export class TelemetryRun {
     )
   }
 
+  // The run's exit and error codes. A failed write to stdout or stderr fails
+  // a run that hadn't failed, as the CLI's entry point does: exit code 1, and
+  // OUTPUT_WRITE_FAILED for stdout. The CLI names no error for a failed write
+  // to stderr. A run that had already failed keeps its own codes.
+  #outcome(): { errorCode: string | undefined; exitCode: number } {
+    const stdoutFailed = writeFailed(this.#options.stdout)
+    if (
+      this.#exitCode !== 0 ||
+      !(stdoutFailed || writeFailed(this.#options.stderr))
+    ) {
+      return { errorCode: this.#errorCode, exitCode: this.#exitCode }
+    }
+    return {
+      errorCode:
+        this.#errorCode ?? (stdoutFailed ? WRITE_FAILURE_CODE : undefined),
+      exitCode: 1
+    }
+  }
+
   async #finish(): Promise<void> {
     const facts = this.#facts
     if (facts === undefined || facts.command === DISABLE_COMMAND) {
@@ -291,6 +314,11 @@ export class TelemetryRun {
       signedInAs
     )
     const identity = this.#identity(install, signedInAs)
+    const installMethod = await this.#options.telemetry
+      .installMethod()
+      .catch(() => 'unknown' as const)
+    // Read last, so a failed write reported during the awaits above counts.
+    const outcome = this.#outcome()
     const events = runEvents({
       agent: detectAgent(this.#options.env),
       ci: runsInCi(this.#options.env),
@@ -299,15 +327,13 @@ export class TelemetryRun {
       durationMs: Math.round(performance.now() - this.#startedAt),
       endedAt: this.#now(),
       environment: BUILD_CONFIG.environment,
-      errorCode: this.#errorCode,
+      errorCode: outcome.errorCode,
       exception: this.#exception,
-      exitCode: this.#exitCode,
+      exitCode: outcome.exitCode,
       flags: facts.flags,
       host: hostFacts(),
       identity,
-      installMethod: await this.#options.telemetry
-        .installMethod()
-        .catch(() => 'unknown' as const),
+      installMethod,
       requestId: this.#requestId,
       stdoutIsTerminal: isTerminal(this.#options.stdout)
     })

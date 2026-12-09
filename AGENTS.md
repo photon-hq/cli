@@ -48,8 +48,9 @@ the tests on the production target.
   `src/commands/generated-run.ts` runs them. Don't edit a `.gen.ts` file or
   `commands.lock.json` by hand: change the name table and generate again.
   A generated write asks first, through `confirmRiskyAction`, when its
-  `x-photon-behavior` risk marks say destructive or open-world, or the name
-  table marks it `confirm`. A write without marks counts as MCP's defaults,
+  `x-photon-behavior` risk marks say open-world, or destructive on anything
+  but an update or a replace (`PATCH` or `PUT`), or the name table marks it
+  `confirm`. A write without marks counts as MCP's defaults,
   so it asks, and the parity report warns about it. Each write gets `--yes`;
   `--input` when it has a body; `--idempotency-key` when the operation takes
   `Idempotency-Key`; and `--wait`/`--no-wait` when it answers 202. It records

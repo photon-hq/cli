@@ -5,8 +5,6 @@ import {
   CreateOrGetUserOutputSchema,
   type GetAttachmentOutput,
   GetAttachmentOutputSchema,
-  type GetMessageOutput,
-  GetMessageOutputSchema,
   type GetSpaceOutput,
   GetSpaceOutputSchema,
   type GetUserOutput,
@@ -15,6 +13,7 @@ import {
   ListSpacesOutputSchema,
   ListUsersOutputSchema
 } from '@photon-ai/api-public'
+import { z } from 'zod'
 import { type GoldenCase, printsResponse, withNewField } from './support.ts'
 
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
@@ -24,20 +23,26 @@ const SPACE_ID = 'pho_spc_00000000000000000000000001'
 const USER_ID = 'pho_usr_00000000000000000000000001'
 const OTHER_USER_ID = 'pho_usr_00000000000000000000000002'
 const ATTACHMENT_ID = 'pho_att_00000000000000000000000001'
-const MESSAGE_ID = 'pho_msg_00000000000000000000000001'
 const HANDLE = '+14155550123'
 const createdAt = '2026-07-31T18:00:00.000Z'
-const acceptedAt = '2026-07-31T18:00:01.000Z'
+const READ = `${PROJECT_PATH}/spaces/${SPACE_ID}/read`
+
+// markSpaceRead answers an empty 202 or 204, which --json prints as {}.
+const NoContentSchema = z.strictObject({})
 
 const space = {
+  avatar: null,
+  background: null,
   createdAt,
   details: {},
   id: SPACE_ID,
   kind: 'direct',
   metadata: {},
+  name: null,
   participantIds: [USER_ID, OTHER_USER_ID],
   platform: 'whatsapp',
   projectId: PROJECT_ID,
+  reads: [],
   updatedAt: createdAt
 } as const satisfies GetSpaceOutput
 
@@ -65,69 +70,6 @@ const attachment = {
   sizeBytes: 2048,
   updatedAt: createdAt
 } as const satisfies GetAttachmentOutput
-
-const typing = {
-  content: { type: 'space.typing.update', typing: true },
-  createdAt,
-  id: MESSAGE_ID,
-  metadata: {},
-  platform: 'whatsapp',
-  projectId: PROJECT_ID,
-  sentBy: {
-    details: {
-      resourceId: 'pho_res_00000000000000000000000001',
-      type: 'dedicated'
-    },
-    handle: HANDLE,
-    id: USER_ID,
-    kind: 'agent',
-    metadata: {},
-    platform: 'whatsapp',
-    projectId: PROJECT_ID
-  },
-  space: {
-    details: {},
-    id: SPACE_ID,
-    kind: 'direct',
-    metadata: {},
-    participantIds: [USER_ID, OTHER_USER_ID],
-    platform: 'whatsapp',
-    projectId: PROJECT_ID
-  },
-  status: 'dispatched',
-  timestamps: { dispatchedAt: createdAt },
-  updatedAt: createdAt
-} satisfies GetMessageOutput
-
-const typingAccepted = withNewField({
-  ...typing,
-  acceptance: {
-    code: 'delivery_confirmation_not_applicable',
-    message: 'Typing has no delivery confirmation.'
-  },
-  status: 'accepted',
-  timestamps: { acceptedAt, dispatchedAt: createdAt },
-  updatedAt: acceptedAt
-} as const satisfies GetMessageOutput)
-
-const PROFILE_MESSAGE_ID = 'pho_msg_00000000000000000000000002'
-
-const profileShare = {
-  ...typing,
-  content: { type: 'space.profile.share' },
-  id: PROFILE_MESSAGE_ID
-} satisfies GetMessageOutput
-
-const profileShared = withNewField({
-  ...profileShare,
-  acceptance: {
-    code: 'delivery_confirmation_not_applicable',
-    message: 'A profile share has no delivery confirmation.'
-  },
-  status: 'accepted',
-  timestamps: { acceptedAt, dispatchedAt: createdAt },
-  updatedAt: acceptedAt
-} as const satisfies GetMessageOutput)
 
 export const SPACE_USER_GOLDENS: readonly GoldenCase[] = [
   printsResponse({
@@ -185,56 +127,29 @@ export const SPACE_USER_GOLDENS: readonly GoldenCase[] = [
     schema: CreateOrGetSpaceOutputSchema,
     shows: SPACE_ID
   }),
-  // The 202 is the typing Message Photon dispatched; the CLI follows the
-  // Message its Location names until the provider accepts it.
+  // A fire-and-forget 202: the events that report the outcome are all there
+  // is to show.
   {
-    args: ['--sender-id', USER_ID, '--typing', SPACE_ID, '--yes', ...PROJECT],
-    command: 'project space typing',
-    document: typingAccepted,
+    args: [SPACE_ID, '--actor-id', USER_ID, '--yes', ...PROJECT],
+    command: 'project space mark-read',
+    document: {},
     routes: [
-      {
-        body: typing,
-        headers: { location: `${PROJECT_PATH}/messages/${MESSAGE_ID}` },
-        method: 'POST',
-        path: `${PROJECT_PATH}/spaces/${SPACE_ID}/typing`,
-        requestBody: { senderId: USER_ID, typing: true },
-        status: 202,
-        unshown: true
-      },
-      {
-        body: typingAccepted,
-        method: 'GET',
-        path: `${PROJECT_PATH}/messages/${MESSAGE_ID}`
-      }
+      { method: 'POST', path: `${READ}?actorId=${USER_ID}`, status: 202 }
     ],
-    schema: GetMessageOutputSchema,
-    shows: 'Typing has no delivery confirmation.'
+    schema: NoContentSchema,
+    shows:
+      'Photon accepted the request and finishes it in the background. A space.reads.updated or space.read.failed event reports the outcome.',
+    showsNoApiText: true
   },
-  // Like typing, the share is a Message the CLI follows until it's accepted.
+  // A 204: the Space was already read, so nothing goes on.
   {
-    args: ['--sender-id', USER_ID, SPACE_ID, '--yes', ...PROJECT],
-    command: 'project space profile share',
-    document: profileShared,
-    routes: [
-      {
-        body: profileShare,
-        headers: {
-          location: `${PROJECT_PATH}/messages/${PROFILE_MESSAGE_ID}`
-        },
-        method: 'POST',
-        path: `${PROJECT_PATH}/spaces/${SPACE_ID}/profile/share`,
-        requestBody: { senderId: USER_ID },
-        status: 202,
-        unshown: true
-      },
-      {
-        body: profileShared,
-        method: 'GET',
-        path: `${PROJECT_PATH}/messages/${PROFILE_MESSAGE_ID}`
-      }
-    ],
-    schema: GetMessageOutputSchema,
-    shows: 'A profile share has no delivery confirmation.'
+    args: [SPACE_ID, '--yes', ...PROJECT],
+    command: 'project space mark-read',
+    document: {},
+    routes: [{ method: 'POST', path: READ, status: 204 }],
+    schema: NoContentSchema,
+    shows: 'Mark a Space as read',
+    showsNoApiText: true
   },
   printsResponse({
     args: PROJECT,

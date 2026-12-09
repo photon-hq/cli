@@ -4,12 +4,25 @@ import type { GeneratedCommand, GeneratedGroup } from '../generated-command.ts'
 import { updateOAuthGrant } from './update-o-auth-grant.gen.ts'
 import { getOAuthGrant } from './get-o-auth-grant.gen.ts'
 import { getCurrentOrganization } from './get-current-organization.gen.ts'
+import { listEventTypes } from './list-event-types.gen.ts'
+import { getEventTypeSchema } from './get-event-type-schema.gen.ts'
 import { getTenDlcBrandOtp } from './get-ten-dlc-brand-otp.gen.ts'
-import { listCreditActivity } from './list-credit-activity.gen.ts'
+import { listTenDlcCampaignReviewHistory } from './list-ten-dlc-campaign-review-history.gen.ts'
+import { getOrganizationBillingAccount } from './get-organization-billing-account.gen.ts'
+import { setOrganizationBillingContact } from './set-organization-billing-contact.gen.ts'
+import { getOrganizationBillingContact } from './get-organization-billing-contact.gen.ts'
+import { listOrganizationCreditTransactions } from './list-organization-credit-transactions.gen.ts'
 import { getOrganizationCredit } from './get-organization-credit.gen.ts'
-import { getOrganizationBillingOverview } from './get-organization-billing-overview.gen.ts'
-import { previewOrganizationChange } from './preview-organization-change.gen.ts'
-import { getOrganizationTerms } from './get-organization-terms.gen.ts'
+import { getOrganizationBillingCurrentPeriod } from './get-organization-billing-current-period.gen.ts'
+import { updateOrganizationBillingDetails } from './update-organization-billing-details.gen.ts'
+import { getOrganizationBillingDetails } from './get-organization-billing-details.gen.ts'
+import { listOrganizationInvoices } from './list-organization-invoices.gen.ts'
+import { createOrganizationInvoicePaymentSession } from './create-organization-invoice-payment-session.gen.ts'
+import { getOrganizationInvoice } from './get-organization-invoice.gen.ts'
+import { getOrganizationBillingOperation } from './get-organization-billing-operation.gen.ts'
+import { listOrganizationPaymentActions } from './list-organization-payment-actions.gen.ts'
+import { previewOrganizationBillingChange } from './preview-organization-billing-change.gen.ts'
+import { getOrganizationSubscription } from './get-organization-subscription.gen.ts'
 import { retryOrganizationConnectionSync } from './retry-organization-connection-sync.gen.ts'
 import { getOrganizationConnectionStatus } from './get-organization-connection-status.gen.ts'
 import { createOrganization } from './create-organization.gen.ts'
@@ -33,17 +46,19 @@ import { getSsoSubscription } from './get-sso-subscription.gen.ts'
 import { getOrganizationSsoConfiguration } from './get-organization-sso-configuration.gen.ts'
 import { listAttachments } from './list-attachments.gen.ts'
 import { getAttachment } from './get-attachment.gen.ts'
-import { previewProjectChange } from './preview-project-change.gen.ts'
+import { listBillingPlans } from './list-billing-plans.gen.ts'
+import { getBillingPlan } from './get-billing-plan.gen.ts'
+import { previewProjectBillingChange } from './preview-project-billing-change.gen.ts'
 import { listProjectSubscriptions } from './list-project-subscriptions.gen.ts'
+import { getProjectSubscription } from './get-project-subscription.gen.ts'
+import { getProjectBillingUsage } from './get-project-billing-usage.gen.ts'
 import { checkProjectSlugAvailability } from './check-project-slug-availability.gen.ts'
 import { getProjectClosureStatus } from './get-project-closure-status.gen.ts'
+import { getEventQuerySchema } from './get-event-query-schema.gen.ts'
 import { countMessages } from './count-messages.gen.ts'
 import { sendMessage } from './send-message.gen.ts'
 import { listMessages } from './list-messages.gen.ts'
-import { markMessageRead } from './mark-message-read.gen.ts'
 import { getMessage } from './get-message.gen.ts'
-import { getMessageMetricsBackfill } from './get-message-metrics-backfill.gen.ts'
-import { getMessageMetricsSqlSchema } from './get-message-metrics-sql-schema.gen.ts'
 import { getEmailDeliveryMetrics } from './get-email-delivery-metrics.gen.ts'
 import { getEmailSendingPolicies } from './get-email-sending-policies.gen.ts'
 import { countFilteredVerificationCodes } from './count-filtered-verification-codes.gen.ts'
@@ -68,9 +83,9 @@ import { listWhatsappAccountPhoneNumbers } from './list-whatsapp-account-phone-n
 import { countSpaces } from './count-spaces.gen.ts'
 import { createOrGetSpace } from './create-or-get-space.gen.ts'
 import { listSpaces } from './list-spaces.gen.ts'
-import { shareSpaceProfile } from './share-space-profile.gen.ts'
-import { setSpaceTyping } from './set-space-typing.gen.ts'
+import { markSpaceRead } from './mark-space-read.gen.ts'
 import { getSpace } from './get-space.gen.ts'
+import { getDeveloperOtelQuerySchema } from './get-developer-otel-query-schema.gen.ts'
 import { countUsers } from './count-users.gen.ts'
 import { createOrGetUser } from './create-or-get-user.gen.ts'
 import { listUsers } from './list-users.gen.ts'
@@ -82,12 +97,25 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   updateOAuthGrant,
   getOAuthGrant,
   getCurrentOrganization,
+  listEventTypes,
+  getEventTypeSchema,
   getTenDlcBrandOtp,
-  listCreditActivity,
+  listTenDlcCampaignReviewHistory,
+  getOrganizationBillingAccount,
+  setOrganizationBillingContact,
+  getOrganizationBillingContact,
+  listOrganizationCreditTransactions,
   getOrganizationCredit,
-  getOrganizationBillingOverview,
-  previewOrganizationChange,
-  getOrganizationTerms,
+  getOrganizationBillingCurrentPeriod,
+  updateOrganizationBillingDetails,
+  getOrganizationBillingDetails,
+  listOrganizationInvoices,
+  createOrganizationInvoicePaymentSession,
+  getOrganizationInvoice,
+  getOrganizationBillingOperation,
+  listOrganizationPaymentActions,
+  previewOrganizationBillingChange,
+  getOrganizationSubscription,
   retryOrganizationConnectionSync,
   getOrganizationConnectionStatus,
   createOrganization,
@@ -111,17 +139,19 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   getOrganizationSsoConfiguration,
   listAttachments,
   getAttachment,
-  previewProjectChange,
+  listBillingPlans,
+  getBillingPlan,
+  previewProjectBillingChange,
   listProjectSubscriptions,
+  getProjectSubscription,
+  getProjectBillingUsage,
   checkProjectSlugAvailability,
   getProjectClosureStatus,
+  getEventQuerySchema,
   countMessages,
   sendMessage,
   listMessages,
-  markMessageRead,
   getMessage,
-  getMessageMetricsBackfill,
-  getMessageMetricsSqlSchema,
   getEmailDeliveryMetrics,
   getEmailSendingPolicies,
   countFilteredVerificationCodes,
@@ -146,9 +176,9 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   countSpaces,
   createOrGetSpace,
   listSpaces,
-  shareSpaceProfile,
-  setSpaceTyping,
+  markSpaceRead,
   getSpace,
+  getDeveloperOtelQuerySchema,
   countUsers,
   createOrGetUser,
   listUsers,
@@ -158,6 +188,37 @@ export const generatedCommands: readonly GeneratedCommand[] = [
 ]
 
 export const generatedGroups: readonly GeneratedGroup[] = [
+  {
+    "command": [
+      "event-type"
+    ],
+    "description": "Inspect the event types Photon sends"
+  },
+  {
+    "command": [
+      "org",
+      "10dlc",
+      "campaign",
+      "review-history"
+    ],
+    "description": "Inspect the registry's reviews of a 10DLC campaign"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "account"
+    ],
+    "description": "View the organization's billing account"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "contact"
+    ],
+    "description": "View and set who receives billing email"
+  },
   {
     "command": [
       "org",
@@ -179,9 +240,58 @@ export const generatedGroups: readonly GeneratedGroup[] = [
     "command": [
       "org",
       "billing",
-      "terms"
+      "current-period"
     ],
-    "description": "View what the organization is billed on"
+    "description": "View the organization's open billing period"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "details"
+    ],
+    "description": "View and edit what invoices print under Bill to"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "invoice"
+    ],
+    "description": "Inspect and pay the organization's invoices"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "invoice",
+      "payment-session"
+    ],
+    "description": "Get a page where a person pays an invoice"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "operation"
+    ],
+    "description": "Inspect organization billing operations"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "payment-action"
+    ],
+    "description": "List payments waiting on authentication"
+  },
+  {
+    "command": [
+      "org",
+      "billing",
+      "subscription"
+    ],
+    "description": "View the organization's own subscription"
   },
   {
     "command": [
@@ -201,17 +311,17 @@ export const generatedGroups: readonly GeneratedGroup[] = [
   {
     "command": [
       "project",
-      "closure"
+      "billing",
+      "usage"
     ],
-    "description": "Check a deleted project's cleanup"
+    "description": "View the project's metered usage this period"
   },
   {
     "command": [
       "project",
-      "metrics",
-      "backfill"
+      "closure"
     ],
-    "description": "Check the update of historical metrics"
+    "description": "Check a deleted project's cleanup"
   },
   {
     "command": [
@@ -337,14 +447,6 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "space"
     ],
     "description": "Find, create and inspect spaces"
-  },
-  {
-    "command": [
-      "project",
-      "space",
-      "profile"
-    ],
-    "description": "Share a line's profile in a space"
   },
   {
     "command": [

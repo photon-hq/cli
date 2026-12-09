@@ -82,8 +82,13 @@ const avatarUpload = withNewField({
   uploadUrl: `${STORAGE_ORIGIN}/avatar-uploads`
 } satisfies Declared<CreateAccountProfilePictureUploadOutput>)
 
+// Staging's OAuth grant clients carry registeredAt, which production doesn't
+// serve yet. Spread in, it satisfies both SDKs' types.
+const registration = { registeredAt: timestamp }
+
 const grant = {
   client: {
+    ...registration,
     id: 'client_01k9yq3m7d2c8x4v6b5n0p1r2s',
     idHost: 'globex.example.test',
     name: 'Globex Sync',

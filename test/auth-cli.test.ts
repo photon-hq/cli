@@ -505,6 +505,7 @@ describe('authentication CLI contract', () => {
     const stderr = collector()
 
     await runCli(['login', '--insecure-storage', '--json'], {
+      accountScope: accountScope(),
       browserLauncher: () => Promise.reject(new Error('no browser')),
       clock: clock(),
       configDirectory,
@@ -699,6 +700,7 @@ describe('authentication CLI contract', () => {
     temporaryDirectories.push(configDirectory)
 
     await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+      accountScope: accountScope(),
       clock: clock(),
       configDirectory,
       deviceScope: deviceScope(),
@@ -743,6 +745,167 @@ describe('authentication CLI contract', () => {
     await expect(
       readFile(join(configDirectory, 'credentials.json'), 'utf8')
     ).resolves.toContain('access-secret-never-print')
+  })
+
+  test('fails a new sign-in whose account was deleted and keeps no credentials', async () => {
+    const configDirectory = await mkdtemp(join(tmpdir(), 'photon-cli-deleted-'))
+    temporaryDirectories.push(configDirectory)
+    const account = accountScope()
+    account.get = vi.fn(() =>
+      Promise.reject(
+        new ApiError('deleted', {
+          body: { code: 'ACCOUNT_DELETED' },
+          headers: new Headers(),
+          operationId: 'getAccount',
+          status: 410
+        })
+      )
+    )
+    const stdout = collector()
+    const exitCodes: number[] = []
+
+    await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+      accountScope: account,
+      clock: clock(),
+      configDirectory,
+      deviceScope: deviceScope(),
+      now: () => wallClock,
+      platform: 'linux',
+      setExitCode: (exitCode) => exitCodes.push(exitCode),
+      stderr: collector(),
+      stdout
+    })
+
+    expect(JSON.parse(stdout.value())).toMatchObject({
+      error: {
+        code: 'ACCOUNT_DELETED',
+        message:
+          'This Photon account was deleted. Local credentials were removed.'
+      }
+    })
+    expect(exitCodes).toEqual([1])
+    await expect(
+      readFile(join(configDirectory, 'credentials.json'), 'utf8')
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  test('fails a new sign-in whose token the API rejects and whose refresh is refused, and keeps no credentials', async () => {
+    const configDirectory = await mkdtemp(join(tmpdir(), 'photon-cli-refused-'))
+    temporaryDirectories.push(configDirectory)
+    const account = accountScope()
+    account.get = vi.fn(() =>
+      Promise.reject(
+        new ApiError('unauthorized', {
+          body: { code: 'UNAUTHORIZED' },
+          headers: new Headers(),
+          operationId: 'getAccount',
+          status: 401
+        })
+      )
+    )
+    const device = deviceScope()
+    device.token = vi
+      .fn<DeviceAuthScope['token']>()
+      .mockResolvedValueOnce(tokenFixture)
+      .mockRejectedValue(
+        new ApiError('refused', {
+          body: { error: 'invalid_grant' },
+          headers: new Headers(),
+          operationId: 'deviceToken',
+          status: 400
+        })
+      )
+    const stdout = collector()
+    const exitCodes: number[] = []
+
+    await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+      accountScope: account,
+      clock: clock(),
+      configDirectory,
+      deviceScope: device,
+      now: () => wallClock,
+      platform: 'linux',
+      setExitCode: (exitCode) => exitCodes.push(exitCode),
+      stderr: collector(),
+      stdout
+    })
+
+    expect(JSON.parse(stdout.value())).toMatchObject({
+      error: { code: 'AUTH_SESSION_EXPIRED' }
+    })
+    expect(exitCodes).toEqual([4])
+    await expect(
+      readFile(join(configDirectory, 'credentials.json'), 'utf8')
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  test('keeps a new sign-in when its account read fails and the sign-in can no longer be read', async () => {
+    const configDirectory = await mkdtemp(join(tmpdir(), 'photon-cli-unread-'))
+    temporaryDirectories.push(configDirectory)
+    const account = accountScope()
+    account.get = vi.fn(async () => {
+      await writeFile(join(configDirectory, 'auth.json'), '{ not json')
+      throw new TransportError('connection refused')
+    })
+    const stdout = collector()
+    const exitCodes: number[] = []
+
+    await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+      accountScope: account,
+      clock: clock(),
+      configDirectory,
+      deviceScope: deviceScope(),
+      now: () => wallClock,
+      platform: 'linux',
+      setExitCode: (exitCode) => exitCodes.push(exitCode),
+      stderr: collector(),
+      stdout
+    })
+
+    expect(JSON.parse(stdout.value())).toMatchObject({
+      alreadyAuthenticated: false,
+      email: 'ada@example.test'
+    })
+    expect(exitCodes).toEqual([])
+  })
+
+  test('keeps a new sign-in when the account read after it is interrupted', async () => {
+    const configDirectory = await mkdtemp(join(tmpdir(), 'photon-cli-late-'))
+    temporaryDirectories.push(configDirectory)
+    const controller = new AbortController()
+    const account = accountScope()
+    account.get = vi.fn(() => {
+      const reason = new DOMException('interrupted', 'AbortError')
+      controller.abort(reason)
+      return Promise.reject(reason)
+    })
+    const stdout = collector()
+    const exitCodes: number[] = []
+
+    await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+      accountScope: account,
+      clock: clock(),
+      configDirectory,
+      deviceScope: deviceScope(),
+      now: () => wallClock,
+      platform: 'linux',
+      setExitCode: (exitCode) => exitCodes.push(exitCode),
+      signal: controller.signal,
+      stderr: collector(),
+      stdout
+    })
+
+    expect(JSON.parse(stdout.value())).toEqual({
+      alreadyAuthenticated: false,
+      apiOrigin: BUILD_CONFIG.apiOrigin,
+      email: 'ada@example.test',
+      name: 'Ada Lovelace',
+      storage: 'file'
+    })
+    expect(exitCodes).toEqual([])
+    await expect(
+      readFile(join(configDirectory, 'credentials.json'), 'utf8')
+    ).resolves.toContain('refresh-secret-never-print')
   })
 
   test('reports corrupt metadata as unavailable without overwriting it', async () => {

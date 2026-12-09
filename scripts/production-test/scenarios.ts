@@ -22,6 +22,7 @@ const ORGANIZATION_FIXED_CHARGE = 'organization_sso'
 const BILLING_ATTEMPTS = 12
 const BILLING_WAIT_MS = 10_000
 const DAY_MS = 86_400_000
+const HOUR_MS = 3_600_000
 const MILLISECONDS_PATTERN = /\.\d{3}Z$/u
 
 type JsonRecord = Record<string, unknown>
@@ -104,8 +105,8 @@ const avatarPng = (): Buffer => {
 
 const hasActiveMessaging = (json: unknown): boolean =>
   listAt(recordAt(json, 'billing'), 'subscriptions').some(
-    ({ category, status }) =>
-      category === BILLING_CATEGORY && status === 'active'
+    ({ category, standing }) =>
+      category === BILLING_CATEGORY && standing === 'active'
   )
 
 // A new project's billing is set up after the project is created. A purchase
@@ -365,15 +366,35 @@ const organization: Scenario = {
     await context.photon(['org', 'member', 'list'])
     await context.photon(['org', 'invitation', 'list'])
     await context.photon(['org', 'billing', 'payment-method', 'status'])
-    await context.photon(['org', 'billing', 'overview'])
-    await context.photon(['org', 'billing', 'credit', 'view'])
-    await context.photon(['org', 'billing', 'credit', 'activity', 'list'])
-    await context.photon(['org', 'billing', 'terms', 'view'])
+    for (const argv of [
+      ['account', 'view'],
+      ['subscription', 'view'],
+      ['credit', 'view'],
+      ['credit', 'activity', 'list'],
+      ['invoice', 'list'],
+      ['payment-action', 'list']
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: the test runs one command at a time.
+      await context.photon(['org', 'billing', ...argv])
+    }
+    // The contact write sends what the organization already has. It takes no
+    // version, so it can't be refused for a newer one.
+    const contact = await context.photon(['org', 'billing', 'contact', 'view'])
+    await context.photon([
+      'org',
+      'billing',
+      'contact',
+      'set',
+      '--recipients',
+      context.select(contact, 'recipients', (json) =>
+        JSON.stringify(fieldOf(json, 'recipients'))
+      )
+    ])
+    await context.photon(['org', 'billing', 'details', 'view'])
     await context.photon(['org', 'connection', 'view'])
     // A retry reconciles what Photon already holds, and changes nothing.
     await context.photon(['org', 'connection', 'sync'])
     await context.photon(['org', 'sso', 'subscription'])
-    await context.photon(['org', 'sso', 'refresh'])
     // The edits write the values the organization and its SSO policy already
     // have, at the versions just read, as account edit does.
     await context.writeAtReadVersion(
@@ -402,6 +423,11 @@ const organization: Scenario = {
     )
     await context.photon(['org', 'service-identity', 'list'])
     await context.photon(['org', 'service-identity', 'permission', 'list'])
+    // A new organization has no 10DLC brands or campaigns, and the use-case
+    // catalog is built into the service.
+    await context.photon(['org', '10dlc', 'brand', 'list'])
+    await context.photon(['org', '10dlc', 'campaign', 'list'])
+    await context.photon(['org', '10dlc', 'campaign', 'use-case', 'list'])
     // A preview prices a change without making it.
     await context.photon([
       'org',
@@ -622,7 +648,7 @@ const apiKeys = async (
       inOneDay()
     )
   )
-  const apiKeyId = context.value(created, 'apiKey.apiKeyId')
+  const apiKeyId = context.value(created, 'apiKeyId')
   context.defer(inProject('project', 'api-key', 'revoke', apiKeyId, '--yes'))
   const listed = await context.photon(inProject('project', 'api-key', 'list'))
   context.check(
@@ -643,9 +669,19 @@ const apiKeys = async (
     )
   )
   context.check(edited, 'the API key has its new permissions', (json) => {
-    const permissions = fieldOf(recordAt(json, 'apiKey'), 'permissions')
+    const permissions = fieldOf(json, 'permissions')
     return Array.isArray(permissions) && permissions.includes('insights:read')
   })
+  const viewed = await context.photon(
+    inProject('project', 'api-key', 'view', apiKeyId)
+  )
+  context.check(
+    viewed,
+    'the API key is shown live',
+    (json) =>
+      fieldOf(json, 'apiKeyId') === apiKeyId &&
+      fieldOf(json, 'revokedAt') === null
+  )
 }
 
 const webhooks = async (
@@ -680,6 +716,26 @@ const webhooks = async (
       apiVersion
     )
   )
+  // The public event type catalog needs no sign-in and no project.
+  const eventTypes = await context.photon([
+    'event-type',
+    'list',
+    '--api-version',
+    apiVersion
+  ])
+  const publicEventType = context.select(
+    eventTypes,
+    'a public event type',
+    (json) => listAt(json, 'eventTypes')[0]?.type
+  )
+  await context.photon([
+    'event-type',
+    'schema',
+    '--event-type',
+    publicEventType,
+    '--api-version',
+    apiVersion
+  ])
   const egress = await context.photon(webhook('egress-address', 'list'))
   context.check(
     egress,
@@ -724,22 +780,58 @@ const webhooks = async (
   await context.photon(webhook('rotate-secret', destinationId, '--yes'))
 }
 
-// A new project has no message events, so a count of them is zero.
-const metricsReads = async (
+// The developer telemetry query schema describes the tables any project's
+// telemetry has. The test's own requests can leave traces in the new
+// project's last hour, so the lists and the count check only their shape.
+const telemetryReads = async (
   context: ScenarioContext,
   inProject: (...argv: string[]) => string[]
 ): Promise<void> => {
-  const metrics = (...argv: string[]) =>
-    inProject('project', 'metrics', ...argv)
-  const schema = await context.photon(metrics('schema'))
+  const telemetry = (...argv: string[]) =>
+    inProject('project', 'telemetry', ...argv)
+  const schema = await context.photon(telemetry('schema'))
   context.check(
     schema,
-    'the metrics schema has the message_events table',
+    'the telemetry schema is scoped to the project',
+    (json) => fieldOf(json, 'projectScoped') === true
+  )
+  const range = [
+    '--from',
+    new Date(Date.now() - HOUR_MS).toISOString(),
+    '--to',
+    new Date().toISOString()
+  ]
+  const logs = await context.photon(telemetry('log', 'list', ...range))
+  context.check(logs, 'the log list has a logs array', (json) =>
+    Array.isArray(fieldOf(json, 'logs'))
+  )
+  const traces = await context.photon(telemetry('trace', 'list', ...range))
+  context.check(traces, 'the trace list has a traces array', (json) =>
+    Array.isArray(fieldOf(json, 'traces'))
+  )
+  const counted = await context.photon(
+    telemetry('query', '--sql', 'SELECT count() AS spans FROM otel_traces')
+  )
+  context.check(counted, 'the span count is one row', (json) => {
+    const rows = fieldOf(json, 'rows')
+    return Array.isArray(rows) && rows.length === 1
+  })
+}
+
+// A new project has no message events, so a count of them is zero.
+const eventsReads = async (
+  context: ScenarioContext,
+  inProject: (...argv: string[]) => string[]
+): Promise<void> => {
+  const events = (...argv: string[]) => inProject('project', 'events', ...argv)
+  const schema = await context.photon(events('schema'))
+  context.check(
+    schema,
+    'the events schema has the message_events table',
     lists('tables', 'name', 'message_events')
   )
-  await context.photon(metrics('backfill', 'view'))
   const counted = await context.photon(
-    metrics('query', '--sql', 'SELECT count() AS events FROM message_events')
+    events('query', '--sql', 'SELECT count() AS events FROM message_events')
   )
   context.check(counted, 'the new project has no message events', (json) => {
     const [row] = (fieldOf(json, 'rows') ?? []) as unknown[][]
@@ -794,14 +886,26 @@ const billing = async (
     inProject('project', 'billing', 'subscription', ...argv)
   await waitForBilling(context, inProject)
   await context.photon(inProject('project', 'billing', 'invoice', 'list'))
-  await context.photon(subscription('list'))
+  await context.photon(inProject('project', 'billing', 'usage', 'list'))
+  // The plan catalog needs no sign-in and no project.
+  await context.photon(['project', 'billing', 'plan', 'list'])
+  await context.photon(['project', 'billing', 'plan', 'view', PAID_PLAN])
+  const subscriptionId = context.select(
+    await context.photon(subscription('list')),
+    `the ${BILLING_CATEGORY} subscription's id`,
+    (json) =>
+      listAt(json, 'subscriptions').find(
+        ({ category }) => category === BILLING_CATEGORY
+      )?.id
+  )
+  await context.photon(subscription('view', subscriptionId))
   await context.photon(
     inProject(
       'project',
       'billing',
       'preview',
-      '--category',
-      BILLING_CATEGORY,
+      '--subscription-id',
+      subscriptionId,
       '--plan-code',
       PAID_PLAN
     )
@@ -1031,8 +1135,13 @@ const project: Scenario = {
       firstPass
     )
     await context.part(
-      'message metrics',
-      async () => await metricsReads(context, inProject),
+      'events',
+      async () => await eventsReads(context, inProject),
+      firstPass
+    )
+    await context.part(
+      'developer telemetry',
+      async () => await telemetryReads(context, inProject),
       firstPass
     )
     await context.part(

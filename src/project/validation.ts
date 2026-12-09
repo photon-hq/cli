@@ -14,10 +14,13 @@ import {
 import { CLI_NAME } from '../meta.ts'
 import {
   type ApiKeyPermission,
-  validateApiKeyPermissions
+  validateApiKeyPermissions,
+  validateProjectSlug
 } from './api-contract.ts'
 import type {
   AgentProfileChanges,
+  ApiKeyChanges,
+  ProjectChanges,
   ProjectFilters,
   SharedLineAssignmentInput,
   WebhookDestinationChanges,
@@ -286,6 +289,23 @@ export const validateWebhookOverlapSeconds = (
 export const validateProjectName = (value: string): string =>
   boundedText(value, 'Project name', MAX_NAME_LENGTH)
 
+export const validateProjectChanges = (input: {
+  name?: string
+  slug?: string
+}): ProjectChanges => {
+  if (input.name === undefined && input.slug === undefined) {
+    throw invalidInput('Pass --name, --slug, or both to edit the project.')
+  }
+  return {
+    ...(input.name === undefined
+      ? {}
+      : { name: validateProjectName(input.name) }),
+    ...(input.slug === undefined
+      ? {}
+      : { slug: validateProjectSlug(input.slug) })
+  }
+}
+
 export const validateEmail = (value: string): string => {
   const email = boundedText(value, 'Email', MAX_NAME_LENGTH)
   if (!z.email().safeParse(email).success) {
@@ -360,6 +380,16 @@ export const validatePlatformOperationId = (value: string): string =>
 export const validateBillingPlanCode = (value: string): string =>
   boundedText(value, 'Plan code', 64)
 
+export const MAXIMUM_PROMOTION_CODE_LENGTH = 255
+
+/** --promotion-code on a purchase, as the contract takes it: 1 to 255 characters. */
+export const validatePromotionCode = (
+  value: string | undefined
+): string | undefined =>
+  value === undefined
+    ? undefined
+    : boundedText(value, '--promotion-code', MAXIMUM_PROMOTION_CODE_LENGTH)
+
 export const validatePagination = (
   limit: number | undefined,
   pageToken: string | undefined
@@ -392,6 +422,31 @@ const validateTimestamp = (value: string, label: string): string => {
     throw invalidInput(`${label} must be a valid RFC 3339 timestamp.`)
   }
   return new Date(normalized).toISOString()
+}
+
+export const validateApiKeyChanges = (input: {
+  name?: string
+  permissions?: string[]
+}): ApiKeyChanges => {
+  const permissions =
+    input.permissions === undefined || input.permissions.length === 0
+      ? undefined
+      : input.permissions
+  if (input.name === undefined && permissions === undefined) {
+    throw invalidInput(
+      'Pass --name, --permission, or both to edit the API key.'
+    )
+  }
+  return {
+    ...(input.name === undefined
+      ? {}
+      : {
+          name: boundedText(input.name, 'API key name', MAX_API_KEY_NAME_LENGTH)
+        }),
+    ...(permissions === undefined
+      ? {}
+      : { permissions: validateApiKeyPermissions(permissions) })
+  }
 }
 
 export const validateApiKeyCreateInput = (input: {

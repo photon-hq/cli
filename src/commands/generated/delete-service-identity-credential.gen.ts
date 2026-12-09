@@ -35,19 +35,7 @@ export const deleteServiceIdentityCredential = generatedCommand({
   },
   "write": {
     "confirm": true,
-    "journal": "none",
-    "view": {
-      "arguments": [
-        "serviceIdentityId",
-        "credentialId"
-      ],
-      "command": [
-        "org",
-        "service-identity",
-        "credential",
-        "view"
-      ]
-    }
+    "journal": "natural"
   },
   call: async (api, input, options) =>
     await api.raw.organizations.deleteServiceIdentityCredential(input as Parameters<typeof api.raw.organizations.deleteServiceIdentityCredential>[0], options)

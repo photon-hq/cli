@@ -12,6 +12,7 @@ import {
 } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
 import type { AccountScope } from '../src/account/service.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'
 import { type Declared, withNewField } from './golden/support.ts'
 import {
@@ -203,7 +204,7 @@ describe('account CLI contract', () => {
     )
   })
 
-  test('edits profile names with a journaled idempotency key', async () => {
+  test('edits profile names, and takes --idempotency-key but sends no key', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = accountMocks()
     mocks.update.mockResolvedValueOnce({
@@ -230,11 +231,9 @@ describe('account CLI contract', () => {
       firstName: 'Augusta',
       lastName: null
     })
+    expect(result.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
     expect(mocks.update).toHaveBeenCalledWith(
-      {
-        body: { firstName: 'Augusta', lastName: null },
-        headers: { idempotencyKey: 'account-edit-1' }
-      },
+      { body: { firstName: 'Augusta', lastName: null } },
       undefined
     )
     const metadata = JSON.parse(
@@ -298,11 +297,9 @@ describe('account CLI contract', () => {
     expect(new Headers(storageOptions?.headers).has('authorization')).toBe(
       false
     )
+    expect(result.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
     expect(mocks.commitProfilePicture).toHaveBeenCalledWith(
-      {
-        body: { uploadId: 'upload_123' },
-        headers: { idempotencyKey: 'avatar-upload-1' }
-      },
+      { body: { uploadId: 'upload_123' } },
       undefined
     )
   })
@@ -332,10 +329,8 @@ describe('account CLI contract', () => {
       ...accountFixture,
       pictureUrl: 'https://images.example.test/default.png'
     })
-    expect(mocks.resetProfilePicture).toHaveBeenCalledWith(
-      { headers: { idempotencyKey: 'avatar-reset-1' } },
-      undefined
-    )
+    expect(forced.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(mocks.resetProfilePicture).toHaveBeenCalledWith({}, undefined)
   })
 
   test('resumes an account avatar at commit without uploading the file again', async () => {
@@ -388,7 +383,10 @@ describe('account CLI contract', () => {
     expect(mocks.commitProfilePicture).toHaveBeenCalledTimes(2)
   })
 
-  test('resumes a lost avatar commit when rerun with the same file and key, without uploading again', async () => {
+  // Photon takes no key for an account avatar commit, so a rerun can't be
+  // matched to the lost commit's record: it uploads the file again.
+  // `operation replay` still commits the recorded upload.
+  test('uploads the file again when rerun after a lost avatar commit, sending no key', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const avatarPath = join(configDirectory, 'commit-rerun.png')
     await writeFile(
@@ -416,6 +414,7 @@ describe('account CLI contract', () => {
     ]
 
     const lost = await invoke(upload('account-avatar-rerun-1'))
+    const { operationId } = jsonError(lost.stdout).error
     expect(jsonError(lost.stdout)).toMatchObject({
       error: { code: 'API_CONNECTION_ERROR', replayable: true }
     })
@@ -423,25 +422,29 @@ describe('account CLI contract', () => {
     const rerun = await invoke(upload('account-avatar-rerun-1'))
 
     expect(rerun.exitCodes).toEqual([])
-    expect(rerun.stderr).toBe('')
-    expect(mocks.createProfilePictureUpload).toHaveBeenCalledOnce()
-    expect(storageFetch).toHaveBeenCalledOnce()
+    expect(rerun.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(mocks.createProfilePictureUpload).toHaveBeenCalledTimes(2)
+    expect(storageFetch).toHaveBeenCalledTimes(2)
     expect(mocks.commitProfilePicture).toHaveBeenCalledTimes(2)
     expect(mocks.commitProfilePicture.mock.calls[1]).toEqual([
-      {
-        body: { uploadId: 'upload_123' },
-        headers: { idempotencyKey: 'account-avatar-rerun-1' }
-      },
+      { body: { uploadId: 'upload_123' } },
       undefined
     ])
     expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
-      operations: []
+      operations: [
+        expect.objectContaining({
+          kind: 'account-avatar.upload',
+          operationId,
+          replayable: true,
+          status: 'outcome-unknown'
+        })
+      ]
     })
     const ordinary = await invoke(upload('account-avatar-ordinary-1'))
     expect(rerun.stdout).toBe(ordinary.stdout)
   })
 
-  test('refuses a different file rerun with the key of a lost avatar commit', async () => {
+  test('uploads a different file rerun with the key of a lost avatar commit, and leaves the lost commit as it was', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const avatarPath = join(configDirectory, 'commit-conflict.png')
     await writeFile(
@@ -474,19 +477,13 @@ describe('account CLI contract', () => {
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01])
     )
 
-    const conflicting = await invoke(upload)
+    const rerun = await invoke(upload)
 
-    expect(conflicting.exitCodes).toEqual([2])
-    expect(jsonError(conflicting.stdout)).toMatchObject({
-      error: {
-        code: 'IDEMPOTENCY_KEY_REUSED',
-        idempotencyKey: 'account-avatar-conflict-1',
-        operationId
-      }
-    })
-    expect(mocks.createProfilePictureUpload).toHaveBeenCalledOnce()
-    expect(storageFetch).toHaveBeenCalledOnce()
-    expect(mocks.commitProfilePicture).toHaveBeenCalledOnce()
+    expect(rerun.exitCodes).toEqual([])
+    expect(rerun.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(mocks.createProfilePictureUpload).toHaveBeenCalledTimes(2)
+    expect(storageFetch).toHaveBeenCalledTimes(2)
+    expect(mocks.commitProfilePicture).toHaveBeenCalledTimes(2)
     expect(
       JSON.parse(
         (await invoke(['operation', 'view', String(operationId)])).stdout
@@ -531,7 +528,7 @@ describe('account CLI contract', () => {
     expect(mocks.commitProfilePicture).not.toHaveBeenCalled()
   })
 
-  test('replays a failed account edit with the original payload and key', async () => {
+  test('replays a failed account edit with the original payload and no key', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = accountMocks()
     mocks.update
@@ -554,12 +551,9 @@ describe('account CLI contract', () => {
     ])
     const failure = jsonError(failed.stdout)
     expect(failure).toMatchObject({
-      error: {
-        code: 'API_CONNECTION_ERROR',
-        idempotencyKey: 'account-replay-1',
-        replayable: true
-      }
+      error: { code: 'API_CONNECTION_ERROR', replayable: true }
     })
+    expect(failure.error).not.toHaveProperty('idempotencyKey')
     const operationId = String(failure.error.operationId)
 
     const replayed = await invoke(['operation', 'replay', operationId, '--yes'])
@@ -576,10 +570,7 @@ describe('account CLI contract', () => {
       firstName: 'Grace'
     })
     expect(mocks.update).toHaveBeenLastCalledWith(
-      {
-        body: { firstName: 'Grace' },
-        headers: { idempotencyKey: 'account-replay-1' }
-      },
+      { body: { firstName: 'Grace' } },
       undefined
     )
   })

@@ -27,7 +27,8 @@
 //   doesn't have, so the production test skips it.
 // - ignoredIdempotencyKey: for a write whose contract dropped
 //   Idempotency-Key because sending it again has the same effect (ADS-0003:
-//   PUT and DELETE never take one), the command keeps --idempotency-key
+//   PUT and DELETE never take one, and an idempotent PATCH shouldn't), the
+//   command keeps --idempotency-key
 //   hidden. It still parses, so scripts that pass it keep running; given, it
 //   warns and sends no key.
 // - renamed: the command's previous words, and each field's previous flag
@@ -38,6 +39,13 @@
 //
 // groups, keyed by their words: the description of each command group the
 // generated commands need where no hand-written group exists.
+//
+// removed, keyed by operationId: for an operation the contract no longer has,
+// what happens to its released command, as the release notes say it.
+// Regeneration drops a command the lock file records only when it's listed
+// here, and the check prints each one for the release notes. It fails on an
+// entry whose operation the contract still has. Remove it once the release
+// that ships the removal is out.
 //
 // withoutCommand, keyed by operationId: why a public operation has no command,
 // such as the issue that adds one. pnpm check:commands fails on a public
@@ -73,21 +81,34 @@ export interface NameTableEntry {
 export interface NameTable {
   readonly groups: Readonly<Record<string, string>>
   readonly operations: Readonly<Record<string, NameTableEntry>>
+  readonly removed?: Readonly<Record<string, string>>
   readonly withoutCommand: Readonly<Record<string, string>>
 }
 
 export const NAME_TABLE: NameTable = {
   groups: {
+    'event-type': 'Inspect the event types Photon sends',
+    'org 10dlc campaign review-history':
+      "Inspect the registry's reviews of a 10DLC campaign",
+    'org billing account': "View the organization's billing account",
+    'org billing contact': 'View and set who receives billing email',
     'org billing credit':
       "View the organization's credit balance and how it changed",
     'org billing credit activity':
       "List how the organization's credit balance changed",
-    'org billing terms': 'View what the organization is billed on',
+    'org billing current-period': "View the organization's open billing period",
+    'org billing details': 'View and edit what invoices print under Bill to',
+    'org billing invoice': "Inspect and pay the organization's invoices",
+    'org billing invoice payment-session':
+      'Get a page where a person pays an invoice',
+    'org billing operation': 'Inspect organization billing operations',
+    'org billing payment-action': 'List payments waiting on authentication',
+    'org billing subscription': "View the organization's own subscription",
     'org connection': "Check the organization's sync with Photon sign-in",
     'org service-identity permission':
       'List the permissions a Service Identity can have',
+    'project billing usage': "View the project's metered usage this period",
     'project closure': "Check a deleted project's cleanup",
-    'project metrics backfill': 'Check the update of historical metrics',
     'project platform email metrics': 'View email delivery metrics',
     'project platform email sending-policy':
       'View email sending limits and pauses',
@@ -109,7 +130,6 @@ export const NAME_TABLE: NameTable = {
     'project platform whatsapp-business account phone-number':
       'List the phone numbers on the connected WhatsApp Business account',
     'project space': 'Find, create and inspect spaces',
-    'project space profile': "Share a line's profile in a space",
     'project user': 'Find, create and inspect users',
     'project webhook egress-address':
       'List the addresses webhooks are sent from'
@@ -125,6 +145,10 @@ export const NAME_TABLE: NameTable = {
     },
     // org sso unsubscribe waits on the subscription as subscribe does.
     cancelSsoSubscription: { kind: 'hand-written' },
+    // project billing plan purchase, subscription cancel and subscription
+    // resume change the plan of the subscription that holds the category,
+    // and wait for the billing operation.
+    changeProjectSubscriptionPlan: { kind: 'hand-written' },
     // org delete runs the deletion check first: it names the blockers, or
     // the organization it would delete, and sends the check's version.
     checkOrganizationDeletion: { kind: 'hand-written' },
@@ -155,6 +179,9 @@ export const NAME_TABLE: NameTable = {
       needs: 'a throwaway organization, and each one sets up billing'
     },
     createOrganizationAvatarUpload: { kind: 'hand-written' },
+    createOrganizationInvoicePaymentSession: { kind: 'generated' },
+    // org billing payment-method setup opens the session's page in a browser.
+    createOrganizationPaymentMethodSession: { kind: 'hand-written' },
     createOrganizationSsoPortalLink: {
       command: ['org', 'sso', 'portal'],
       kind: 'generated',
@@ -171,6 +198,8 @@ export const NAME_TABLE: NameTable = {
     // credential m2m-client create prints the secret once and keeps it out of
     // the operation journal, as credential api-key create does.
     createServiceIdentityM2MClient: { kind: 'hand-written' },
+    createTenDlcBrand: { kind: 'hand-written' },
+    createTenDlcCampaign: { kind: 'hand-written' },
     createWhatsappSharedLineAssignment: { kind: 'generated' },
     // account delete names the account and asks for its email.
     deleteAccount: { kind: 'hand-written' },
@@ -197,6 +226,12 @@ export const NAME_TABLE: NameTable = {
     },
     downloadAttachment: { kind: 'hand-written' },
     getAttachment: { kind: 'generated' },
+    // Under project billing plan, beside purchase, which takes a plan's ID:
+    // the top-level billing points Photon CLI 1.0's billing commands to 1.0.
+    getBillingPlan: {
+      command: ['project', 'billing', 'plan', 'view'],
+      kind: 'generated'
+    },
     // Only an OAuth grant or a Service Identity is bound to one organization,
     // so this reads the credential, as auth status does.
     getCurrentOrganization: {
@@ -205,43 +240,85 @@ export const NAME_TABLE: NameTable = {
       needs:
         'an OAuth grant or a Service Identity credential, and the test signs in as a person'
     },
+    getDeveloperOtelQuerySchema: {
+      command: ['project', 'telemetry', 'schema'],
+      kind: 'generated'
+    },
+    getDeveloperTrace: { kind: 'hand-written' },
     getEmailDeliveryMetrics: { kind: 'generated' },
     getEmailSendingPolicies: { kind: 'generated' },
+    getEventQuerySchema: {
+      command: ['project', 'events', 'schema'],
+      kind: 'generated'
+    },
+    getEventTypeSchema: {
+      command: ['event-type', 'schema'],
+      kind: 'generated'
+    },
     getMessage: {
       kind: 'generated',
       needs: 'a Message, and project message send asks before it runs'
-    },
-    getMessageMetricsBackfill: { kind: 'generated' },
-    getMessageMetricsSqlSchema: {
-      command: ['project', 'metrics', 'schema'],
-      kind: 'generated'
     },
     getOAuthGrant: {
       command: ['account', 'oauth', 'connection', 'view'],
       kind: 'generated',
       needs: 'an OAuth connection, which a person approves in a browser'
     },
-    getOrganizationBillingOverview: {
-      command: ['org', 'billing', 'overview'],
+    getOrganizationBillingAccount: { kind: 'generated' },
+    getOrganizationBillingContact: { kind: 'generated' },
+    getOrganizationBillingCurrentPeriod: {
+      kind: 'generated',
+      needs:
+        'an organization billed by invoice; one that pays by card, as the test organization does, has no open billing period'
+    },
+    getOrganizationBillingDetails: {
+      command: ['org', 'billing', 'details', 'view'],
       kind: 'generated'
+    },
+    getOrganizationBillingOperation: {
+      kind: 'generated',
+      needs:
+        'an organization billing operation: a one-off invoice or an organization fixed-charge purchase starts one, and the test buys nothing'
     },
     getOrganizationConnectionStatus: {
       command: ['org', 'connection', 'view'],
       kind: 'generated'
     },
     getOrganizationCredit: { kind: 'generated' },
+    getOrganizationInvoice: {
+      kind: 'generated',
+      needs:
+        "an invoice, which the test organization's free plans don't reliably have"
+    },
     getOrganizationSsoConfiguration: {
       command: ['org', 'sso', 'view'],
       kind: 'generated'
     },
-    getOrganizationTerms: {
-      command: ['org', 'billing', 'terms', 'view'],
+    getOrganizationSubscription: { kind: 'generated' },
+    // api-key view takes the key's ID as its argument and refuses a full key,
+    // as revoke does.
+    getProjectApiKey: { kind: 'hand-written' },
+    // project billing operation view waits until the operation settles.
+    getProjectBillingOperation: { kind: 'hand-written' },
+    // Its response is one array, the usage of each subscription, so it's a
+    // list: text shows a row per subscription, where a view would print the
+    // array as JSON.
+    getProjectBillingUsage: {
+      columns: [
+        'category',
+        'usageCents',
+        'currency',
+        'currentPeriodStart',
+        'currentPeriodEnd'
+      ],
+      command: ['project', 'billing', 'usage', 'list'],
       kind: 'generated'
     },
     getProjectClosureStatus: {
       command: ['project', 'closure', 'view'],
       kind: 'generated'
     },
+    getProjectSubscription: { kind: 'generated' },
     getProjectWhatsappPlatform: { kind: 'generated' },
     getServiceIdentity: {
       kind: 'generated',
@@ -265,11 +342,13 @@ export const NAME_TABLE: NameTable = {
       command: ['org', 'sso', 'subscription'],
       kind: 'generated'
     },
+    getTenDlcBrand: { kind: 'hand-written' },
     getTenDlcBrandOtp: {
       command: ['org', '10dlc', 'brand', 'otp', 'view'],
       kind: 'generated',
       needs: 'a sole-proprietor 10DLC brand'
     },
+    getTenDlcCampaign: { kind: 'hand-written' },
     getUser: {
       kind: 'generated',
       needs: 'a User, and project user create asks before it runs'
@@ -287,19 +366,21 @@ export const NAME_TABLE: NameTable = {
       columns: ['id', 'filename', 'contentType', 'sizeBytes', 'createdAt'],
       kind: 'generated'
     },
-    listCreditActivity: {
-      columns: [
-        'occurredAt',
-        'kind',
-        'amountCents',
-        'currency',
-        'balanceAfterCents'
-      ],
+    listBillingPlans: {
+      command: ['project', 'billing', 'plan', 'list'],
       kind: 'generated'
     },
+    // Hand-written for the --from and --to range and filters they check
+    // before they send, and for their OTLP tables.
+    listDeveloperOtelLogs: { kind: 'hand-written' },
+    listDeveloperTraces: { kind: 'hand-written' },
     // Its contract pages the domain observations with domainPage.nextPageToken,
     // and the generator pages only a list with nextPageToken at the top.
     listEmailRecommendations: { kind: 'hand-written' },
+    listEventTypes: {
+      columns: ['type', 'audience', 'description'],
+      kind: 'generated'
+    },
     listFilteredVerificationCodes: { kind: 'generated' },
     listMessages: {
       columns: ['id', 'platform', 'status', 'createdAt'],
@@ -313,6 +394,24 @@ export const NAME_TABLE: NameTable = {
     // operations still provisioning them, so neither operation gets a
     // generated command beside them.
     listOperations: { kind: 'hand-written' },
+    // It keeps the name it had when the operation was listCreditActivity:
+    // the command still lists how the credit balance changed.
+    listOrganizationCreditTransactions: {
+      columns: [
+        'occurredAt',
+        'kind',
+        'amountCents',
+        'currency',
+        'balanceAfterCents'
+      ],
+      command: ['org', 'billing', 'credit', 'activity', 'list'],
+      kind: 'generated'
+    },
+    listOrganizationInvoices: {
+      columns: ['number', 'id', 'status', 'totalCents', 'currency', 'issuedAt'],
+      kind: 'generated'
+    },
+    listOrganizationPaymentActions: { kind: 'generated' },
     listProjectSubscriptions: { kind: 'generated' },
     listResourceFilteredVerificationCodes: {
       kind: 'generated',
@@ -330,6 +429,13 @@ export const NAME_TABLE: NameTable = {
       columns: ['id', 'platform', 'kind', 'createdAt', 'updatedAt'],
       kind: 'generated'
     },
+    listTenDlcBrands: { kind: 'hand-written' },
+    listTenDlcCampaignReviewHistory: {
+      kind: 'generated',
+      needs: 'a 10DLC campaign'
+    },
+    listTenDlcCampaigns: { kind: 'hand-written' },
+    listTenDlcCampaignUseCases: { kind: 'hand-written' },
     listUsers: {
       columns: ['id', 'platform', 'handle', 'kind', 'createdAt'],
       kind: 'generated'
@@ -343,13 +449,18 @@ export const NAME_TABLE: NameTable = {
       columns: ['id', 'handle', 'assignedPhoneNumber', 'email', 'releasedAt'],
       kind: 'generated'
     },
-    markMessageRead: {
-      command: ['project', 'message', 'mark-read'],
-      kind: 'generated'
+    // project message mark-read's replacement: Photon marks a whole Space
+    // read now, not one Message.
+    markSpaceRead: {
+      command: ['project', 'space', 'mark-read'],
+      kind: 'generated',
+      needs: 'a Space, and project space create asks before it runs'
     },
-    previewOrganizationChange: { kind: 'generated' },
-    previewProjectChange: {
+    previewOrganizationBillingChange: { kind: 'generated' },
+    // --plan-code, as project billing plan purchase names the plan.
+    previewProjectBillingChange: {
       command: ['project', 'billing', 'preview'],
+      flags: { planId: 'plan-code' },
       kind: 'generated'
     },
     // A dedicated iMessage line charges $250 a month, and its risk marks
@@ -363,9 +474,12 @@ export const NAME_TABLE: NameTable = {
       cost: 'A dedicated WhatsApp line costs $250 / line / month, on the Business plan.',
       kind: 'generated'
     },
-    // A POST that only reads. Its contract doesn't mark it read-only, so a
-    // generated command would ask before it runs.
-    queryMessageMetrics: { kind: 'hand-written' },
+    // Hand-written for --param name=value and its table of rows, as project
+    // events query has them.
+    queryDeveloperOtel: { kind: 'hand-written' },
+    // Hand-written for --param name=value, one flag per SQL placeholder, as
+    // 3.5.0 released it on project metrics query, and for its table of rows.
+    queryEvents: { kind: 'hand-written' },
     refreshOrganizationSsoConnection: {
       command: ['org', 'sso', 'refresh'],
       kind: 'generated'
@@ -391,6 +505,7 @@ export const NAME_TABLE: NameTable = {
     // org avatar reset reads the organization's version first, as upload does.
     removeOrganizationAvatar: { kind: 'hand-written' },
     resendOrganizationInvitation: { kind: 'generated' },
+    resubmitTenDlcCampaign: { kind: 'hand-written' },
     retryOrganizationConnectionSync: {
       command: ['org', 'connection', 'sync'],
       kind: 'generated'
@@ -431,8 +546,10 @@ export const NAME_TABLE: NameTable = {
       ],
       kind: 'generated'
     },
-    setSpaceTyping: { kind: 'generated' },
-    shareSpaceProfile: { kind: 'generated' },
+    setOrganizationBillingContact: {
+      command: ['org', 'billing', 'contact', 'set'],
+      kind: 'generated'
+    },
     // org sso subscribe reads the quote, shows it in its question and sends
     // it back. Its 202 leads to the subscription, whose subscribing state
     // the generated poller doesn't know.
@@ -455,7 +572,11 @@ export const NAME_TABLE: NameTable = {
       kind: 'generated',
       needs: 'an OAuth connection, which a person approves in a browser'
     },
-    updateOrganization: { kind: 'generated' },
+    updateOrganization: { ignoredIdempotencyKey: true, kind: 'generated' },
+    updateOrganizationBillingDetails: {
+      command: ['org', 'billing', 'details', 'edit'],
+      kind: 'generated'
+    },
     updateOrganizationSsoPolicy: {
       command: ['org', 'sso', 'edit'],
       flags: { ssoJitEnabled: 'jit' },
@@ -465,45 +586,50 @@ export const NAME_TABLE: NameTable = {
     // as revoke does.
     updateProjectApiKey: { kind: 'hand-written' },
     updateServiceIdentity: {
+      ignoredIdempotencyKey: true,
       kind: 'generated',
       needs:
         'a Service Identity, and the API has no way to remove one the test creates'
     },
+    updateTenDlcBrand: { kind: 'hand-written' },
+    updateTenDlcCampaign: { kind: 'hand-written' },
     uploadAttachment: { kind: 'hand-written' },
     // otp verify reads the code without echo and keeps it out of the
     // operation journal: a replay would spend an attempt on an expired code.
     verifyTenDlcBrandOtp: { kind: 'hand-written' }
   },
+  removed: {
+    getMessageMetricsBackfill:
+      '`project metrics backfill view` goes, with no replacement: the Events API has no backfill status. The old words say so and exit 2.',
+    getMessageMetricsSqlSchema:
+      "`project metrics schema` is now `project events schema`, on the Events API's getEventQuerySchema. The old words point to it and exit 2.",
+    getOrganizationBillingOverview:
+      'billing-v2 removed it. org billing overview points to org billing subscription view, and the open billing period is org billing current-period view.',
+    getOrganizationTerms:
+      'billing-v2 removed it. org billing terms view points to org billing subscription view, which shows the plan, overrides, held fixed charges and coupons.',
+    listCreditActivity:
+      'billing-v2 renamed it listOrganizationCreditTransactions. org billing credit activity list runs that operation now; its transactions replace entries.',
+    markMessageRead:
+      'The Messages API replaced it with markSpaceRead, which marks a whole Space read. `project message mark-read` goes, and its old words point to `project space mark-read <space-id>` and exit 2.',
+    previewOrganizationChange:
+      'billing-v2 renamed it previewOrganizationBillingChange. org billing preview runs that operation now.',
+    previewProjectChange:
+      'billing-v2 moved it to previewProjectBillingChange, under the project. project billing preview runs that operation now and names the subscription with --subscription-id in place of --category.',
+    setSpaceTyping:
+      'The Messages API replaced it with typing content on sendMessage. `project space typing` goes: send typing with `project message create --content \'{"type":"typing","active":true}\'`. The old words say so and exit 2.',
+    shareSpaceProfile:
+      'The Messages API replaced it with profile content on sendMessage. `project space profile share` goes: share the line\'s profile with `project message create --content \'{"type":"profile"}\'`. The old words say so and exit 2.'
+  },
   withoutCommand: {
-    createTenDlcBrand:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    createTenDlcCampaign:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    getDeveloperOtelQuerySchema:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    getDeveloperTrace:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    getTenDlcBrand:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    getTenDlcCampaign:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    listDeveloperOtelLogs:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    listDeveloperTraces:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    listTenDlcBrands:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    listTenDlcCampaignReviewHistory:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    listTenDlcCampaigns:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    listTenDlcCampaignUseCases:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    resubmitTenDlcCampaign:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    updateTenDlcBrand:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.',
-    updateTenDlcCampaign:
-      'New in public SDK 0.10.0. No CLI issue covers its command yet.'
+    addSpaceParticipant:
+      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
+    deleteMessage:
+      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
+    getSpaceParticipant:
+      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
+    removeSpaceParticipant:
+      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
+    updateSpace:
+      'New in public SDK 0.12.0. No CLI issue covers its command yet.'
   }
 }

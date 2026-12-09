@@ -36,8 +36,8 @@ export const updateOrganization = generatedCommand({
   "write": {
     "body": "required",
     "confirm": false,
-    "idempotencyKey": "Idempotency-Key",
-    "journal": "keyed"
+    "ignoredIdempotencyKey": true,
+    "journal": "natural"
   },
   call: async (api, input, options) =>
     await api.raw.organizations.updateOrganization(input as Parameters<typeof api.raw.organizations.updateOrganization>[0], options)

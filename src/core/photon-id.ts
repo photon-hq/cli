@@ -43,6 +43,7 @@ export const ID_FORMATS = {
     pattern:
       /^op_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
   },
+  message: typeId('pho_msg_'),
   // Meta's WhatsApp Business Account ID.
   metaWaba: { format: 'digits only', pattern: /^\d+$/u },
   oauthClient: {
@@ -55,7 +56,18 @@ export const ID_FORMATS = {
   project: typeId('pho_prj_'),
   resource: typeId('pho_res_'),
   serviceCredential: typeId('pho_scred_'),
+  // An OpenTelemetry span ID.
+  span: {
+    format: '16 lowercase hexadecimal characters',
+    pattern: /^[0-9a-f]{16}$/u
+  },
   tenDlcBrand: typeId('pho_brd_'),
+  tenDlcCampaign: typeId('pho_cmp_'),
+  // An OpenTelemetry trace ID.
+  trace: {
+    format: '32 lowercase hexadecimal characters',
+    pattern: /^[0-9a-f]{32}$/u
+  },
   user: typeId('pho_usr_'),
   voiceProfile: typeId('pho_vpf_'),
   webhookDestination: typeId('pho_whd_')

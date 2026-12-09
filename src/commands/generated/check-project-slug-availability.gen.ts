@@ -16,7 +16,7 @@ export const checkProjectSlugAvailability = generatedCommand({
   "operationId": "checkProjectSlugAvailability",
   "options": [
     {
-      "description": "Slug to check, exactly as the create request would send it: 1 to 63 lowercase letters, digits and single hyphens, with no hyphen at either end. A slug shorter than 3 characters is answered as too_short, with a suggestion when one is found.",
+      "description": "Slug to check, exactly as a create or update request would send it: 3 to 63 lowercase letters, digits and single hyphens, with no hyphen at either end.",
       "field": "slug",
       "in": "query",
       "name": "slug",

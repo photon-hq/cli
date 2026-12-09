@@ -1,3 +1,10 @@
+/** --promotion-code on a purchase; each command says what it takes off. */
+export const promotionCodeArg = {
+  description: 'Promotion code to redeem with the purchase',
+  toKebab: true,
+  type: 'string'
+} as const
+
 export const paginationArgs = {
   limit: {
     default: 30,

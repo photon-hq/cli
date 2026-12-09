@@ -56,18 +56,30 @@ const editArgs = {
     type: 'positional'
   },
   idempotencyKey: ignoredIdempotencyKeyArg,
+  name: {
+    description: 'New API key name',
+    type: 'string'
+  },
   permission: {
     description:
       'Permission the key keeps or gets (repeatable). The key ends up with exactly these',
     multiple: true,
-    required: true,
     type: 'string'
+  }
+} as const
+
+const viewArgs = {
+  'api-key-id': {
+    description: 'API key ID to show',
+    parse: apiKeyIdArgument,
+    type: 'positional'
   }
 } as const
 
 export type ApiKeyCreateParams = PhotonCommandParams<typeof createArgs>
 export type ApiKeyEditParams = PhotonCommandParams<typeof editArgs>
 export type ApiKeyRevokeParams = PhotonCommandParams<typeof revokeArgs>
+export type ApiKeyViewParams = PhotonCommandParams<typeof viewArgs>
 
 const listDefinition = defineWithTypes<ApiKeyListParams>()({
   description: 'List live project API keys',
@@ -92,6 +104,13 @@ const revokeDefinition = defineWithTypes<ApiKeyRevokeParams>()({
   args: revokeArgs,
   description: 'Revoke a project API key',
   name: 'revoke',
+  toKebab: true
+})
+
+const viewDefinition = defineWithTypes<ApiKeyViewParams>()({
+  args: viewArgs,
+  description: 'Show a project API key, including a revoked or expired one',
+  name: 'view',
   toKebab: true
 })
 
@@ -127,6 +146,15 @@ export const apiKeyCommand = defineWithTypes<PhotonCommandParams>()({
       lazyWithTypes<ApiKeyRevokeParams>()(
         async () => (await import('./run.ts')).runRevoke,
         revokeDefinition
+      )
+    ),
+    view: tested(
+      runs,
+      beta(
+        lazyWithTypes<ApiKeyViewParams>()(
+          async () => (await import('./run.ts')).runView,
+          viewDefinition
+        )
       )
     )
   },

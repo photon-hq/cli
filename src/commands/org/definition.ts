@@ -1,8 +1,9 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { idArgument } from '../../core/photon-id.ts'
-import { idempotencyKeyArg, yesArg } from '../args.ts'
+import { idempotencyKeyArg, ignoredIdempotencyKeyArg, yesArg } from '../args.ts'
 import { beta } from '../beta.ts'
 import { runs, skip, tested } from '../production-test.ts'
+import { paginationArgs } from '../project/args.ts'
 import type { PhotonCommandParams } from '../types.ts'
 import { orgBillingCommand } from './billing/definition.ts'
 import { orgInvitationCommand } from './invitation/definition.ts'
@@ -13,7 +14,6 @@ import { orgSsoCommand } from './sso/definition.ts'
 import { orgTenDlcCommand } from './ten-dlc/definition.ts'
 
 type OrgParams = PhotonCommandParams
-type OrgListParams = PhotonCommandParams
 type OrgShowParams = PhotonCommandParams
 type OrgClearParams = PhotonCommandParams
 
@@ -29,7 +29,7 @@ const leaveArgs = {
   yes: yesArg
 } as const
 const deleteArgs = {
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   yes: yesArg
 } as const
 const transferOwnershipArgs = {
@@ -49,10 +49,11 @@ const avatarUploadArgs = {
   idempotencyKey: idempotencyKeyArg
 } as const
 const avatarResetArgs = {
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   yes: yesArg
 } as const
 
+export type OrgListParams = PhotonCommandParams<typeof paginationArgs>
 export type OrgUseParams = PhotonCommandParams<typeof useArgs>
 export type OrgLeaveParams = PhotonCommandParams<typeof leaveArgs>
 export type OrgDeleteParams = PhotonCommandParams<typeof deleteArgs>
@@ -63,6 +64,7 @@ export type OrgAvatarUploadParams = PhotonCommandParams<typeof avatarUploadArgs>
 export type OrgAvatarResetParams = PhotonCommandParams<typeof avatarResetArgs>
 
 const listDefinition = defineWithTypes<OrgListParams>()({
+  args: paginationArgs,
   description: 'List your organizations',
   name: 'list'
 })

@@ -4,21 +4,38 @@ import { shellArgument } from '../core/presenter.ts'
 import { CLI_NAME } from '../meta.ts'
 
 interface MovedCommand {
+  /** How the old command's own options map to the new one's, when they changed. */
+  detail?: string
   from: readonly string[]
   to: readonly string[]
 }
 
+interface RemovedCommand {
+  from: readonly string[]
+  reason: string
+}
+
 // Commands that moved when project membership, OAuth clients and the payment
 // method became organization resources, when an OAuth client went to one
-// secret, and when Photon began to issue that secret with the client and show
-// its hint on the client. The old names stay for one release and only point
-// to the replacement; they never run it.
+// secret, when Photon began to issue that secret with the client and show
+// its hint on the client, when internal builds' 10DLC commands joined org
+// 10dlc, when the organization's billing overview and terms became its
+// subscription, when the Events API replaced message metrics, and when
+// internal builds' project telemetry sql became project telemetry query. The
+// old names stay for one release and only point to the replacement; they
+// never run it.
 const MOVED_COMMANDS: readonly MovedCommand[] = [
+  { from: ['account', '10dlc'], to: ['org', '10dlc'] },
   {
     from: ['account', 'billing', 'payment'],
     to: ['org', 'billing', 'payment-method']
   },
   { from: ['account', 'billing'], to: ['org', 'billing'] },
+  {
+    from: ['org', 'billing', 'overview'],
+    to: ['org', 'billing', 'subscription', 'view']
+  },
+  { from: ['org', 'billing', 'terms'], to: ['org', 'billing', 'subscription'] },
   { from: ['account', 'oauth', 'client'], to: ['org', 'oauth-client'] },
   {
     from: ['account', 'oauth', 'secret', 'create'],
@@ -50,7 +67,36 @@ const MOVED_COMMANDS: readonly MovedCommand[] = [
   },
   { from: ['project', 'invitation'], to: ['org', 'invitation'] },
   { from: ['project', 'leave'], to: ['org', 'leave'] },
-  { from: ['project', 'member'], to: ['org', 'member'] }
+  { from: ['project', 'member'], to: ['org', 'member'] },
+  { from: ['project', 'metrics'], to: ['project', 'events'] },
+  {
+    detail:
+      "--query-file's request body is flags now: pass its sql with --sql and each of its parameters with --param name=value.",
+    from: ['project', 'telemetry', 'sql'],
+    to: ['project', 'telemetry', 'query']
+  }
+]
+
+// Commands whose API went away. For one release the old names only say so,
+// and how to do the same now where Photon still can.
+const REMOVED_COMMANDS: readonly RemovedCommand[] = [
+  {
+    from: ['project', 'message', 'mark-read'],
+    reason: `Photon's Messages API no longer marks one Message read. Mark its Space read instead: ${CLI_NAME} project space mark-read <space-id>`
+  },
+  {
+    from: ['project', 'metrics', 'backfill'],
+    reason:
+      'The Events API has no backfill status, so this command has no replacement.'
+  },
+  {
+    from: ['project', 'space', 'profile'],
+    reason: `Photon's Spaces API no longer shares a line's profile. Send it as a Message instead: ${CLI_NAME} project message create --space-id <space-id> --sender-id <agent-user-id> --content '{"type":"profile"}'`
+  },
+  {
+    from: ['project', 'space', 'typing'],
+    reason: `Photon's Spaces API no longer sets typing. Send it as a Message instead: ${CLI_NAME} project message create --space-id <space-id> --sender-id <agent-user-id> --content '{"type":"typing","active":true}'`
+  }
 ]
 
 const CAPITAL = /[A-Z]/gu
@@ -192,19 +238,26 @@ export const renamedWarning = (
 ): string => `"${command(from)}" is now "${command(to)}".`
 
 // Returns the pointer error for an old command name, or undefined when the
-// arguments do not name a moved command. The longest matching name wins. The
-// replacement keeps the global options the user gave, so it acts on the same
-// organization and project, and leaves out the command's own options, so a
-// --yes is never carried over.
+// arguments do not name a moved or removed command. The longest matching name
+// wins. The replacement keeps the global options the user gave, so it acts on
+// the same organization and project, and leaves out the command's own options,
+// so a --yes is never carried over.
 export const movedCommandError = (
   args: readonly string[]
 ): CliError | undefined => {
   const words = commandWords(args)
-  const moved = MOVED_COMMANDS.filter(({ from }) => startsWith(words, from))
+  const moved = [...MOVED_COMMANDS, ...REMOVED_COMMANDS]
+    .filter(({ from }) => startsWith(words, from))
     .sort((left, right) => right.from.length - left.from.length)
     .at(0)
   if (moved === undefined) {
     return
+  }
+  if ('reason' in moved) {
+    return new CliError('COMMAND_REMOVED', `"${command(words)}" was removed.`, {
+      detail: moved.reason,
+      exitCode: 2
+    })
   }
   const replacement = [
     ...moved.to,
@@ -215,6 +268,7 @@ export const movedCommandError = (
     'COMMAND_MOVED',
     `"${command(moved.from)}" moved to "${command(moved.to)}".`,
     {
+      ...(moved.detail === undefined ? {} : { detail: moved.detail }),
       exitCode: 2,
       next: [{ description: 'Use the new command', run: command(replacement) }]
     }

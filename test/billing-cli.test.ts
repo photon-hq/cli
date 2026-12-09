@@ -50,7 +50,11 @@ const invoice = {
 const preview = {
   balanceAfterCents: null,
   change: {
-    quote: { amount: '220', currency: 'USD', currentPeriodEnd: timestamp },
+    quote: {
+      currency: 'USD',
+      currentPeriodEnd: timestamp,
+      unitAmountCentsDecimal: '220'
+    },
     type: 'fixed_charge'
   },
   dueLater: { currency: 'USD', lines: [], totalCents: 0 },
@@ -63,14 +67,24 @@ const preview = {
 
 const COLUMN_GAP = /\s{2,}/u
 const FIXED_CHARGE = '{"fixedChargeCode":"organization_sso","increment":1}'
+const SUBSCRIPTION = 'sub_pho_prj_00000000000000000000000001_messaging'
 
 // What each command reads, below /v1/organizations/<id>/billing.
 const ORGANIZATION_COMMANDS = [
   {
-    argv: ['org', 'billing', 'overview'],
-    body: { currentPeriod: null, entitlementsVersion: 1, subscription: null },
+    argv: ['org', 'billing', 'current-period', 'view'],
+    body: {
+      currency: 'USD',
+      estimatedTotalCents: 0,
+      organizationId: OWNER,
+      periodEnd: '2026-08-31T00:00:00.000Z',
+      periodStart: '2026-08-01T00:00:00.000Z',
+      transferBalanceCents: 0,
+      usageCents: 0,
+      usageLimitCents: null
+    },
     method: 'GET',
-    path: ''
+    path: '/current-period'
   },
   {
     argv: ['org', 'billing', 'credit', 'view'],
@@ -79,10 +93,15 @@ const ORGANIZATION_COMMANDS = [
     path: '/credit'
   },
   {
-    argv: ['org', 'billing', 'terms', 'view'],
-    body: { subscription: null, timeZone: 'America/Los_Angeles' },
+    argv: ['org', 'billing', 'contact', 'view'],
+    body: {
+      effectiveEmails: ['billing@example.com'],
+      recipients: [{ email: 'billing@example.com', type: 'email' }],
+      source: 'billing_contact',
+      updatedAt: timestamp
+    },
     method: 'GET',
-    path: '/terms'
+    path: '/contact'
   },
   {
     argv: ['org', 'billing', 'preview', '--fixed-charge', FIXED_CHARGE],
@@ -159,22 +178,6 @@ const run = async (
   return { exitCodes, requests, stdout: stdout.value() }
 }
 
-const projectBody = (projectId: string) => ({
-  agentProfile: {
-    avatarUrl: 'https://images.example.test/avatar.png',
-    firstName: 'Ada',
-    lastName: null
-  },
-  billingInitialization: 'completed',
-  createdAt: timestamp,
-  deletedAt: null,
-  name: 'Acme Support',
-  organizationId: OWNER,
-  projectId,
-  slug: 'acme-support',
-  updatedAt: timestamp
-})
-
 describe.each(SOURCES)('with the organization from the %s', (source) => {
   const organizationId = ORGANIZATIONS[source]
   const flags = source === 'flag' ? ['--org', organizationId] : []
@@ -221,23 +224,22 @@ describe.each(SOURCES)('with the project from the %s', (source) => {
     expect(result.requests).toEqual([route])
   })
 
-  test("project billing preview reads its project, then previews in the project's organization", async () => {
-    const read = `GET /v1/projects/${projectId}`
-    const route = `POST /v1/organizations/${OWNER}/billing/projects/${projectId}/preview`
+  test('project billing preview previews in its project', async () => {
+    const route = `POST /v1/projects/${projectId}/billing/preview`
     const result = await run(
       [
         'project',
         'billing',
         'preview',
-        '--category',
-        'messaging',
+        '--subscription-id',
+        SUBSCRIPTION,
         '--fixed-charge',
         FIXED_CHARGE,
         ...flags,
         '--json'
       ],
       {
-        answers: { [read]: projectBody(projectId), [route]: preview },
+        answers: { [route]: preview },
         cwd: await folderFor(source),
         env
       }
@@ -245,14 +247,14 @@ describe.each(SOURCES)('with the project from the %s', (source) => {
 
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual(preview)
-    expect(result.requests).toEqual([read, route])
+    expect(result.requests).toEqual([route])
   })
 })
 
 describe("project billing preview's body", () => {
   const PREVIEW = ['project', 'billing', 'preview', '--project', PROJECTS.flag]
   const SHAPES =
-    'Give --category and --fixed-charge (optionally --promotion-code); or --category and --plan-code (optionally --additions, --promotion-code). Or give the whole body with --input.'
+    'Give --fixed-charge and --subscription-id (optionally --promotion-code, --type fixed_charge); or --plan-code and --subscription-id (optionally --additions, --promotion-code, --type plan_change). Or give the whole body with --input.'
   const refusal = (detail: string) => ({
     error: { code: 'ARGUMENT_VALIDATION', detail },
     exitCodes: [2],
@@ -270,8 +272,8 @@ describe("project billing preview's body", () => {
   test('is one of its shapes, or it fails before any request, naming both', async () => {
     expect(
       await runPreview([
-        '--category',
-        'messaging',
+        '--subscription-id',
+        SUBSCRIPTION,
         '--plan-code',
         'messaging_pro',
         '--fixed-charge',
@@ -280,10 +282,20 @@ describe("project billing preview's body", () => {
     ).toMatchObject(refusal(SHAPES))
     expect(
       await runPreview([
-        '--category',
-        'messaging',
+        '--subscription-id',
+        SUBSCRIPTION,
         '--promotion-code',
         'SAVE10'
+      ])
+    ).toMatchObject(refusal(SHAPES))
+    expect(
+      await runPreview([
+        '--subscription-id',
+        SUBSCRIPTION,
+        '--type',
+        'plan_change',
+        '--fixed-charge',
+        FIXED_CHARGE
       ])
     ).toMatchObject(refusal(SHAPES))
   })
@@ -294,16 +306,76 @@ describe("project billing preview's body", () => {
     await writeFile(
       file,
       JSON.stringify({
-        category: 'messaging',
         fixedCharge: { fixedChargeCode: 'organization_sso', increment: 1 },
-        planCode: 'messaging_pro'
+        planId: 'messaging_pro',
+        subscriptionId: SUBSCRIPTION
       })
     )
     expect(await runPreview(['--input', file], cwd)).toMatchObject(
       refusal(
-        'The --input body must have the fields of one of its shapes: category and fixedCharge (optionally promotionCode); or category and planCode (optionally additions, promotionCode).'
+        'The --input body must have the fields of one of its shapes: fixedCharge and subscriptionId and type fixed_charge (optionally promotionCode); or planId and subscriptionId and type plan_change (optionally additions, promotionCode).'
       )
     )
+  })
+})
+
+describe("project billing preview's discriminator", () => {
+  test('is the shape the flags fit, so --type can be left out', async () => {
+    const route = `POST /v1/projects/${PROJECTS.flag}/billing/preview`
+    const sent: unknown[] = []
+    const authenticated = await createAuthenticatedConfig('user_ada', BASE_URL)
+    const exitCodes: number[] = []
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init)
+      expect(`${request.method} ${new URL(request.url).pathname}`).toBe(route)
+      sent.push(await request.json())
+      return Response.json(preview)
+    }
+    for (const change of [
+      ['--plan-code', 'messaging_pro'],
+      ['--fixed-charge', FIXED_CHARGE]
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each change runs in turn.
+      await runCli(
+        [
+          'project',
+          'billing',
+          'preview',
+          '--subscription-id',
+          SUBSCRIPTION,
+          ...change,
+          '--project',
+          PROJECTS.flag,
+          '--json'
+        ],
+        {
+          baseUrl: BASE_URL,
+          configDirectory: authenticated.configDirectory,
+          cwd: await folderFor('flag'),
+          deviceScope: unusedDeviceScope(),
+          env: {},
+          fetch,
+          now: () => TEST_NOW,
+          platform: 'linux',
+          setExitCode: (exitCode) => exitCodes.push(exitCode),
+          stderr: collector(),
+          stdout: collector()
+        }
+      )
+    }
+    expect(exitCodes).toEqual([])
+    expect(sent).toEqual([
+      {
+        planId: 'messaging_pro',
+        subscriptionId: SUBSCRIPTION,
+        type: 'plan_change'
+      },
+      {
+        fixedCharge: { fixedChargeCode: 'organization_sso', increment: 1 },
+        subscriptionId: SUBSCRIPTION,
+        type: 'fixed_charge'
+      }
+    ])
   })
 })
 
@@ -325,15 +397,13 @@ describe('project billing subscription list', () => {
           [route]: {
             subscriptions: [
               {
-                baseAmountCents: 25_000,
                 category: 'messaging',
-                categoryDisplayName: 'Messaging & Voice',
-                currency: 'USD',
-                minimumCommitment: null,
-                planCode: 'messaging_business',
-                planName: 'Messaging Business',
-                status: 'active',
-                tierDisplayName: 'Business'
+                entitlements: [],
+                id: SUBSCRIPTION,
+                planId: 'messaging_business',
+                scheduledPlanChange: null,
+                standing: 'active',
+                subject: { projectId: PROJECTS.flag, type: 'project' }
               }
             ]
           }
@@ -347,22 +417,8 @@ describe('project billing subscription list', () => {
     expect(
       result.stdout.split('\n').map((line) => line.trim().split(COLUMN_GAP))
     ).toEqual([
-      [
-        'BASE AMOUNT CENTS',
-        'CATEGORY',
-        'CURRENCY',
-        'PLAN CODE',
-        'PLAN NAME',
-        'STATUS'
-      ],
-      [
-        '25000',
-        'messaging',
-        'USD',
-        'messaging_business',
-        'Messaging Business',
-        'active'
-      ],
+      ['CATEGORY', 'ID', 'PLAN ID', 'STANDING'],
+      ['messaging', SUBSCRIPTION, 'messaging_business', 'active'],
       ['']
     ])
   })

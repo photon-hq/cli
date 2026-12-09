@@ -8,7 +8,7 @@ import type {
   CreateOrganizationAvatarUploadOutput,
   CreateOrganizationInvitationInput,
   CreateOrganizationInvitationOutput,
-  CreateOrganizationPaymentMethodCheckoutOutput,
+  CreateOrganizationPaymentMethodSessionOutput,
   CreateServiceIdentityApiKeyOutput,
   CreateServiceIdentityM2MClientOutput,
   GetOrganizationOutput,
@@ -37,6 +37,12 @@ import type {
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { type AvatarFile, uploadAvatarFile } from '../core/avatar.ts'
 import { CliError } from '../core/errors.ts'
+import {
+  findInPages,
+  type PaginationOptions,
+  type PaginationProtocol,
+  paginateEnvelope
+} from '../core/pagination.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
 import { normalizeSdkError, responseBody } from '../core/sdk-error.ts'
 import type { KnownEnumValue } from '../core/validation.ts'
@@ -44,8 +50,12 @@ import { CLI_NAME } from '../meta.ts'
 
 export type OrganizationScope = PhotonNamespaces['organizations']
 
+type Organization =
+  NonNullable<ListOrganizationsOutput>['organizations'][number]
 export type OrganizationMember =
   NonNullable<ListOrganizationMembersOutput>['members'][number]
+type OrganizationInvitation =
+  NonNullable<ListOrganizationInvitationsOutput>['invitations'][number]
 export type OrganizationInvitationRole = KnownEnumValue<
   CreateOrganizationInvitationInput['body']['role']
 >
@@ -173,6 +183,19 @@ const selectPaymentStatus = (
   response: result
 })
 
+// The largest pageSize the organization lists accept.
+const ORGANIZATION_PAGE_SIZE_LIMIT = 100
+
+const paginationProtocol = (subject: string): PaginationProtocol => ({
+  error: (message) => new CliError('API_PROTOCOL_ERROR', message),
+  subject
+})
+
+const pageQuery = (pageSize: number, pageToken: string | undefined) => ({
+  pageSize,
+  ...(pageToken === undefined ? {} : { pageToken })
+})
+
 const memberNotFound = (organizationId: string, accountId: string): CliError =>
   new CliError(
     'ORGANIZATION_MEMBER_NOT_FOUND',
@@ -203,12 +226,41 @@ export class OrganizationService {
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   }
 
-  async list(): Promise<NonNullable<ListOrganizationsOutput>> {
-    return responseBody(
-      await this.#execute((options) =>
-        this.#scope.listOrganizations({}, options)
-      )
+  // Each page names the organizations on it that the caller owns, so the
+  // pages' lists are joined; the other fields describe the whole account.
+  async list(
+    pagination: PaginationOptions
+  ): Promise<NonNullable<ListOrganizationsOutput>> {
+    const owned = new Set<string>()
+    let acquisitionQuestionnaireExempt = false
+    const result = await paginateEnvelope<'organizations', Organization>(
+      {
+        ...pagination,
+        itemKey: 'organizations',
+        maximumPageSize: ORGANIZATION_PAGE_SIZE_LIMIT,
+        request: async (pageSize, pageToken) => {
+          const page = responseBody(
+            await this.#execute((options) =>
+              this.#scope.listOrganizations(
+                { query: pageQuery(pageSize, pageToken) },
+                options
+              )
+            )
+          )
+          ;({ acquisitionQuestionnaireExempt } = page)
+          for (const organizationId of page.ownedOrganizationIds) {
+            owned.add(organizationId)
+          }
+          return page
+        }
+      },
+      paginationProtocol('organization')
     )
+    return {
+      ...result,
+      acquisitionQuestionnaireExempt,
+      ownedOrganizationIds: [...owned]
+    }
   }
 
   async get(
@@ -236,16 +288,11 @@ export class OrganizationService {
 
   async close(
     organizationId: string,
-    expectedVersion: string,
-    idempotencyKey: string = randomUUID()
+    expectedVersion: string
   ): Promise<CloseOrganizationOutput> {
     return await this.#execute((options) =>
       this.#scope.closeOrganization(
-        {
-          body: { expectedVersion },
-          headers: { idempotencyKey },
-          path: { organizationId }
-        },
+        { body: { expectedVersion }, path: { organizationId } },
         options
       )
     )
@@ -289,16 +336,11 @@ export class OrganizationService {
 
   async removeAvatar(
     organizationId: string,
-    expectedVersion: string,
-    idempotencyKey: string = randomUUID()
+    expectedVersion: string
   ): Promise<RemoveOrganizationAvatarOutput> {
     return await this.#execute((options) =>
       this.#scope.removeOrganizationAvatar(
-        {
-          body: { expectedVersion },
-          headers: { idempotencyKey },
-          path: { organizationId }
-        },
+        { body: { expectedVersion }, path: { organizationId } },
         options
       )
     )
@@ -464,28 +506,48 @@ export class OrganizationService {
   }
 
   async listMembers(
-    organizationId: string
+    organizationId: string,
+    pagination: PaginationOptions
   ): Promise<NonNullable<ListOrganizationMembersOutput>> {
-    return responseBody(
-      await this.#execute((options) =>
-        this.#scope.listOrganizationMembers(
-          { path: { organizationId } },
-          options
-        )
-      )
+    return await paginateEnvelope<'members', OrganizationMember>(
+      {
+        ...pagination,
+        itemKey: 'members',
+        maximumPageSize: ORGANIZATION_PAGE_SIZE_LIMIT,
+        request: (pageSize, pageToken) =>
+          this.#listMembersPage(organizationId, pageSize, pageToken)
+      },
+      paginationProtocol('organization member')
     )
   }
 
   // Membership changes are guarded by the member's version, so read the
-  // current active membership before changing it.
+  // current active membership before changing it. The API has no read for
+  // one member, so this reads the member pages until it finds the account.
   async getActiveMember(
     organizationId: string,
     accountId: string
   ): Promise<OrganizationMember> {
-    const { members } = await this.listMembers(organizationId)
-    const member = members.find(
-      (candidate) =>
-        candidate.accountId === accountId && candidate.status === 'active'
+    const member = await findInPages<OrganizationMember>(
+      {
+        match: (candidate) =>
+          candidate.accountId === accountId && candidate.status === 'active',
+        pageSize: ORGANIZATION_PAGE_SIZE_LIMIT,
+        request: async (pageSize, pageToken) => {
+          const page = await this.#listMembersPage(
+            organizationId,
+            pageSize,
+            pageToken
+          )
+          return {
+            items: page.members,
+            ...(page.nextPageToken === undefined
+              ? {}
+              : { nextPageToken: page.nextPageToken })
+          }
+        }
+      },
+      paginationProtocol('organization member')
     )
     if (member === undefined) {
       throw memberNotFound(organizationId, accountId)
@@ -497,14 +559,12 @@ export class OrganizationService {
     organizationId: string,
     accountId: string,
     role: AssignableOrganizationRole,
-    expectedVersion: string,
-    idempotencyKey: string = randomUUID()
+    expectedVersion: string
   ): Promise<UpdateOrganizationMemberRoleOutput> {
     return await this.#execute((options) =>
       this.#scope.updateOrganizationMemberRole(
         {
           body: { expectedVersion, role },
-          headers: { idempotencyKey },
           path: { memberAccountId: accountId, organizationId }
         },
         options
@@ -567,14 +627,12 @@ export class OrganizationService {
   async removeMember(
     organizationId: string,
     accountId: string,
-    expectedVersion: string,
-    idempotencyKey: string = randomUUID()
+    expectedVersion: string
   ): Promise<RemoveOrganizationMemberOutput> {
     return await this.#execute((options) =>
       this.#scope.removeOrganizationMember(
         {
           body: { expectedVersion },
-          headers: { idempotencyKey },
           path: { memberAccountId: accountId, organizationId }
         },
         options
@@ -618,15 +676,28 @@ export class OrganizationService {
   }
 
   async listInvitations(
-    organizationId: string
+    organizationId: string,
+    pagination: PaginationOptions
   ): Promise<NonNullable<ListOrganizationInvitationsOutput>> {
-    return responseBody(
-      await this.#execute((options) =>
-        this.#scope.listOrganizationInvitations(
-          { path: { organizationId } },
-          options
-        )
-      )
+    return await paginateEnvelope<'invitations', OrganizationInvitation>(
+      {
+        ...pagination,
+        itemKey: 'invitations',
+        maximumPageSize: ORGANIZATION_PAGE_SIZE_LIMIT,
+        request: async (pageSize, pageToken) =>
+          responseBody(
+            await this.#execute((options) =>
+              this.#scope.listOrganizationInvitations(
+                {
+                  path: { organizationId },
+                  query: pageQuery(pageSize, pageToken)
+                },
+                options
+              )
+            )
+          )
+      },
+      paginationProtocol('organization invitation')
     )
   }
 
@@ -686,14 +757,34 @@ export class OrganizationService {
 
   async createPaymentCheckout(
     organizationId: string
-  ): Promise<CreateOrganizationPaymentMethodCheckoutOutput> {
-    const result = await this.#execute((options) =>
-      this.#scope.billing.createOrganizationPaymentMethodCheckout(
-        { path: { organizationId } },
-        options
+  ): Promise<NonNullable<CreateOrganizationPaymentMethodSessionOutput>> {
+    const result = responseBody(
+      await this.#execute((options) =>
+        this.#scope.billing.createOrganizationPaymentMethodSession(
+          { path: { organizationId } },
+          options
+        )
       )
     )
-    return { ...result, checkoutUrl: checkoutUrl(result.checkoutUrl) }
+    return { ...result, url: checkoutUrl(result.url) }
+  }
+
+  async #listMembersPage(
+    organizationId: string,
+    pageSize: number,
+    pageToken: string | undefined
+  ): Promise<NonNullable<ListOrganizationMembersOutput>> {
+    return responseBody(
+      await this.#execute((options) =>
+        this.#scope.listOrganizationMembers(
+          {
+            path: { organizationId },
+            query: pageQuery(pageSize, pageToken)
+          },
+          options
+        )
+      )
+    )
   }
 
   async #execute<Result>(

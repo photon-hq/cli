@@ -6,9 +6,9 @@ import { listenForInterrupt } from './core/interrupt.ts'
 import {
   CliOutput,
   outputOptionsFromArgs,
+  recordWriteFailure,
   writeFailureSurfaced
 } from './core/output.ts'
-import { isTerminal } from './core/terminal.ts'
 import { runCli } from './main.ts'
 import { buildTelemetry } from './telemetry/build.ts'
 import {
@@ -21,7 +21,7 @@ let reportedWriteFailure = false
 
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code === 'EIO' && isTerminal(stream)) {
+    if (!recordWriteFailure(stream, error)) {
       return
     }
     process.exitCode ||= 1

@@ -14,7 +14,15 @@ export const createOrGetSpace = generatedCommand({
   "operationId": "createOrGetSpace",
   "options": [
     {
-      "description": "Canonical Photon User IDs from this project and platform. iMessage uses the first participant as creator when a new chat is needed; remaining order is ignored. Other platforms ignore all participant order. Counts: iMessage 2-1000; both WhatsApp platforms exactly 2; email 1-51; SMS 2-9. Every Space requires a currently project-owned Agent.",
+      "description": "Project-owned Agent User ID that performs the operation. When omitted, Photon infers the executing line from the Space participants.",
+      "field": "actorId",
+      "in": "query",
+      "name": "actor-id",
+      "pattern": "^pho_usr_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+      "type": "string"
+    },
+    {
+      "description": "Canonical Photon User IDs from this project and platform, in any order. Counts: iMessage 2-1000; both WhatsApp platforms and Telegram exactly 2; email 1-51; SMS 2-9. Every Space requires a currently project-owned Agent. Use the optional actorId query parameter to select which project-owned Agent creates the Space when multiple lines participate.",
       "field": "participantIds",
       "in": "body",
       "name": "participant-ids",
@@ -43,6 +51,12 @@ export const createOrGetSpace = generatedCommand({
     "kind": "project"
   },
   "write": {
+    "async": {
+      "events": [
+        "space.created",
+        "space.create.failed"
+      ]
+    },
     "body": "required",
     "confirm": true,
     "idempotencyKey": "Idempotency-Key",

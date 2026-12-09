@@ -61,8 +61,7 @@ export const updateServiceIdentity = generatedCommand({
   "write": {
     "body": "required",
     "confirm": false,
-    "idempotencyKey": "Idempotency-Key",
-    "journal": "keyed"
+    "journal": "natural"
   },
   call: async (api, input, options) =>
     await api.raw.organizations.updateServiceIdentity(input as Parameters<typeof api.raw.organizations.updateServiceIdentity>[0], options)

@@ -3,7 +3,7 @@ import { idArgument } from '../../../core/photon-id.ts'
 import { idempotencyKeyArg, yesArg } from '../../args.ts'
 import { expectError, runs, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
-import { paginationArgs } from '../args.ts'
+import { paginationArgs, promotionCodeArg } from '../args.ts'
 
 type BillingParams = PhotonCommandParams
 type BillingOverviewParams = PhotonCommandParams
@@ -24,10 +24,15 @@ const purchaseArgs = {
   },
   idempotencyKey: idempotencyKeyArg,
   planCode: {
-    description: 'Plan code to purchase',
+    description: 'Plan to purchase, by the ID project billing plan list shows',
     required: true,
     toKebab: true,
     type: 'string'
+  },
+  promotionCode: {
+    ...promotionCodeArg,
+    description:
+      'Promotion code to redeem with the plan. Only an upgrade or a first plan can carry one'
   },
   yes: yesArg
 } as const

@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type {
   CreateAccountProfilePictureUploadOutput,
-  CreateOrganizationPaymentMethodCheckoutOutput,
+  CreateOrganizationPaymentMethodSessionOutput,
   GetAccountOutput,
   GetOrganizationPaymentMethodOutput
 } from '@photon-ai/api'
@@ -49,7 +49,6 @@ const accountResponse = {
 } satisfies Declared<GetAccountOutput>
 
 const paymentMethodStatus = {
-  agreement: { kind: 'self_serve' },
   cardOnFile: true,
   paymentMethod: withNewField({
     brand: 'visa',
@@ -58,8 +57,7 @@ const paymentMethodStatus = {
     last4: '4242'
   } satisfies NonNullable<
     NonNullable<Declared<GetOrganizationPaymentMethodOutput>>['paymentMethod']
-  >),
-  purchaseRefusal: null
+  >)
 } satisfies Declared<GetOrganizationPaymentMethodOutput>
 
 const readJsonBody = async (request: IncomingMessage): Promise<unknown> => {
@@ -148,7 +146,7 @@ describe('generated account SDK integration', () => {
         }
         if (
           request.url ===
-            '/v1/organizations/pho_org_00000000000000000000000001/billing/checkout' &&
+            '/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method/sessions' &&
           request.method === 'POST'
         ) {
           checkouts += 1
@@ -165,9 +163,13 @@ describe('generated account SDK integration', () => {
             )
             return
           }
-          writeJson(response, {
-            checkoutUrl: 'https://checkout.example.test/session_sdk'
-          } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
+          writeJson(
+            response,
+            {
+              url: 'https://checkout.example.test/session_sdk'
+            } satisfies Declared<CreateOrganizationPaymentMethodSessionOutput>,
+            201
+          )
           return
         }
         writeJson(response, { error: 'not_found' })
@@ -219,30 +221,9 @@ describe('generated account SDK integration', () => {
       return JSON.parse(stdout.value()) as unknown
     }
 
-    await invoke([
-      'account',
-      'edit',
-      '--first-name',
-      'Grace',
-      '--idempotency-key',
-      'account-sdk-edit'
-    ])
-    await invoke([
-      'account',
-      'avatar',
-      'upload',
-      avatarPath,
-      '--idempotency-key',
-      'account-sdk-avatar'
-    ])
-    await invoke([
-      'account',
-      'avatar',
-      'reset',
-      '--yes',
-      '--idempotency-key',
-      'account-sdk-reset'
-    ])
+    await invoke(['account', 'edit', '--first-name', 'Grace'])
+    await invoke(['account', 'avatar', 'upload', avatarPath])
+    await invoke(['account', 'avatar', 'reset', '--yes'])
     const paymentStatus = await invoke([
       'org',
       'billing',
@@ -263,7 +244,6 @@ describe('generated account SDK integration', () => {
 
     expect(paymentStatus).toEqual({
       addedByNewerApi: 'not in this SDK yet',
-      agreement: { kind: 'self_serve' },
       cardOnFile: true,
       paymentMethod: {
         addedByNewerApi: 'not in this SDK yet',
@@ -271,42 +251,37 @@ describe('generated account SDK integration', () => {
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      },
-      purchaseRefusal: null
+      }
     })
 
     // org billing isn't a journaled operation, so the CLI sends no key of its
     // own: the SDK makes one for the checkout and keeps it for its retry.
     const [checkoutKey] = requests
-      .filter(({ url }) => url?.endsWith('/billing/checkout'))
+      .filter(({ url }) => url?.endsWith('/billing/payment-method/sessions'))
       .map(({ idempotencyKey }) => idempotencyKey)
     expect(checkoutKey).toMatch(UUID_PATTERN)
     expect(requests).toEqual([
       {
         authorization: 'Bearer project-access-token',
         body: { firstName: 'Grace' },
-        idempotencyKey: 'account-sdk-edit',
         method: 'PATCH',
         url: '/v1/account'
       },
       {
         authorization: 'Bearer project-access-token',
         body: { contentType: 'image/png' },
-        idempotencyKey: 'account-sdk-avatar:upload',
         method: 'POST',
         url: '/v1/account/profile-picture/uploads'
       },
       {
         authorization: 'Bearer project-access-token',
         body: { uploadId: 'pho_upl_00000000000000000000000000' },
-        idempotencyKey: 'account-sdk-avatar',
         method: 'PUT',
         url: '/v1/account/profile-picture'
       },
       {
         authorization: 'Bearer project-access-token',
         body: undefined,
-        idempotencyKey: 'account-sdk-reset',
         method: 'DELETE',
         url: '/v1/account/profile-picture'
       },
@@ -321,14 +296,14 @@ describe('generated account SDK integration', () => {
         body: undefined,
         idempotencyKey: checkoutKey,
         method: 'POST',
-        url: '/v1/organizations/pho_org_00000000000000000000000001/billing/checkout'
+        url: '/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method/sessions'
       },
       {
         authorization: 'Bearer project-access-token',
         body: undefined,
         idempotencyKey: checkoutKey,
         method: 'POST',
-        url: '/v1/organizations/pho_org_00000000000000000000000001/billing/checkout'
+        url: '/v1/organizations/pho_org_00000000000000000000000001/billing/payment-method/sessions'
       }
     ])
     expect(storageRequests).toHaveLength(1)

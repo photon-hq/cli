@@ -3,8 +3,8 @@ import {
   AcceptOrganizationInvitationOutputSchema,
   type CreateOrganizationInvitationOutput,
   CreateOrganizationInvitationOutputSchema,
-  type CreateOrganizationPaymentMethodCheckoutOutput,
-  CreateOrganizationPaymentMethodCheckoutOutputSchema,
+  type CreateOrganizationPaymentMethodSessionOutput,
+  CreateOrganizationPaymentMethodSessionOutputSchema,
   type GetAccountOutput,
   type GetOrganizationOutput,
   GetOrganizationOutputSchema,
@@ -42,6 +42,8 @@ const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const ORGANIZATION_PATH = `/v1/organizations/${ORGANIZATION_ID}`
 const MEMBERS = `${ORGANIZATION_PATH}/members`
 const INVITATIONS = `${ORGANIZATION_PATH}/invitations`
+// getActiveMember reads full pages until it finds the member.
+const MEMBER_LOOKUP = `${MEMBERS}?pageSize=100`
 const ACCOUNT_ID = 'pho_acc_00000000000000000000000002'
 const MEMBER_ID = 'pho_acc_00000000000000000000000003'
 const INVITATION_ID = 'pho_oinv_00000000000000000000000001'
@@ -217,7 +219,6 @@ const acceptance = {
 } satisfies Declared<AcceptOrganizationInvitationOutput>
 
 const paymentStatus = {
-  agreement: { kind: 'self_serve' },
   cardOnFile: true,
   paymentMethod: withNewField({
     brand: 'visa',
@@ -226,13 +227,12 @@ const paymentStatus = {
     last4: '4242'
   } satisfies NonNullable<
     Declared<GetOrganizationPaymentMethodOutput>['paymentMethod']
-  >),
-  purchaseRefusal: null
+  >)
 } satisfies Declared<GetOrganizationPaymentMethodOutput>
 
 const checkout = withNewField({
-  checkoutUrl: 'https://checkout.example.test/session_golden'
-} satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
+  url: 'https://checkout.example.test/session_golden'
+} satisfies Declared<CreateOrganizationPaymentMethodSessionOutput>)
 
 // What org list prints: the API's response, with the organization the CLI
 // would use beside its fields when it can tell which.
@@ -275,8 +275,8 @@ const PaymentStatusSchema = GetOrganizationPaymentMethodOutputSchema.extend({
 // What payment-method setup prints: the checkout the API returns, whose URL
 // the CLI checks before it opens or prints it, and whether the browser opened.
 const CheckoutSchema = z.strictObject({
-  checkout: CreateOrganizationPaymentMethodCheckoutOutputSchema.extend({
-    checkoutUrl: z.url({ protocol: /^https$/u }).refine((value) => {
+  checkout: CreateOrganizationPaymentMethodSessionOutputSchema.extend({
+    url: z.url({ protocol: /^https$/u }).refine((value) => {
       const url = new URL(value)
       return url.username === '' && url.password === ''
     })
@@ -292,7 +292,11 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
     command: 'org list',
     document: { ...listedOrganizations, activeOrganizationId: ORGANIZATION_ID },
     routes: [
-      { body: listedOrganizations, method: 'GET', path: '/v1/organizations' }
+      {
+        body: listedOrganizations,
+        method: 'GET',
+        path: '/v1/organizations?pageSize=30'
+      }
     ],
     schema: OrganizationListSchema,
     shows: 'Globex'
@@ -342,7 +346,7 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
       {
         body: withNewField(members),
         method: 'GET',
-        path: MEMBERS,
+        path: MEMBER_LOOKUP,
         unshown: true
       },
       {
@@ -380,7 +384,11 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
   printsResponse({
     args: ORGANIZATION,
     command: 'org member list',
-    route: { body: withNewField(members), method: 'GET', path: MEMBERS },
+    route: {
+      body: withNewField(members),
+      method: 'GET',
+      path: `${MEMBERS}?pageSize=30`
+    },
     schema: ListOrganizationMembersOutputSchema,
     shows: 'ada@example.test'
   }),
@@ -396,7 +404,7 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
     command: 'org member edit',
     document: editedMember,
     routes: [
-      { body: withNewField(members), method: 'GET', path: MEMBERS },
+      { body: withNewField(members), method: 'GET', path: MEMBER_LOOKUP },
       {
         body: editedMember,
         method: 'PATCH',
@@ -424,7 +432,7 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
       {
         body: withNewField(members),
         method: 'GET',
-        path: MEMBERS,
+        path: MEMBER_LOOKUP,
         unshown: true
       },
       {
@@ -457,7 +465,7 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
     route: {
       body: withNewField(invitations),
       method: 'GET',
-      path: INVITATIONS
+      path: `${INVITATIONS}?pageSize=30`
     },
     schema: ListOrganizationInvitationsOutputSchema,
     shows: 'linus@example.test'
@@ -502,11 +510,12 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
       {
         body: checkout,
         method: 'POST',
-        path: `${ORGANIZATION_PATH}/billing/checkout`
+        path: `${ORGANIZATION_PATH}/billing/payment-method/sessions`,
+        status: 201
       }
     ],
     schema: CheckoutSchema,
-    shows: `Checkout URL: ${checkout.checkoutUrl}`,
+    shows: `Checkout URL: ${checkout.url}`,
     showsNoApiText: true
   },
   printsResponse({

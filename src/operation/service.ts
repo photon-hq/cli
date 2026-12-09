@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { GetBillingOperationOutput } from '@photon-ai/api'
 import {
-  assertCurrentInternalContract,
   dispatchInternalOperation,
   type InternalCommandServices,
   internalSafeInput,
@@ -22,17 +20,30 @@ import {
   withDeliveredServiceIdentityCredentialSecret
 } from '../organization/presenter.ts'
 import type { OrganizationService } from '../organization/service.ts'
+import type { TenDlcService } from '../organization/ten-dlc-service.ts'
 import { readRecordedAttachmentFile } from '../project/attachment.ts'
 import type { ProjectContextService } from '../project/context-service.ts'
 import {
+  paymentActionMessage,
   withSafeApiKeySecret,
   withSafeWebhookSigningSecret
 } from '../project/presenter.ts'
-import type { ProjectService } from '../project/service.ts'
+import type {
+  ApiKeyChanges,
+  BillingOperation,
+  ProjectChanges,
+  ProjectService
+} from '../project/service.ts'
 import { withSafeOutboundPassword } from '../project/voice-presenter.ts'
 import type { VoiceService } from '../project/voice-service.ts'
 import { legacyContractError, requiredIdempotencyKey } from './record-checks.ts'
 import type { OperationJournal } from './repository.ts'
+import {
+  assertCurrentTenDlcContract,
+  dispatchTenDlcOperation,
+  isTenDlcIntent,
+  tenDlcSafeInput
+} from './ten-dlc.ts'
 import {
   ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS,
   type ApiIntent,
@@ -91,6 +102,7 @@ interface OperationServiceOptions {
   projectContext: ProjectContextService
   projects: ProjectService
   repository: OperationJournal
+  tenDlc: TenDlcService
   voice: VoiceService
   warning?: (message: string) => void
 }
@@ -161,6 +173,24 @@ interface PageCursor {
   operationId: string
   updatedAt: string
 }
+
+const apiKeyChangesOf = (intent: {
+  name?: ApiKeyChanges['name']
+  permissions?: ApiKeyChanges['permissions']
+}): ApiKeyChanges => ({
+  ...(intent.name === undefined ? {} : { name: intent.name }),
+  ...(intent.permissions === undefined
+    ? {}
+    : { permissions: intent.permissions })
+})
+
+const projectChangesOf = (intent: {
+  name?: ProjectChanges['name']
+  slug?: ProjectChanges['slug']
+}): ProjectChanges => ({
+  ...(intent.name === undefined ? {} : { name: intent.name }),
+  ...(intent.slug === undefined ? {} : { slug: intent.slug })
+})
 
 const bounded = (value: string | undefined): string | undefined => {
   if (value === undefined) {
@@ -405,9 +435,31 @@ const apiSafeInput = ({
   ...(headers === undefined ? {} : { headers: Object.keys(headers).sort() })
 })
 
+const messageSendSafeInput = (
+  intent: MessageSendIntent
+): Record<string, unknown> => ({
+  contentType: intent.content.type ?? null,
+  ...(intent.parentMessageId === undefined
+    ? {}
+    : { parentMessageId: intent.parentMessageId }),
+  platform: intent.platform,
+  projectId: intent.projectId,
+  senderId: intent.senderId,
+  to: intent.to
+})
+
+// A purchase's promotion code, when it redeems one.
+const promotionCodeInput = (
+  promotionCode: string | undefined
+): { promotionCode?: string } =>
+  promotionCode === undefined ? {} : { promotionCode }
+
 const safeInput = (intent: OperationIntent): Record<string, unknown> => {
   if (isInternalIntent(intent)) {
     return internalSafeInput(intent)
+  }
+  if (isTenDlcIntent(intent)) {
+    return tenDlcSafeInput(intent)
   }
   if (intent.kind === 'api') {
     return apiSafeInput(intent)
@@ -456,13 +508,7 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
         sizeBytes: intent.sizeBytes
       }
     case 'message.send':
-      return {
-        contentType: intent.content.type ?? null,
-        platform: intent.platform,
-        projectId: intent.projectId,
-        senderId: intent.senderId,
-        to: intent.to
-      }
+      return messageSendSafeInput(intent)
     case 'api-key.create':
       return {
         expiresAt: intent.expiresAt ?? null,
@@ -477,7 +523,7 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
     case 'api-key.update':
       return {
         apiKeyId: intent.apiKeyId,
-        permissions: intent.permissions,
+        ...apiKeyChangesOf(intent),
         projectId: intent.projectId
       }
     case 'webhook-destination.create':
@@ -524,7 +570,8 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
       return {
         category: intent.category,
         planCode: intent.planCode,
-        projectId: intent.projectId
+        projectId: intent.projectId,
+        ...promotionCodeInput(intent.promotionCode)
       }
     case 'billing.subscription.cancel':
     case 'billing.subscription.resume':
@@ -544,7 +591,10 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
         projectId: intent.projectId
       }
     case 'imessage-dedicated-line.purchase':
-      return { projectId: intent.projectId }
+      return {
+        projectId: intent.projectId,
+        ...promotionCodeInput(intent.promotionCode)
+      }
     case 'organization-invitation.accept':
       return { tokenStored: true }
     case 'organization-invitation.revoke':
@@ -652,7 +702,7 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
     case 'project.leave':
       return { projectId: intent.projectId }
     case 'project.update':
-      return { name: intent.name, projectId: intent.projectId }
+      return { ...projectChangesOf(intent), projectId: intent.projectId }
     case 'sms-number.delete':
     case 'whatsapp-business-number.delete':
       return { projectId: intent.projectId, resourceId: intent.resourceId }
@@ -851,27 +901,30 @@ const occursAfterCursor = (
   (record.updatedAt === cursor.updatedAt &&
     record.operationId < cursor.operationId)
 
+// The error keeps the reason and detail it had before the API named its codes
+// in upper case: the reason is the failure's code, such as
+// payment_method_required, and the detail is why, such as insufficient_funds.
 export const billingRejection = (
-  operation: NonNullable<GetBillingOperationOutput>,
+  operation: BillingOperation,
   message = 'The plan purchase failed.'
 ): CliError | undefined => {
   if (operation.status.toLowerCase() !== 'failed') {
     return
   }
-  const { failure } = operation
+  const { error } = operation
   return new CliError('BILLING_OPERATION_REJECTED', message, {
-    ...(failure?.detail === null || failure?.detail === undefined
+    ...(error?.reason === null || error?.reason === undefined
       ? {}
-      : { detail: failure.detail }),
+      : { detail: error.reason }),
     next: [
       {
         description:
           'Correct the billing problem, then start a new purchase with a new idempotency key.'
       }
     ],
-    reason: failure?.code ?? 'failed',
-    remoteOperationId: operation.operationId,
-    retryable: failure?.retryable ?? false
+    reason: error?.code.toLowerCase() ?? 'failed',
+    remoteOperationId: operation.id,
+    retryable: error?.retryable ?? false
   })
 }
 
@@ -888,6 +941,7 @@ export class OperationService {
   readonly #projectContext: ProjectContextService
   readonly #projects: ProjectService
   readonly #repository: OperationJournal
+  readonly #tenDlc: TenDlcService
   readonly #voice: VoiceService
   readonly #warning: (message: string) => void
 
@@ -904,6 +958,7 @@ export class OperationService {
     this.#projectContext = options.projectContext
     this.#projects = options.projects
     this.#repository = options.repository
+    this.#tenDlc = options.tenDlc
     this.#voice = options.voice
     this.#warning = options.warning ?? (() => undefined)
   }
@@ -1216,8 +1271,7 @@ export class OperationService {
   }
 
   async executeAccountAvatarUpload(
-    filePath: string,
-    suppliedIdempotencyKey: string | undefined
+    filePath: string
   ): Promise<
     OperationExecution<Awaited<ReturnType<AccountService['uploadAvatar']>>>
   > {
@@ -1232,20 +1286,16 @@ export class OperationService {
     }
     return await this.execute(
       initialIntent,
-      suppliedIdempotencyKey,
-      async ({ idempotencyKey, updateIntent }) =>
-        await this.#account.uploadAvatar(
-          file,
-          idempotencyKey,
-          async (uploadId) => {
-            await updateIntent({
-              ...initialIntent,
-              fileContents: undefined,
-              phase: 'commit',
-              uploadId
-            })
-          }
-        )
+      undefined,
+      async ({ updateIntent }) =>
+        await this.#account.uploadAvatar(file, async (uploadId) => {
+          await updateIntent({
+            ...initialIntent,
+            fileContents: undefined,
+            phase: 'commit',
+            uploadId
+          })
+        })
     )
   }
 
@@ -1911,6 +1961,12 @@ export class OperationService {
     if (isInternalIntent(intent)) {
       return await dispatchInternalOperation(record, intent, this.#internal)
     }
+    if (isTenDlcIntent(intent)) {
+      return await dispatchTenDlcOperation(record, intent, {
+        organizations: this.#organizations,
+        tenDlc: this.#tenDlc
+      })
+    }
     if (intent.kind === 'api') {
       return await this.#api(intent, record.idempotencyKey)
     }
@@ -2009,14 +2065,16 @@ export class OperationService {
         return await this.#projects.updateApiKey(
           intent.projectId,
           intent.apiKeyId,
-          intent.permissions
+          apiKeyChangesOf(intent)
         )
       case 'billing.plan.purchase': {
         const operation = await this.#projects.purchasePlan(
           intent.projectId,
           intent.category,
           intent.planCode,
-          requiredIdempotencyKey(record)
+          requiredIdempotencyKey(record),
+          intent.promotionCode,
+          (action) => this.#warning(paymentActionMessage(action))
         )
         const rejected = billingRejection(operation)
         if (rejected !== undefined) {
@@ -2280,6 +2338,7 @@ export class OperationService {
         return record.remoteOperationId === undefined
           ? await this.#projects.provisionImessageDedicatedLine(
               intent.projectId,
+              promotionCodeInput(intent.promotionCode),
               requiredIdempotencyKey(record),
               updateRemoteOperationId
             )
@@ -2351,15 +2410,13 @@ export class OperationService {
           intent.organizationId,
           intent.accountId,
           intent.role,
-          intent.expectedVersion,
-          requiredIdempotencyKey(record)
+          intent.expectedVersion
         )
       case 'organization-member.remove':
         return await this.#organizations.removeMember(
           intent.organizationId,
           intent.accountId,
-          intent.expectedVersion,
-          requiredIdempotencyKey(record)
+          intent.expectedVersion
         )
       case 'ten-dlc-brand-otp.trigger':
         return await this.#organizations.triggerTenDlcBrandOtp(
@@ -2407,8 +2464,7 @@ export class OperationService {
       case 'organization.delete': {
         await this.#organizations.close(
           intent.organizationId,
-          intent.expectedVersion,
-          requiredIdempotencyKey(record)
+          intent.expectedVersion
         )
         await this.#organizationContext
           .clearIfActive(intent.organizationId)
@@ -2429,8 +2485,7 @@ export class OperationService {
       case 'organization-avatar.reset':
         return await this.#organizations.removeAvatar(
           intent.organizationId,
-          intent.expectedVersion,
-          requiredIdempotencyKey(record)
+          intent.expectedVersion
         )
       case 'organization-avatar.upload':
         return await this.#dispatchOrganizationAvatar(
@@ -2560,7 +2615,10 @@ export class OperationService {
         return intent.activate ? { project } : project
       }
       case 'project.update':
-        return await this.#projects.update(intent.projectId, intent.name)
+        return await this.#projects.update(
+          intent.projectId,
+          projectChangesOf(intent)
+        )
       case 'project.delete': {
         const project = await this.#projects.delete(intent.projectId)
         await this.#projectContext.clearIfActive(intent.projectId).catch(() => {
@@ -2592,28 +2650,22 @@ export class OperationService {
           requiredIdempotencyKey(record)
         )
       case 'account-service-key.revoke':
-        return await this.#account.revokeServiceKey(
-          intent.serviceKeyId,
-          requiredIdempotencyKey(record)
-        )
+        return await this.#account.revokeServiceKey(intent.serviceKeyId)
       case 'account.delete':
         return await this.#account.delete()
       case 'account.update':
-        return await this.#account.update(
-          {
-            ...(intent.changes.firstName === undefined
-              ? {}
-              : { firstName: intent.changes.firstName }),
-            ...(intent.changes.lastName === undefined
-              ? {}
-              : { lastName: intent.changes.lastName })
-          },
-          requiredIdempotencyKey(record)
-        )
+        return await this.#account.update({
+          ...(intent.changes.firstName === undefined
+            ? {}
+            : { firstName: intent.changes.firstName }),
+          ...(intent.changes.lastName === undefined
+            ? {}
+            : { lastName: intent.changes.lastName })
+        })
       case 'account-avatar.upload':
-        return await this.#dispatchAccountAvatar(record, intent, updateIntent)
+        return await this.#dispatchAccountAvatar(intent, updateIntent)
       case 'account-avatar.reset':
-        return await this.#account.resetAvatar(requiredIdempotencyKey(record))
+        return await this.#account.resetAvatar()
       default:
         return
     }
@@ -2644,11 +2696,9 @@ export class OperationService {
   }
 
   async #dispatchAccountAvatar(
-    record: OperationRecord,
     intent: Extract<OperationIntent, { kind: 'account-avatar.upload' }>,
     updateIntent: (intent: OperationIntent) => Promise<void>
   ): Promise<object> {
-    const key = requiredIdempotencyKey(record)
     if (intent.phase === 'commit') {
       if (intent.uploadId === undefined) {
         throw new CliError(
@@ -2656,11 +2706,10 @@ export class OperationService {
           'A commit-phase avatar operation is missing its upload ID.'
         )
       }
-      return await this.#account.commitAvatar(intent.uploadId, key)
+      return await this.#account.commitAvatar(intent.uploadId)
     }
     return await this.#account.uploadAvatar(
       storedAvatarFile(intent),
-      key,
       async (uploadId) => {
         await updateIntent({
           ...intent,
@@ -2718,7 +2767,10 @@ const legacyProjectCreateError = (): CliError =>
 const assertCurrentOperationContract = (record: OperationRecord): void => {
   const { intent } = record
   if (isInternalIntent(intent)) {
-    assertCurrentInternalContract(intent)
+    return
+  }
+  if (isTenDlcIntent(intent)) {
+    assertCurrentTenDlcContract(intent)
     return
   }
   switch (intent.kind) {

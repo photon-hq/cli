@@ -12,7 +12,9 @@ import { commands, copyOfRepository } from './commands-check-support.ts'
 
 const NAME_TABLE_FILE = 'scripts/commands/name-table.ts'
 const LOCK_FILE = 'src/commands/generated/commands.lock.json'
-const WITHOUT_COMMAND = '  withoutCommand: {\n'
+// The opening line of the name table's withoutCommand: `{`, or `{}` when no
+// public operation lacks a command.
+const WITHOUT_COMMAND = /^ {2}withoutCommand: \{(\}?)$/mu
 const COUNT_SPACES = "    countSpaces: { kind: 'generated' },\n"
 
 const roots: string[] = []
@@ -44,12 +46,13 @@ test('fails pnpm check:commands on a new public operation, until the name table 
   expect(failed.stdout).toContain('gap countSpaces: not in the name table\n')
 
   const nameTable = await readFile(nameTableFile, 'utf8')
-  expect(nameTable).toContain(WITHOUT_COMMAND)
+  expect(nameTable).toMatch(WITHOUT_COMMAND)
   await writeFile(
     nameTableFile,
     nameTable.replace(
       WITHOUT_COMMAND,
-      `${WITHOUT_COMMAND}    countSpaces: 'Its service removes it next month.',\n`
+      (_line, close: string) =>
+        `  withoutCommand: {\n    countSpaces: 'Its service removes it next month.',${close === '' ? '' : '\n  }'}`
     )
   )
   const passed = await commands(root, 'check')

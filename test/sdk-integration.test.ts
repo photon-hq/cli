@@ -155,6 +155,7 @@ describe('generated Photon SDK integration', () => {
           },
           createdAt: '2026-08-08T18:00:00.000Z',
           deletedAt: null,
+          managedBy: null,
           name: 'Redirected Project',
           organizationId: 'pho_org_00000000000000000000000001',
           projectId: 'pho_prj_00000000000000000000000109',
@@ -262,7 +263,7 @@ describe('generated Photon SDK integration', () => {
           const accountRequests = requests.filter(
             (captured) => captured.url === '/v1/account'
           )
-          if (accountRequests.length === 1) {
+          if (accountRequests.length === 2) {
             writeJson(response, { code: 'UNAUTHORIZED' }, 401)
             return
           }
@@ -349,6 +350,13 @@ describe('generated Photon SDK integration', () => {
         method: 'POST',
         url: '/v1/auth/device/token',
         versions: SDK_DEFAULT_VERSIONS
+      },
+      {
+        authorization: 'Bearer initial-access',
+        body: undefined,
+        method: 'GET',
+        url: '/v1/account',
+        versions: ['2026-07-01']
       },
       {
         authorization: 'Bearer initial-access',

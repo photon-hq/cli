@@ -32,20 +32,22 @@ const ARGS = [
 ]
 
 const status = {
-  data: { brandId: BRAND_ID, phoneLast4: '0123', status: 'not_requested' }
+  brandId: BRAND_ID,
+  phoneLast4: '0123',
+  status: 'not_requested'
 } satisfies Declared<GetTenDlcBrandOtpOutput>
 
 const sent = {
-  data: {
-    attemptsRemaining: 3,
-    brandId: BRAND_ID,
-    phoneLast4: '0123',
-    status: 'sent'
-  }
+  attemptsRemaining: 3,
+  brandId: BRAND_ID,
+  phoneLast4: '0123',
+  status: 'sent'
 } satisfies Declared<TriggerTenDlcBrandOtpOutput>
 
 const verified = {
-  data: { brandId: BRAND_ID, phoneLast4: '0123', status: 'verified' }
+  brandId: BRAND_ID,
+  phoneLast4: '0123',
+  status: 'verified'
 } satisfies Declared<VerifyTenDlcBrandOtpOutput>
 
 const organization = () => {

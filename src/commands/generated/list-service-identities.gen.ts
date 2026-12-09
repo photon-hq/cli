@@ -18,9 +18,12 @@ export const listServiceIdentities = generatedCommand({
     "list"
   ],
   "description": "List organization Service Identities",
-  "items": "serviceIdentities",
   "operationId": "listServiceIdentities",
   "options": [],
+  "paging": {
+    "items": "serviceIdentities",
+    "maximumPageSize": 100
+  },
   "scope": {
     "field": "organizationId",
     "kind": "organization"

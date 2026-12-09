@@ -133,9 +133,9 @@ describe('a request that times out', () => {
       // The SDK retries the timed-out GET without a word, and the error is the
       // last attempt's.
       expect(api.requests).toEqual([
-        'GET /v1/organizations',
-        'GET /v1/organizations',
-        'GET /v1/organizations'
+        'GET /v1/organizations?pageSize=30',
+        'GET /v1/organizations?pageSize=30',
+        'GET /v1/organizations?pageSize=30'
       ])
       expect(result.stderr).toBe(
         [

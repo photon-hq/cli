@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.6.0 (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** follow the organizations, account, 10dlc, projects and Events API contracts after their promotes (ENG-6534, ENG-6533, ENG-7255, ENG-7342, ENG-7523)
+* **cli:** follow the Messages API in public SDK 0.12.0 (ENG-6537)
+* **cli:** read every page of the organization lists (ENG-6531)
+* **cli:** follow billing-v2's 2026-07-01 Billing API (ENG-7568)
+
+### Features
+
+* **cli:** add event-type list and schema (ENG-6529)
+* **cli:** add flags for the request-body fields hand-written writes can't set (ENG-7523)
+* **cli:** add project api-key view (ENG-6532)
+* **cli:** follow billing-v2's 2026-07-01 Billing API (ENG-7568)
+* **cli:** follow the Messages API in public SDK 0.12.0 (ENG-6537)
+* **cli:** follow the organizations, account, 10dlc, projects and Events API contracts after their promotes (ENG-6534, ENG-6533, ENG-7255, ENG-7342, ENG-7523)
+* **cli:** publish the 10DLC and developer telemetry commands in production builds (ENG-3785, ENG-7351, ENG-7342)
+* **cli:** read every page of the organization lists (ENG-6531)
+
+
+### Bug Fixes
+
+* **cli:** answer in a deleted folder instead of an unexpected error (ENG-7474)
+* **cli:** don't ask before an update or a replace for overwriting alone (ENG-6515)
+* **login:** save the account ID at sign-in so usage events carry it (ENG-6633)
+* **telemetry:** record a failed output write in the usage event (ENG-6633)
+
 ## 3.5.0 (2026-12-07)
 
 

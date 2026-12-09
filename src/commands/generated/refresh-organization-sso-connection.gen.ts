@@ -18,7 +18,7 @@ export const refreshOrganizationSsoConnection = generatedCommand({
     "kind": "organization"
   },
   "write": {
-    "confirm": false,
+    "confirm": true,
     "journal": "natural"
   },
   call: async (api, input, options) =>

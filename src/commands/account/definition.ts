@@ -1,7 +1,6 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
-import { internalCommands } from '#internal'
 import { CLI_NAME } from '../../meta.ts'
-import { idempotencyKeyArg, yesArg } from '../args.ts'
+import { ignoredIdempotencyKeyArg, yesArg } from '../args.ts'
 import { beta } from '../beta.ts'
 import { runs, skip, tested } from '../production-test.ts'
 import type { PhotonCommandParams } from '../types.ts'
@@ -24,7 +23,7 @@ const editArgs = {
     toKebab: true,
     type: 'string'
   },
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   lastName: {
     conflicts: 'clearLastName',
     description: 'Set the account last name',
@@ -38,13 +37,13 @@ const avatarUploadArgs = {
     description: 'JPEG, PNG, or WebP avatar file',
     type: 'positional'
   },
-  idempotencyKey: idempotencyKeyArg
+  idempotencyKey: ignoredIdempotencyKeyArg
 } as const
 
 const deleteArgs = { yes: yesArg } as const
 
 const avatarResetArgs = {
-  idempotencyKey: idempotencyKeyArg,
+  idempotencyKey: ignoredIdempotencyKeyArg,
   yes: yesArg
 } as const
 
@@ -121,7 +120,6 @@ export const accountCommand = defineWithTypes<AccountParams>()({
   description: 'Inspect and manage the Photon account',
   name: 'account',
   subCommands: {
-    ...internalCommands.account,
     avatar: avatarCommand,
     delete: tested(
       skip("deletes the signed-in account, which can't be undone"),

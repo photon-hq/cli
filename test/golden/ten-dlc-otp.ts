@@ -18,32 +18,26 @@ const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const BRAND_ID = 'pho_brd_00000000000000000000000001'
 const OTP = `/v1/organizations/${ORGANIZATION_ID}/10dlc/brands/${BRAND_ID}/otp`
 
-const notRequested = {
-  data: withNewField({
-    brandId: BRAND_ID,
-    phoneLast4: '0123',
-    status: 'not_requested'
-  })
-} satisfies Declared<GetTenDlcBrandOtpOutput>
+const notRequested = withNewField({
+  brandId: BRAND_ID,
+  phoneLast4: '0123',
+  status: 'not_requested'
+}) satisfies Declared<GetTenDlcBrandOtpOutput>
 
-const sent = {
-  data: withNewField({
-    attemptsRemaining: 3,
-    brandId: BRAND_ID,
-    expiresAt: '2026-07-31T18:10:00.000Z',
-    phoneLast4: '0123',
-    retryAfterSeconds: 60,
-    status: 'sent'
-  })
-} satisfies Declared<TriggerTenDlcBrandOtpOutput>
+const sent = withNewField({
+  attemptsRemaining: 3,
+  brandId: BRAND_ID,
+  expiresAt: '2026-07-31T18:10:00.000Z',
+  phoneLast4: '0123',
+  retryAfterSeconds: 60,
+  status: 'sent'
+}) satisfies Declared<TriggerTenDlcBrandOtpOutput>
 
-const verified = {
-  data: withNewField({
-    brandId: BRAND_ID,
-    phoneLast4: '0123',
-    status: 'verified'
-  })
-} satisfies Declared<VerifyTenDlcBrandOtpOutput>
+const verified = withNewField({
+  brandId: BRAND_ID,
+  phoneLast4: '0123',
+  status: 'verified'
+}) satisfies Declared<VerifyTenDlcBrandOtpOutput>
 
 export const TEN_DLC_OTP_GOLDENS: readonly GoldenCase[] = [
   printsResponse({

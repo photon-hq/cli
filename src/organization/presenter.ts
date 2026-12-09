@@ -8,6 +8,7 @@ import { CliError } from '../core/errors.ts'
 import type { CliOutput } from '../core/output.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
 import { detail } from '../core/presenter.ts'
+import { previousSecretLifetime } from '../core/previous-secret.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { ResolvedOrganizationContext } from './context-service.ts'
 import type { OrganizationPaymentStatus } from './service.ts'
@@ -291,13 +292,13 @@ export const serviceIdentityCredentialSecretRotationDetails = (
   output: CliOutput,
   credentialId: string,
   secret: string,
-  previousStopped: boolean
+  expirePreviousSecretIn: number
 ): string[] =>
   detail(output, 'Rotated secret', [
     { label: 'Credential', value: credentialId },
     { label: 'Client secret', value: secret },
     {
       label: 'Previous secret',
-      value: previousStopped ? 'stopped now' : 'works for one hour'
+      value: previousSecretLifetime(expirePreviousSecretIn)
     }
   ])

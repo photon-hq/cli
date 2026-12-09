@@ -65,6 +65,21 @@ const valueOptions = commands.flatMap(({ options, path }) =>
     )
 )
 
+// Photon's answer to a command that needs no sign-in, such as event-type
+// list, which sends its request signed out: the same refusal each time, with
+// no retry, so the runs compare equal. Every other command stops at the
+// sign-in, before it sends anything.
+const refusal = (): Promise<Response> =>
+  Promise.resolve(
+    Response.json(
+      { code: 'NOT_FOUND', status: 404, title: 'Not Found' },
+      {
+        headers: { 'content-type': 'application/problem+json' },
+        status: 404
+      }
+    )
+  )
+
 let signedOutDirectory = ''
 
 beforeAll(async () => {
@@ -91,7 +106,7 @@ const invoke = async (
       configDirectory: signedOutDirectory,
       deviceScope: unusedDeviceScope(),
       env: {},
-      fetch: () => Promise.reject(new Error('No request is expected.')),
+      fetch: refusal,
       now: () => TEST_NOW,
       platform: 'linux',
       stdin: Object.assign(Readable.from([]), { isTTY: false }),

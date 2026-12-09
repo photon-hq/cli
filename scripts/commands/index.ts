@@ -4,12 +4,14 @@ import {
   type CalledOperations,
   calledOperations,
   calledSdkMethods,
+  handWrittenCalls,
   renderSdkMethods,
   SDK_METHODS_FILE,
   staleSdkMethods
 } from './called.ts'
 import { Contract } from './contract.ts'
-import { handWritten } from './hand-written.ts'
+import { handWritten, handWrittenInputs } from './hand-written.ts'
+import { HAND_WRITTEN_WRITES } from './hand-written-writes.ts'
 import {
   compareLock,
   LOCK_FILE,
@@ -27,13 +29,17 @@ import {
   renderRoutes
 } from './render.ts'
 import { publicSdkFunctions } from './sdk.ts'
+import { type WriteFlags, writeFlags } from './write-flags.ts'
 
 // pnpm generate:commands writes the generated commands from the contract
 // copy, then the list of SDK methods the CLI calls from the source, which
 // those commands are part of; pnpm check:commands fails when the committed
-// files differ from a fresh run, or when a public operation has no command
-// and the name table gives no reason. Both print the parity report, which
-// counts the generated commands and the operations the source's list calls.
+// files differ from a fresh run, when a public operation has no command
+// and the name table gives no reason, or when a hand-written write's body
+// field has no flag and scripts/commands/hand-written-writes.ts gives no
+// reason. Both print the parity report, which counts the generated commands
+// and the operations the source's list calls, and lists the hand-written
+// writes' fields without a flag.
 
 const ROOT = new URL('../../', import.meta.url)
 export const CONTRACT_FILE = 'openapi/openapi.json'
@@ -44,6 +50,7 @@ const GENERATED_FILE = /\.gen\.ts$/u
 const NAME_TABLE_FILE = 'scripts/commands/name-table.ts'
 
 export interface Generation {
+  readonly contract: Contract
   readonly errors: readonly string[]
   readonly files: ReadonlyMap<string, string>
   readonly lock: LockChanges
@@ -163,6 +170,30 @@ export const coverageErrors = (
   ]
 }
 
+/**
+ * Each removal the name table records for an operation the contract still
+ * has, or without a reason.
+ */
+export const removalErrors = (
+  result: Plan,
+  removed: NameTable['removed'] = {}
+): string[] => {
+  const known = new Set(result.operationIds)
+  return Object.entries(removed).flatMap(([operationId, reason]) => {
+    if (known.has(operationId)) {
+      return [
+        `${operationId}: removed lists it, but the contract still has it. Remove its entry (${NAME_TABLE_FILE}).`
+      ]
+    }
+    if (reason.trim() === '') {
+      return [
+        `${operationId}: removed lists it without a reason (${NAME_TABLE_FILE}).`
+      ]
+    }
+    return []
+  })
+}
+
 export const generation = async (): Promise<Generation> => {
   const contract = new Contract(
     JSON.parse(await readFile(new URL(CONTRACT_FILE, ROOT), 'utf8'))
@@ -179,6 +210,7 @@ export const generation = async (): Promise<Generation> => {
   files.set(LOCK_FILE, renderLock(lockOf(result.generated)))
   files.set(ROUTES_FILE, renderRoutes(result.routes, ROUTE_HELPER))
   return {
+    contract,
     errors: [
       ...result.errors,
       ...fileNameErrors(result.generated),
@@ -228,11 +260,46 @@ const fail = (lines: readonly string[]): never => {
   process.exit(1)
 }
 
-const renameLines = (renames: readonly string[]) =>
-  renames.map((rename) => `renamed: ${rename}`)
+const releaseNoteLines = ({ removals, renames }: LockChanges) => [
+  ...removals.map((removal) => `removed: ${removal}`),
+  ...renames.map((rename) => `renamed: ${rename}`)
+]
+
+// The flags of the public requests with a body that the hand-written source
+// sends: the source outside the generated commands, which take every field
+// as a flag, through an SDK method or a generated command's definition.
+const handWrittenWriteFlags = async (
+  contract: Contract,
+  result: Plan,
+  sdk: ReadonlyMap<string, readonly string[]>
+): Promise<WriteFlags> => {
+  const { generatedImports, methods } = await handWrittenCalls(
+    ROOT.href,
+    OUTPUT_DIRECTORY
+  )
+  const generated = new Set(
+    result.generated.map(({ operationId }) => operationId)
+  )
+  return writeFlags({
+    called: new Set([
+      ...calledOperations(methods, sdk).operations,
+      ...generatedImports.filter((name) => generated.has(name))
+    ]),
+    contract,
+    inputs: handWrittenInputs(),
+    table: HAND_WRITTEN_WRITES
+  })
+}
 
 const generate = async () => {
-  const { errors, files, lock, plan: result, sdk } = await generation()
+  const {
+    contract,
+    errors,
+    files,
+    lock,
+    plan: result,
+    sdk
+  } = await generation()
   if (errors.length > 0) {
     fail(errors)
   }
@@ -248,22 +315,34 @@ const generate = async () => {
   const called = await calledSdkMethods(ROOT.href)
   await writeFile(new URL(SDK_METHODS_FILE, ROOT), renderSdkMethods(called))
   print([
-    ...renameLines(lock.renames),
+    ...releaseNoteLines(lock),
     ...parityReport(
       result,
       calledOperations(called, sdk),
       NAME_TABLE.withoutCommand
-    )
+    ),
+    ...(await handWrittenWriteFlags(contract, result, sdk)).report
   ])
 }
 
 const check = async () => {
-  const { errors, files, lock, plan: result, sdk } = await generation()
-  const called = await calledSdkMethods(ROOT.href)
+  const {
+    contract,
+    errors,
+    files,
+    lock,
+    plan: result,
+    sdk
+  } = await generation()
+  const [called, flags] = await Promise.all([
+    calledSdkMethods(ROOT.href),
+    handWrittenWriteFlags(contract, result, sdk)
+  ])
   const calls = calledOperations(called, sdk)
   print([
-    ...renameLines(lock.renames),
-    ...parityReport(result, calls, NAME_TABLE.withoutCommand)
+    ...releaseNoteLines(lock),
+    ...parityReport(result, calls, NAME_TABLE.withoutCommand),
+    ...flags.report
   ])
   const problems = [
     ...errors,
@@ -272,6 +351,8 @@ const check = async () => {
         `${OUTPUT_DIRECTORY}${name} differs from a fresh run of pnpm generate:commands; run it and commit the result.`
     ),
     ...coverageErrors(result, calls, NAME_TABLE.withoutCommand),
+    ...flags.errors,
+    ...removalErrors(result, NAME_TABLE.removed),
     ...(await staleSdkMethods(ROOT.href, called))
   ]
   if (problems.length > 0) {

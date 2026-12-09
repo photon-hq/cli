@@ -56,11 +56,16 @@ const oauthClient = {
   updatedAt: timestamp
 } satisfies Declared<GetOrganizationOauthClientOutput>
 
+// Staging's OAuth grant clients carry registeredAt, which production doesn't
+// serve yet. Spread in, it satisfies both SDKs' types.
+const registration = { registeredAt: timestamp }
+
 const grantId = 'pho_grt_01h455vb4pex5vsknk084sn02q'
 const grants = {
   grants: [
     {
       client: {
+        ...registration,
         id: clientId,
         idHost: null,
         name: 'SDK Client',
@@ -79,6 +84,7 @@ const grants = {
     },
     {
       client: {
+        ...registration,
         id: 'pho_app_01h455vb4pex5vsknk084sn02q',
         idHost: null,
         name: 'Photon App',

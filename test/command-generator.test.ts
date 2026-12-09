@@ -5,6 +5,7 @@ import { handWritten } from '../scripts/commands/hand-written.ts'
 import {
   coverageErrors,
   parityReport,
+  removalErrors,
   staleFiles
 } from '../scripts/commands/index.ts'
 import { compareLock, lockOf } from '../scripts/commands/lock.ts'
@@ -243,6 +244,39 @@ describe('the naming rule', () => {
     ]) {
       expect(listing(response)).not.toHaveProperty('items')
     }
+  })
+
+  test('asks for the default page size when pageSize declares no maximum a list could have', () => {
+    const pageSizeOf = (maximum?: number) => {
+      const [size, ...rest] = paging
+      const [listed] = planFor(
+        {
+          '/v1/projects/{id}/widgets': get(
+            'listWidgets',
+            [
+              projectScope,
+              {
+                ...size,
+                schema: {
+                  ...(maximum === undefined ? {} : { maximum }),
+                  type: 'integer'
+                }
+              },
+              ...rest,
+              versionHeader
+            ],
+            widgetPage
+          )
+        },
+        generated({ listWidgets: { kind: 'generated' } })
+      ).generated
+      return listed?.paging?.maximumPageSize
+    }
+    expect(pageSizeOf(200)).toBe(200)
+    expect(pageSizeOf(1000)).toBe(1000)
+    expect(pageSizeOf()).toBe(100)
+    expect(pageSizeOf(1001)).toBe(100)
+    expect(pageSizeOf(Number.MAX_SAFE_INTEGER)).toBe(100)
   })
 
   test('makes a flag the kebab-case of its field, and a pho_ path ID a positional argument', () => {
@@ -501,6 +535,48 @@ describe('the check', () => {
     expect(result.gaps.get('refreshWidget')).toEqual(['202 without Location'])
   })
 
+  test("takes a fire-and-forget 202 that ADS-0004's x-photon-async marks, with its outcome events and nothing to wait for", () => {
+    const refresh = (accepted: Json) =>
+      planFor(
+        {
+          '/v1/projects/{id}/widgets/{widgetId}/refresh': {
+            post: {
+              operationId: 'refreshWidget',
+              parameters: [projectScope, widgetId],
+              responses: { 200: json(widget), 202: accepted },
+              summary: 'Refresh a widget'
+            }
+          }
+        },
+        generated({ refreshWidget: { kind: 'generated' } })
+      )
+    const events = refresh({
+      description: 'Accepted',
+      'x-photon-async': {
+        events: ['widget.refreshed', 'widget.refresh.failed'],
+        outcome: 'event'
+      }
+    })
+    expect(events.gaps.get('refreshWidget')).toBeUndefined()
+    const [planned] = events.generated
+    expect(planned?.write?.async).toEqual({
+      events: ['widget.refreshed', 'widget.refresh.failed']
+    })
+    expect(planned?.write?.accepted).toBeUndefined()
+
+    const none = refresh({
+      description: 'Accepted',
+      'x-photon-async': { outcome: 'none' }
+    })
+    expect(none.generated[0]?.write?.async).toEqual({ events: [] })
+
+    const unmarked = refresh({
+      description: 'Accepted',
+      'x-photon-async': { outcome: 'event' }
+    })
+    expect(unmarked.gaps.get('refreshWidget')).toEqual(['202 without Location'])
+  })
+
   test('reports a success response without a JSON body', () => {
     expect(
       gapOf(paging, {
@@ -740,6 +816,7 @@ describe('the lock file', () => {
     })
     expect(compareLock(lock, current.generated, widgetTable)).toEqual({
       errors: [],
+      removals: [],
       renames: []
     })
   })
@@ -771,7 +848,31 @@ describe('the lock file', () => {
       })
     )
     expect(compareLock(lock, removed.generated, widgetTable).errors).toEqual([
-      'countWidgets: regeneration would remove `project widget count`, which the lock file records. Removing a released command breaks the scripts that run it.'
+      'countWidgets: regeneration would remove `project widget count`, which the lock file records. Removing a released command breaks the scripts that run it; if the API removed the operation, say why under removed in the name table.'
+    ])
+  })
+
+  test('drops a gone operation the name table records as removed, and lists it for the release notes', () => {
+    const { countWidgets: _count, ...rest } = widgetPaths
+    const table: NameTable = {
+      ...generated({
+        getWidget: { kind: 'generated' },
+        listWidgets: { kind: 'generated' }
+      }),
+      removed: { countWidgets: '`project widget count` goes with its API.' }
+    }
+    const removed = planFor(rest, table).generated
+    expect(compareLock(lock, removed, table)).toEqual({
+      errors: [],
+      removals: ['countWidgets: `project widget count` goes with its API.'],
+      renames: []
+    })
+    expect(lockOf(removed)).not.toHaveProperty('countWidgets')
+    expect(
+      compareLock(lock, removed, { ...table, removed: { countWidgets: ' ' } })
+        .errors
+    ).toEqual([
+      'countWidgets: regeneration would remove `project widget count`, which the lock file records. Removing a released command breaks the scripts that run it; if the API removed the operation, say why under removed in the name table.'
     ])
   })
 
@@ -803,6 +904,7 @@ describe('the lock file', () => {
     const renamed = planFor(widgetPaths, table).generated
     expect(compareLock(lock, renamed, table)).toEqual({
       errors: [],
+      removals: [],
       renames: [
         '`project widget list` is now `project widget all`',
         '`project widget all`: --first-name is now --given-name'
@@ -849,6 +951,7 @@ describe('the lock file', () => {
     const renamed = planFor(withArchived({ type: 'boolean' }), table).generated
     expect(compareLock(booleanLock, renamed, table)).toEqual({
       errors: [],
+      removals: [],
       renames: [
         '`project widget list`: --archived is now --hidden',
         '`project widget list`: --no-archived is now --no-hidden'
@@ -966,6 +1069,18 @@ describe('the coverage check', () => {
     ])
   })
 
+  test('fails on a removal the name table records for an operation the contract still has, and on an empty one', () => {
+    const widgets = planFor(widgetPaths, widgetTable)
+    expect(removalErrors(widgets, { countWidgets: 'Gone.' })).toEqual([
+      'countWidgets: removed lists it, but the contract still has it. Remove its entry (scripts/commands/name-table.ts).'
+    ])
+    expect(removalErrors(widgets, { deleteWidget: ' ' })).toEqual([
+      'deleteWidget: removed lists it without a reason (scripts/commands/name-table.ts).'
+    ])
+    expect(removalErrors(widgets, { deleteWidget: 'Gone.' })).toEqual([])
+    expect(removalErrors(widgets)).toEqual([])
+  })
+
   test("prints the name table's reason under its gap in the parity report", () => {
     expect(
       parityReport(planFor(widgetPaths, twoWidgets), nothingCalled, {
@@ -1007,29 +1122,29 @@ describe('the freshness check', () => {
 // names its organization), connectTelegramBot (a 202 whose Location holds the
 // operation in its response), deleteWebhookDestination (a path ID, no
 // Idempotency-Key, and getWebhookDestination to check it with),
-// resendOrganizationInvitation (a path flag in the question),
-// setSpaceTyping (a 202 whose Location is the Message it dispatched) and
+// resendOrganizationInvitation (a path flag in the question), sendMessage (a
+// 202 whose Location is the Message it dispatched), createOrGetSpace (a
+// fire-and-forget 202, with x-photon-async and no Location) and
 // updateServiceIdentity (a path flag beside a body). The files are committed,
 // so both type checks compile what the generator writes.
 const FIXTURE_NAME_TABLE: NameTable = {
   groups: {
     'org billing credit': "Read the current organization's credit",
-    'org billing project': "Change the plans of the organization's projects",
     'project platform telegram bot': 'Connect Telegram bots',
     'project space': 'Read the Spaces of the current project',
     'project webhook destination': 'Read and delete webhook destinations'
   },
   operations: {
-    changePlan: { kind: 'generated' },
     connectTelegramBot: { kind: 'generated' },
+    createOrGetSpace: { kind: 'generated' },
     deleteWebhookDestination: { kind: 'generated' },
     getOrganizationCredit: { kind: 'generated' },
     getSpace: { kind: 'generated' },
     getWebhookDestination: { kind: 'generated' },
     listSpaces: { kind: 'generated' },
-    previewOrganizationChange: { kind: 'generated' },
+    previewOrganizationBillingChange: { kind: 'generated' },
     resendOrganizationInvitation: { kind: 'generated' },
-    setSpaceTyping: { kind: 'generated' },
+    sendMessage: { kind: 'generated' },
     updateServiceIdentity: { kind: 'generated' }
   },
   withoutCommand: {}
@@ -1073,17 +1188,17 @@ describe('the generated files', () => {
       '../../src/commands/generated-command.ts'
     )
     expect([...files.keys()].sort()).toEqual([
-      'change-plan.gen.ts',
       'connect-telegram-bot.gen.ts',
+      'create-or-get-space.gen.ts',
       'delete-webhook-destination.gen.ts',
       'get-organization-credit.gen.ts',
       'get-space.gen.ts',
       'get-webhook-destination.gen.ts',
       'index.gen.ts',
       'list-spaces.gen.ts',
-      'preview-organization-change.gen.ts',
+      'preview-organization-billing-change.gen.ts',
       'resend-organization-invitation.gen.ts',
-      'set-space-typing.gen.ts',
+      'send-message.gen.ts',
       'update-service-identity.gen.ts'
     ])
     for (const [name, source] of files) {
@@ -1114,7 +1229,7 @@ describe('the generated files', () => {
 
   test('read the operation map from the public SDK the CLI pins', async () => {
     const sdk = await publicSdkFunctions()
-    expect(sdk.size).toBe(209)
+    expect(sdk.size).toBe(225)
     expect(sdk.get('getSpace')).toEqual(['projects', 'getSpace'])
   })
 })
@@ -1204,6 +1319,63 @@ describe('generated writes', () => {
       ])
     }
   )
+
+  const changeWidget = (
+    method: 'patch' | 'post' | 'put',
+    behavior: Json | undefined
+  ): Json => ({
+    '/v1/projects/{id}/widgets/{widgetId}': {
+      [method]: {
+        operationId: 'changeWidget',
+        parameters: [projectScope, widgetId],
+        responses: { 200: json(widget) },
+        summary: 'Change a widget',
+        ...(behavior === undefined ? {} : { 'x-photon-behavior': behavior })
+      }
+    }
+  })
+
+  test.each([
+    ['a PATCH marked destructive', false, 'patch', {}],
+    ['a PUT marked destructive', false, 'put', {}],
+    [
+      'a PATCH marked destructive and open-world',
+      true,
+      'patch',
+      { openWorld: true }
+    ],
+    ['a POST marked destructive', true, 'post', {}],
+    ['a PATCH without marks, as MCP defaults them', true, 'patch', undefined]
+  ] as const)(
+    '%s: confirms %s, for itself and for photon api',
+    (_, confirm, method, marks) => {
+      const behavior =
+        marks === undefined
+          ? undefined
+          : { ...MARKED, destructive: true, ...marks }
+      const result = planFor(
+        changeWidget(method, behavior),
+        generated({
+          changeWidget: {
+            command: ['project', 'widget', 'change'],
+            kind: 'generated'
+          }
+        })
+      )
+      expect(result.errors).toEqual([])
+      expect(result.generated[0]?.write?.confirm).toBe(confirm)
+      expect(result.routes).toMatchObject([{ confirm, method }])
+    }
+  )
+
+  test('a PATCH marked destructive confirms when the name table marks it confirm', () => {
+    const result = planFor(
+      changeWidget('patch', { ...MARKED, destructive: true }),
+      generated({ changeWidget: { confirm: true, kind: 'generated' } })
+    )
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]?.write?.confirm).toBe(true)
+  })
 
   test("reads a release's removal fee from the line it names, and fails on one that names no line", () => {
     const destructive = { ...MARKED, destructive: true }
@@ -1722,6 +1894,112 @@ describe('generated writes', () => {
       { fields: ['name', 'shade'], required: ['name', 'shade'] },
       { fields: ['name', 'size'], required: ['name', 'size'] }
     ])
+  })
+
+  test('makes a nullable scalar a flag of its own type, and keeps a nullable object a JSON flag', () => {
+    const result = planFor(
+      createWidget({
+        properties: {
+          city: {
+            anyOf: [{ maxLength: 255, ...text }, { type: 'null' }],
+            description: 'Its city'
+          },
+          settings: {
+            anyOf: [object({}), { type: 'null' }],
+            description: 'Its settings'
+          }
+        },
+        type: 'object'
+      }),
+      createTable
+    )
+    expect(result.errors).toEqual([])
+    expect(
+      result.generated[0]?.options.map(({ name, type }) => [name, type])
+    ).toEqual([
+      ['city', 'string'],
+      ['settings', 'json']
+    ])
+    // --input can still send the scalar null, which a JSON flag takes anyway.
+    expect(
+      result.generated[0]?.options.map(({ name, nullable }) => [name, nullable])
+    ).toEqual([
+      ['city', true],
+      ['settings', undefined]
+    ])
+  })
+
+  test("takes the discriminator as an optional flag with each shape's value as a choice, and records the value of each shape, even of one", () => {
+    const shape = (
+      kind: string,
+      properties: Json,
+      required: string[]
+    ): Json => ({
+      properties: {
+        kind: { const: kind, description: `A ${kind} widget.`, ...text },
+        ...properties
+      },
+      required: ['kind', ...required],
+      type: 'object'
+    })
+    const shade = { description: 'Its shade', ...text }
+    const size = { description: 'Its size', type: 'integer' }
+    const kinds = planFor(
+      createWidget({
+        discriminator: { propertyName: 'kind' },
+        oneOf: [
+          shape('painted', { shade }, ['shade']),
+          shape('sized', { size }, ['size'])
+        ]
+      }),
+      createTable
+    )
+    expect(kinds.errors).toEqual([])
+    const [operation] = kinds.generated
+    expect(
+      operation?.options.map(({ choices, name, required }) => [
+        name,
+        required === true,
+        choices
+      ])
+    ).toEqual([
+      ['kind', false, ['painted', 'sized']],
+      ['shade', false, undefined],
+      ['size', false, undefined]
+    ])
+    expect(operation?.options[0]?.description).toBe(
+      'A painted widget. A sized widget.'
+    )
+    expect(operation?.write?.shapes).toEqual([
+      {
+        fields: ['kind', 'shade'],
+        required: ['kind', 'shade'],
+        values: { kind: 'painted' }
+      },
+      {
+        fields: ['kind', 'size'],
+        required: ['kind', 'size'],
+        values: { kind: 'sized' }
+      }
+    ])
+    const one = planFor(
+      createWidget({
+        discriminator: { propertyName: 'kind' },
+        oneOf: [shape('painted', { shade }, ['shade'])]
+      }),
+      createTable
+    )
+    expect(one.errors).toEqual([])
+    expect(one.generated[0]?.write?.shapes).toEqual([
+      {
+        fields: ['kind', 'shade'],
+        required: ['kind', 'shade'],
+        values: { kind: 'painted' }
+      }
+    ])
+    expect(
+      one.generated[0]?.options.find(({ name }) => name === 'shade')?.required
+    ).toBe(true)
   })
 
   test('reports a field two body shapes take different values for, whatever the order of its keywords', () => {

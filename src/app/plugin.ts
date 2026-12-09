@@ -18,7 +18,11 @@ import {
 import { shellArgument } from '../core/presenter.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { TelemetryRun } from '../telemetry/run.ts'
-import { commandAtPath, commandReference } from './command-reference.ts'
+import {
+  commandAtPath,
+  commandReference,
+  shownOptions
+} from './command-reference.ts'
 import { PHOTON_GLOBAL_OPTIONS } from './global-options.ts'
 import { printUsage, renderHelp } from './help.ts'
 import {
@@ -182,7 +186,7 @@ export const createPhotonPlugin = (
       context.decorateUsageRenderer(async (render, command) =>
         isJsonRequested(command.values)
           ? JSON.stringify(commandReference(command, tree))
-          : `${(await renderHelp(render, command)).trimEnd()}\n\n${HELP_FOOTER}\n`
+          : `${(await renderHelp(render, shownOptions(command, ownCommands))).trimEnd()}\n\n${HELP_FOOTER}\n`
       )
       context.decorateCommand<PhotonExtensions>((run) => async (command) => {
         const definition = commandAtPath(ownCommands, command.commandPath)

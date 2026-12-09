@@ -10,9 +10,10 @@ import { apiKeyCommand } from './api-key/definition.ts'
 import { paginationArgs, projectFilterArgs } from './args.ts'
 import { attachmentCommand } from './attachment/definition.ts'
 import { billingCommand } from './billing/definition.ts'
+import { eventsCommand } from './events/definition.ts'
 import { messageCommand } from './message/definition.ts'
-import { metricsCommand } from './metrics/definition.ts'
 import { platformCommand } from './platform/definition.ts'
+import { telemetryCommand } from './telemetry/definition.ts'
 import { webhookCommand } from './webhook/definition.ts'
 
 type ProjectParams = PhotonCommandParams
@@ -57,7 +58,11 @@ const editArgs = {
   idempotencyKey: ignoredIdempotencyKeyArg,
   name: {
     description: 'New project name',
-    required: true,
+    type: 'string'
+  },
+  slug: {
+    description:
+      'New unique project slug (3–63 lowercase letters, digits, and hyphens)',
     type: 'string'
   }
 } as const
@@ -182,6 +187,7 @@ export const projectCommand = defineWithTypes<ProjectParams>()({
         editDefinition
       )
     ),
+    events: eventsCommand,
     list: tested(
       runs,
       lazyWithTypes<ProjectListParams>()(
@@ -190,8 +196,8 @@ export const projectCommand = defineWithTypes<ProjectParams>()({
       )
     ),
     message: messageCommand,
-    metrics: metricsCommand,
     platform: platformCommand,
+    telemetry: telemetryCommand,
     use: tested(
       runs,
       lazyWithTypes<ProjectUseParams>()(

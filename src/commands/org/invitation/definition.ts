@@ -3,10 +3,11 @@ import { idArgument } from '../../../core/photon-id.ts'
 import { idempotencyKeyArg, tokenFileArg, yesArg } from '../../args.ts'
 import { beta } from '../../beta.ts'
 import { runs, skip, tested } from '../../production-test.ts'
+import { paginationArgs } from '../../project/args.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
 type InvitationParams = PhotonCommandParams
-export type OrgInvitationListParams = PhotonCommandParams
+export type OrgInvitationListParams = PhotonCommandParams<typeof paginationArgs>
 
 const previewArgs = { tokenFile: tokenFileArg } as const
 const acceptArgs = {
@@ -28,6 +29,7 @@ export type OrgInvitationAcceptParams = PhotonCommandParams<typeof acceptArgs>
 export type OrgInvitationRevokeParams = PhotonCommandParams<typeof revokeArgs>
 
 const listDefinition = defineWithTypes<OrgInvitationListParams>()({
+  args: paginationArgs,
   description: 'List organization invitations',
   name: 'list'
 })

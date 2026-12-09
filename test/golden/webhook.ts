@@ -3,10 +3,14 @@ import {
   CreateWebhookDestinationOutputSchema,
   type DeleteWebhookDestinationOutput,
   DeleteWebhookDestinationOutputSchema,
+  type GetEventTypeSchemaOutput,
+  GetEventTypeSchemaOutputSchema,
   type GetWebhookDestinationOutput,
   GetWebhookDestinationOutputSchema,
   type GetWebhookEventSchemaOutput,
   GetWebhookEventSchemaOutputSchema,
+  type ListEventTypesOutput,
+  ListEventTypesOutputSchema,
   type ListWebhookApiVersionsOutput,
   ListWebhookApiVersionsOutputSchema,
   type ListWebhookDestinationsOutput,
@@ -155,6 +159,22 @@ const eventCatalog = {
   status: 'latest',
   successor: null
 } satisfies Declared<ListWebhookEventTypesOutput>
+
+const publicEventTypes = {
+  apiVersion: '2026-07-01',
+  eventTypes: [
+    withNewField({
+      audience: 'agent',
+      description: 'A message was received.',
+      type: 'message.received'
+    })
+  ]
+} satisfies Declared<ListEventTypesOutput>
+
+const publicEventSchema = {
+  ...eventSchema,
+  $id: 'https://schemas.example.test/events/2026-07-01/message.received.json'
+} satisfies Declared<GetEventTypeSchemaOutput>
 
 export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
   printsResponse({
@@ -317,5 +337,27 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
     schema: RetryWebhookDeliveryOutputSchema,
     shows: `Photon is retrying the delivery of event ${EVENT_ID} to webhook destination ${DESTINATION_ID}.`,
     showsNoApiText: true
+  }),
+  printsResponse({
+    args: ['--api-version', '2026-07-01'],
+    command: 'event-type list',
+    route: {
+      body: withNewField(publicEventTypes),
+      method: 'GET',
+      path: '/v1/event-types?apiVersion=2026-07-01'
+    },
+    schema: ListEventTypesOutputSchema,
+    shows: 'message.received'
+  }),
+  printsResponse({
+    args: ['--event-type', 'message.received'],
+    command: 'event-type schema',
+    route: {
+      body: withNewField(publicEventSchema),
+      method: 'GET',
+      path: '/v1/event-types/message.received/schema'
+    },
+    schema: GetEventTypeSchemaOutputSchema,
+    shows: 'message.received'
   })
 ]

@@ -1055,6 +1055,100 @@ describe('org service-identity credential secret rotate', () => {
     expect(await journal(configDirectory)).not.toContain(CLIENT_SECRET)
   })
 
+  test('with --expire-previous-secret-in keeps the replaced secret that long, says so before and after, and a replay sends the same lifetime', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+
+    const asked = await terminalInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope,
+      stdin: terminal('y\n')
+    })([...rotate, '--expire-previous-secret-in', '90'])
+
+    expect(asked.exitCodes).toEqual([])
+    expect(asked.stderr).toContain(
+      `Rotate the secret of M2M client ${CREDENTIAL_ID} of Service Identity ${SERVICE_IDENTITY_ID}? The current secret keeps working for 90 seconds. [y/N] `
+    )
+    expect(asked.stdout).toContain('Previous secret  works for 90 seconds')
+    expect(mocks.rotateServiceIdentityCredentialSecret).toHaveBeenCalledWith(
+      {
+        body: { expirePreviousSecretIn: 90 },
+        headers: { idempotencyKey: expect.stringMatching(UUID_V4_PATTERN) },
+        path
+      },
+      undefined
+    )
+
+    mocks.rotateServiceIdentityCredentialSecret
+      .mockRejectedValueOnce(new TransportError('offline'))
+      .mockResolvedValueOnce(rotation(CLIENT_SECRET))
+    const invoke = cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })
+    const lost = await invoke([
+      ...rotate,
+      '--expire-previous-secret-in',
+      '604800',
+      '--yes'
+    ])
+    expect(lost.exitCodes).toEqual([1])
+    const { operationId } = jsonError(lost.stdout).error
+    const viewed = await invoke(['operation', 'view', operationId ?? ''])
+    expect(JSON.parse(viewed.stdout)).toMatchObject({
+      operation: { input: { expirePreviousSecretIn: 604_800 } }
+    })
+
+    const replayed = await terminalInvoker(
+      configDirectory,
+      asProjectScope({}),
+      { organizationScope: mocks.scope }
+    )(['operation', 'replay', operationId ?? '', '--yes'])
+
+    expect(replayed.exitCodes).toEqual([])
+    expect(replayed.stdout).toContain('Previous secret  works for 7 days')
+    expect(mocks.rotateServiceIdentityCredentialSecret).toHaveBeenCalledTimes(3)
+    expect(
+      mocks.rotateServiceIdentityCredentialSecret.mock.calls.at(2)
+    ).toEqual(mocks.rotateServiceIdentityCredentialSecret.mock.calls.at(1))
+    expect(
+      mocks.rotateServiceIdentityCredentialSecret.mock.calls.at(2)
+    ).toMatchObject([{ body: { expirePreviousSecretIn: 604_800 } }, undefined])
+  })
+
+  test('refuses --expire-previous-secret-in out of range, or with --emergency, naming the flag, and rotates nothing', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+    const invoke = cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })
+
+    const tooLong = await invoke([
+      ...rotate,
+      '--expire-previous-secret-in',
+      '604801',
+      '--yes'
+    ])
+    expect(tooLong.exitCodes).toEqual([2])
+    expect(jsonError(tooLong.stdout).error).toMatchObject({
+      code: 'ARGUMENT_VALIDATION',
+      detail:
+        '--expire-previous-secret-in must be a whole number of seconds from 0 to 604800 (seven days).'
+    })
+    const both = await invoke([
+      ...rotate,
+      '--expire-previous-secret-in',
+      '0',
+      '--emergency',
+      '--yes'
+    ])
+    expect(both.exitCodes).toEqual([2])
+    expect(jsonError(both.stdout).error).toMatchObject({
+      code: 'ARGUMENT_VALIDATION',
+      detail:
+        'Give --emergency or --expire-previous-secret-in, not both: --emergency is --expire-previous-secret-in 0.'
+    })
+    expect(mocks.rotateServiceIdentityCredentialSecret).not.toHaveBeenCalled()
+  })
+
   test('with --no-input and without --yes fails naming --yes, and rotates nothing', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = adminMocks()
@@ -1537,7 +1631,6 @@ describe('org delete', () => {
     expect(mocks.closeOrganization).toHaveBeenCalledWith(
       {
         body: { expectedVersion: '1' },
-        headers: { idempotencyKey: expect.stringMatching(UUID_V4_PATTERN) },
         path: { organizationId: TEST_ORGANIZATION_ID }
       },
       undefined

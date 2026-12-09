@@ -41,8 +41,20 @@ const GOLDEN = new Set(GOLDEN_CASES.map(({ command }) => command))
 
 // Production commands with no golden test yet. Each pull request that turns
 // an area's JSON into the API's response adds its golden tests and takes its
-// commands off this list.
-const PENDING: ReadonlySet<string> = new Set()
+// commands off this list. The 10DLC brand and campaign commands came from
+// internal builds with documents of their own.
+const PENDING: ReadonlySet<string> = new Set([
+  'org 10dlc brand create',
+  'org 10dlc brand edit',
+  'org 10dlc brand list',
+  'org 10dlc brand view',
+  'org 10dlc campaign create',
+  'org 10dlc campaign edit',
+  'org 10dlc campaign list',
+  'org 10dlc campaign resubmit',
+  'org 10dlc campaign use-case list',
+  'org 10dlc campaign view'
+])
 
 // Commands that print the API's response body unchanged, so its bytes reach
 // stdout as Photon sent them, and the golden checks of text output don't

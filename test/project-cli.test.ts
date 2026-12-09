@@ -9,22 +9,22 @@ import {
   type CreateAgentProfileAvatarUploadOutput,
   type DeleteProjectOutput,
   type GetAgentProfileOutput,
-  type GetBillingOperationOutput,
-  type GetBillingOverviewOutput,
-  type GetEffectiveTermsOutput,
   type GetOperationOutput,
+  type GetProjectBillingOperationOutput,
+  type GetProjectBillingUsageOutput,
   type GetProjectImessagePlatformOutput,
   type GetProjectOutput,
   type GetResourceOutput,
   type GetSharedLineAssignmentOutput,
   type ListBillingPlansOutput,
-  type ListInvoicesOutput,
   type ListOperationsOutput,
+  type ListOrganizationInvoicesOutput,
   type ListProjectPlatformsOutput,
+  type ListProjectSubscriptionsOutput,
   type ListProjectsOutput,
   type ListResourcesOutput,
   type ListSharedLineAssignmentsOutput,
-  type PreviewProjectChangeOutput,
+  type PreviewProjectBillingChangeOutput,
   type ReleaseSharedLineAssignmentOutput,
   type ResetAgentProfileAvatarOutput,
   type UpdateAgentProfileOutput
@@ -50,7 +50,6 @@ import {
   rawCreated,
   singleOrganizationList,
   TEST_NOW,
-  TEST_ORGANIZATION_ID,
   unusedDeviceScope
 } from './project-test-support.ts'
 
@@ -73,6 +72,7 @@ const projectFixture = (projectId: string, name: string) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name,
     organizationId: 'pho_org_00000000000000000000000001',
     projectId,
@@ -240,51 +240,59 @@ const platformFixture = {
 
 const PERIOD_END = '2026-08-31T18:00:00.000Z'
 
-const billingPlanFixture = (planCode: string, isDefault: boolean) =>
+const billingPlanFixture = (planId: string, isDefault: boolean) =>
   ({
     baseAmountCents: isDefault ? 0 : 25_000,
+    category: 'platforms',
+    categoryDisplayName: 'Platforms',
     currency: 'USD',
     description: null,
     entitlements: [],
     fixedCharges: [],
+    id: planId,
     interval: 'monthly',
     isDefault,
     minimumCommitment: null,
     name: isDefault ? 'Free' : 'Business',
     payInAdvance: true,
-    planCode,
+    scope: 'project',
     tier: isDefault ? 0 : 2,
     tierDisplayName: isDefault ? 'Free' : 'Business',
     usageCharges: [],
     usageThresholds: []
-  }) satisfies Declared<
-    NonNullable<ListBillingPlansOutput>['plans'][string][number]
-  >
+  }) satisfies Declared<NonNullable<ListBillingPlansOutput>['plans'][number]>
 
-type SubscriptionTerms = Declared<
-  NonNullable<GetEffectiveTermsOutput>
+const SUBSCRIPTION_ID = 'sub_pho_prj_00000000000000000000000001_platforms'
+
+type ProjectSubscription = Declared<
+  NonNullable<ListProjectSubscriptionsOutput>
 >['subscriptions'][number]
 
-const subscriptionTermsFixture = (
-  scheduledPlanChange: SubscriptionTerms['scheduledPlanChange']
+const subscriptionFixture = (
+  scheduledPlanChange: ProjectSubscription['scheduledPlanChange']
 ) =>
   ({
-    cancelsAt: null,
     category: 'platforms',
-    coupons: [],
-    currentPeriodEnd: PERIOD_END,
-    currentPeriodStart: '2026-08-01T00:00:00.000Z',
-    nextBillingAt: PERIOD_END,
-    paymentMode: 'automatic',
-    plan: billingPlanFixture('business', false),
-    planSource: 'catalog',
-    scheduledPlanChange
-  }) satisfies SubscriptionTerms
+    entitlements: [
+      {
+        featureKey: 'imessage_shared_lines.max_user_assignments',
+        value: '1'
+      }
+    ],
+    id: SUBSCRIPTION_ID,
+    planId: 'business',
+    scheduledPlanChange,
+    standing: 'active',
+    subject: {
+      projectId: 'pho_prj_00000000000000000000000001',
+      type: 'project'
+    }
+  }) satisfies ProjectSubscription
 
 // A preview of a plan change: when it applies, and the held fixed charges the
 // target plan doesn't sell.
 type PlanChange = Extract<
-  Declared<NonNullable<PreviewProjectChangeOutput>>['change'],
+  Declared<NonNullable<PreviewProjectBillingChangeOutput>>['change'],
   { type: 'plan_change' }
 >
 
@@ -317,56 +325,77 @@ const planChangePreviewFixture = (
     nextInvoiceAt: null,
     timeZone: 'UTC',
     upcomingInvoices: []
-  }) satisfies Declared<PreviewProjectChangeOutput>
+  }) satisfies Declared<PreviewProjectBillingChangeOutput>
 
 const DEDICATED_LINES = [
   { fixedChargeCode: 'whatsapp_personal_dedicated_line', quantity: 1 },
   { fixedChargeCode: 'imessage_dedicated_line', quantity: 5 }
 ] satisfies PlanChange['unsoldFixedCharges']
 
-type BillingOperation = Declared<NonNullable<GetBillingOperationOutput>>
+type BillingOperation = Declared<NonNullable<GetProjectBillingOperationOutput>>
+
+const billingOperationIdentity = (id: string) =>
+  ({
+    createdAt: timestamp,
+    id,
+    metadata: {
+      subject: {
+        projectId: 'pho_prj_00000000000000000000000001',
+        type: 'project'
+      }
+    },
+    type: 'subscription.change_plan',
+    updatedAt: timestamp
+  }) as const
 
 const billingOperationFixture = (
   operationId: string,
-  status: 'pending' | 'succeeded'
+  status: 'pending' | 'succeeded',
+  effectiveAt: string | null = null
 ): BillingOperation =>
   status === 'pending'
     ? {
-        failure: null,
-        kind: 'purchase_plan',
-        operationId,
-        paymentAction: null,
-        resolvedAt: null,
-        result: null,
-        status,
-        submittedAt: timestamp
+        ...billingOperationIdentity(operationId),
+        completedAt: null,
+        error: null,
+        nextAction: null,
+        response: null,
+        status
       }
     : {
-        failure: null,
-        kind: 'purchase_plan',
-        operationId,
-        paymentAction: null,
-        resolvedAt: timestamp,
-        result: { effectiveAt: null, type: 'version', version: 'version_1' },
-        status,
-        submittedAt: timestamp
+        ...billingOperationIdentity(operationId),
+        completedAt: timestamp,
+        error: null,
+        nextAction: null,
+        response: {
+          category: 'platforms',
+          effectiveAt,
+          planId: 'business',
+          type: 'subscription.change_plan'
+        },
+        status
       }
 
-const failedBillingOperationFixture = (operationId: string, detail: string) =>
+const failedBillingOperationFixture = (
+  operationId: string,
+  reason: 'payment_declined' | 'insufficient_funds'
+) =>
   ({
-    failure: {
-      code: 'payment_failed',
-      detail,
+    ...billingOperationIdentity(operationId),
+    completedAt: timestamp,
+    error: {
+      code: 'PAYMENT_FAILED',
+      detail: 'The payment failed.',
+      reason,
       retryable: false,
+      status: 402,
+      title: 'Payment failed',
+      type: 'https://photon.codes/problems/payment-failed',
       unsoldFixedCharges: []
     },
-    kind: 'purchase_plan',
-    operationId,
-    paymentAction: null,
-    resolvedAt: timestamp,
-    result: null,
-    status: 'failed',
-    submittedAt: timestamp
+    nextAction: null,
+    response: null,
+    status: 'failed'
   }) satisfies BillingOperation
 
 const createScope = () => {
@@ -416,56 +445,57 @@ const createScope = () => {
       )
     },
     billing: {
-      getOperation: vi.fn((input: { path: { operationId: string } }) =>
+      changeProjectSubscriptionPlan: vi.fn(() =>
         Promise.resolve(
-          billingOperationFixture(input.path.operationId, 'succeeded')
+          billingOperationFixture(PURCHASE_BILLING_OPERATION_ID, 'pending')
         )
       ),
-      getOverview: vi.fn(() =>
+      getProjectBillingOperation: vi.fn(
+        (input: { path: { operationId: string } }) =>
+          Promise.resolve(
+            billingOperationFixture(input.path.operationId, 'succeeded')
+          )
+      ),
+      getProjectBillingUsage: vi.fn(() =>
         Promise.resolve({
-          entitlementsVersion: 1,
-          subscriptions: [
-            {
-              baseAmountCents: 25_000,
-              cancelsAt: null,
-              category: 'platforms',
-              currency: 'USD',
-              currentPeriodEnd: PERIOD_END,
-              entitlements: [
-                {
-                  featureKey: 'imessage_shared_lines.max_user_assignments',
-                  value: '1'
-                }
-              ],
-              fixedCharges: [],
-              minimumCommitment: null,
-              planCode: 'business',
-              planName: 'Business',
-              status: 'active',
-              tierDisplayName: 'Business'
-            }
-          ],
           usage: [
             {
-              amountCents: 100,
               category: 'platforms',
+              categoryDisplayName: 'Platforms',
               currency: 'USD',
-              displayName: 'Usage',
-              metricCode: 'imessage_message',
-              units: 10
+              currentPeriodEnd: PERIOD_END,
+              currentPeriodStart: '2026-08-01T00:00:00.000Z',
+              items: [
+                {
+                  amountCents: 100,
+                  displayName: 'iMessage messages',
+                  metricCode: 'imessage_message',
+                  units: 10
+                }
+              ],
+              subscriptionId: SUBSCRIPTION_ID,
+              usageCents: 100
             }
           ]
-        } satisfies Declared<GetBillingOverviewOutput>)
+        } satisfies Declared<GetProjectBillingUsageOutput>)
       ),
       listBillingPlans: vi.fn(() =>
         Promise.resolve({
-          plans: {
-            platforms: [
-              billingPlanFixture('free', true),
-              billingPlanFixture('business', false)
-            ]
-          }
+          plans: [
+            billingPlanFixture('free', true),
+            billingPlanFixture('business', false)
+          ]
         } satisfies Declared<ListBillingPlansOutput>)
+      ),
+      listProjectSubscriptions: vi.fn(() =>
+        Promise.resolve({
+          subscriptions: [
+            subscriptionFixture({ effectiveAt: PERIOD_END, planId: 'free' })
+          ]
+        } satisfies Declared<ListProjectSubscriptionsOutput>)
+      ),
+      previewProjectBillingChange: vi.fn(() =>
+        Promise.resolve(planChangePreviewFixture('period_end', []))
       )
     },
     delete: vi.fn(() =>
@@ -594,49 +624,27 @@ const createScope = () => {
   }
   const organizationScope = {
     billing: {
-      changePlan: vi.fn(() =>
-        Promise.resolve(
-          billingOperationFixture(PURCHASE_BILLING_OPERATION_ID, 'pending')
-        )
-      ),
-      getEffectiveTerms: vi.fn(() =>
-        Promise.resolve({
-          subscriptions: [
-            subscriptionTermsFixture({
-              effectiveAt: PERIOD_END,
-              planCode: 'free'
-            })
-          ],
-          timeZone: 'UTC'
-        } satisfies Declared<GetEffectiveTermsOutput>)
-      ),
-      listInvoices: vi.fn(() =>
+      listOrganizationInvoices: vi.fn(() =>
         Promise.resolve({
           invoices: [
             {
               amountDueCents: 0,
               currency: 'USD',
-              invoiceId: 'invoice_1',
+              dueAt: null,
+              id: 'invoice_1',
               issuedAt: timestamp,
               kind: 'subscription',
               number: 'INV-1',
               pageUrl: null,
               paymentActionRequired: false,
-              paymentDueAt: null,
-              paymentOverdue: false,
-              paymentProcessing: false,
-              paymentStatus: 'paid',
+              paymentFailed: false,
               pdfUrl: null,
-              status: 'finalized',
+              status: 'paid',
               subjects: [],
               totalCents: 1000
             }
-          ],
-          nextCursor: null
-        } satisfies Declared<ListInvoicesOutput>)
-      ),
-      previewProjectChange: vi.fn(() =>
-        Promise.resolve(planChangePreviewFixture('period_end', []))
+          ]
+        } satisfies Declared<ListOrganizationInvoicesOutput>)
       )
     },
     listOrganizations: vi.fn(singleOrganizationList),
@@ -860,11 +868,6 @@ describe('project CLI command tree', () => {
       'pho_prj_00000000000000000000000001',
       authenticated.configDirectory
     )
-    // Resuming a subscription reads the project first, so its line names it.
-    const loaded = folderProjectLine(
-      'Alpha Project (pho_prj_00000000000000000000000001), organization pho_org_00000000000000000000000001',
-      authenticated.configDirectory
-    )
 
     await expect(
       run(['project', 'list', '--limit', '1'])
@@ -938,7 +941,7 @@ describe('project CLI command tree', () => {
     ).resolves.toHaveProperty('invoices')
     await expect(
       run(['project', 'billing', 'operation', 'view', BILLING_OPERATION_ID])
-    ).resolves.toHaveProperty('operationId', BILLING_OPERATION_ID)
+    ).resolves.toHaveProperty('id', BILLING_OPERATION_ID)
     await expect(
       run(
         [
@@ -955,7 +958,7 @@ describe('project CLI command tree', () => {
         stored
       )
     ).resolves.toMatchObject({
-      operationId: PURCHASE_BILLING_OPERATION_ID,
+      id: PURCHASE_BILLING_OPERATION_ID,
       status: 'succeeded'
     })
     await expect(
@@ -982,7 +985,7 @@ describe('project CLI command tree', () => {
           '--category',
           'platforms'
         ],
-        loaded
+        stored
       )
     ).resolves.toHaveProperty('subscription')
     await expect(run(['project', 'platform', 'list'])).resolves.toEqual({
@@ -2882,6 +2885,57 @@ describe('project CLI command tree', () => {
     await authenticated.remove()
   })
 
+  test('says a purchased SMS number redeems its --promotion-code after delivery, on standard error, and leaves the JSON as it is', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const { organizationScope, rawScope, scope } = createScope()
+    const invoke = async (args: string[]) => {
+      const stdout = collector()
+      const stderr = collector()
+      await runCli(
+        [
+          'project',
+          'platform',
+          'sms',
+          'purchase',
+          ...args,
+          '--project',
+          'pho_prj_00000000000000000000000001'
+        ],
+        {
+          clock: instantPollClock(),
+          configDirectory: authenticated.configDirectory,
+          deviceScope: unusedDeviceScope(),
+          now: () => TEST_NOW,
+          organizationScope,
+          platform: 'linux',
+          projectRawScope: rawScope,
+          projectScope: scope,
+          stderr,
+          stdout
+        }
+      )
+      return { stderr: stderr.value(), stdout: stdout.value() }
+    }
+    const warning =
+      "Warning: Billing redeems promotion code SPRING25 with the number's charge, after delivery. If it refuses the code, Photon hands the number back.\n"
+
+    const asked = await invoke(['--promotion-code', 'SPRING25', '--no-input'])
+    expect(asked.stderr).toContain(
+      'Detail: The project will be charged once provisioning succeeds. Billing redeems the promotion code with that charge, and if it refuses the code, Photon hands the number back.'
+    )
+    const withCode = await invoke([
+      '--promotion-code',
+      'SPRING25',
+      '--yes',
+      '--json'
+    ])
+    const withoutCode = await invoke(['--yes', '--json'])
+    expect(withCode.stderr).toBe(warning)
+    expect(withoutCode.stderr).toBe('')
+    expect(JSON.parse(withCode.stdout)).toEqual(JSON.parse(withoutCode.stdout))
+    await authenticated.remove()
+  })
+
   test('renders SMS list, purchase, and delete fields in human output', async () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
@@ -2979,18 +3033,21 @@ describe('project CLI command tree', () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
     spies.billing.listBillingPlans.mockResolvedValueOnce({
-      plans: { platforms: [billingPlanFixture('business', true)] }
+      plans: [billingPlanFixture('business', true)]
     } satisfies Declared<ListBillingPlansOutput>)
-    spies.billing.getEffectiveTerms.mockResolvedValueOnce({
-      subscriptions: [
-        subscriptionTermsFixture({ effectiveAt: PERIOD_END, planCode: 'free' })
-      ],
-      timeZone: 'UTC'
-    } satisfies Declared<GetEffectiveTermsOutput>)
-    spies.billing.getEffectiveTerms.mockResolvedValueOnce({
-      subscriptions: [subscriptionTermsFixture(null)],
-      timeZone: 'UTC'
-    } satisfies Declared<GetEffectiveTermsOutput>)
+    // The overview, then the cancel, then the resume read the subscriptions.
+    spies.billing.listProjectSubscriptions
+      .mockResolvedValueOnce({
+        subscriptions: [
+          subscriptionFixture({ effectiveAt: PERIOD_END, planId: 'free' })
+        ]
+      } satisfies Declared<ListProjectSubscriptionsOutput>)
+      .mockResolvedValueOnce({
+        subscriptions: [subscriptionFixture(null)]
+      } satisfies Declared<ListProjectSubscriptionsOutput>)
+      .mockResolvedValueOnce({
+        subscriptions: [subscriptionFixture(null)]
+      } satisfies Declared<ListProjectSubscriptionsOutput>)
     const invoke = async (args: string[]): Promise<string> => {
       const stdout = collector()
       const stderr = collector()
@@ -3015,7 +3072,8 @@ describe('project CLI command tree', () => {
     const overview = await invoke(['project', 'billing', 'overview'])
     expect(overview).toContain('SCHEDULED')
     expect(overview).toContain(`free on ${PERIOD_END}`)
-    expect(overview).toContain('Entitlements (version 1)')
+    expect(overview).toContain('Entitlements')
+    expect(overview).toContain('STANDING')
     expect(overview).toContain('imessage_shared_lines.max_user_assignments')
     expect(overview).toContain('imessage_message')
     expect(overview).toContain('1.00')
@@ -3045,24 +3103,20 @@ describe('project CLI command tree', () => {
     ])
     expect(resumedSubscription).toContain('nothing changed')
     expect(resumedSubscription).not.toContain('Kept the')
-    expect(spies.billing.changePlan).not.toHaveBeenCalled()
+    expect(spies.billing.changeProjectSubscriptionPlan).not.toHaveBeenCalled()
     await authenticated.remove()
   })
 
   test('cancels by moving to the default plan and resumes by keeping the held plan', async () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
-    const succeeded = {
-      failure: null,
-      kind: 'purchase_plan',
-      operationId: PURCHASE_BILLING_OPERATION_ID,
-      paymentAction: null,
-      resolvedAt: timestamp,
-      result: { effectiveAt: PERIOD_END, type: 'version', version: 'v2' },
-      status: 'succeeded',
-      submittedAt: timestamp
-    } satisfies BillingOperation
-    spies.billing.changePlan.mockResolvedValue(succeeded)
+    spies.billing.changeProjectSubscriptionPlan.mockResolvedValue(
+      billingOperationFixture(
+        PURCHASE_BILLING_OPERATION_ID,
+        'succeeded',
+        PERIOD_END
+      )
+    )
     const invoke = async (args: string[]) => {
       const stdout = collector()
       const stderr = collector()
@@ -3096,20 +3150,25 @@ describe('project CLI command tree', () => {
       'cancel-key-1'
     ])
     expect(cancelled).toMatchObject({
-      operation: { result: { effectiveAt: PERIOD_END }, status: 'succeeded' },
+      operation: {
+        response: { effectiveAt: PERIOD_END },
+        status: 'succeeded'
+      },
       subscription: {
         cancellationScheduled: true,
         cancelsAt: PERIOD_END,
         category: 'platforms'
       }
     })
-    expect(spies.billing.changePlan).toHaveBeenLastCalledWith(
+    expect(
+      spies.billing.changeProjectSubscriptionPlan
+    ).toHaveBeenLastCalledWith(
       {
-        body: { category: 'platforms', planCode: 'free' },
+        body: { planId: 'free' },
         headers: { idempotencyKey: 'cancel-key-1' },
         path: {
-          organizationId: TEST_ORGANIZATION_ID,
-          projectId: 'pho_prj_00000000000000000000000001'
+          projectId: 'pho_prj_00000000000000000000000001',
+          subscriptionId: SUBSCRIPTION_ID
         }
       },
       undefined
@@ -3126,18 +3185,20 @@ describe('project CLI command tree', () => {
     expect(resumed).toMatchObject({
       subscription: { category: 'platforms', resumed: true }
     })
-    expect(spies.billing.changePlan).toHaveBeenLastCalledWith(
+    expect(
+      spies.billing.changeProjectSubscriptionPlan
+    ).toHaveBeenLastCalledWith(
       {
-        body: { category: 'platforms', planCode: 'business' },
+        body: { planId: 'business' },
         headers: { idempotencyKey: expect.any(String) },
         path: {
-          organizationId: TEST_ORGANIZATION_ID,
-          projectId: 'pho_prj_00000000000000000000000001'
+          projectId: 'pho_prj_00000000000000000000000001',
+          subscriptionId: SUBSCRIPTION_ID
         }
       },
       undefined
     )
-    expect(spies.billing.changePlan).toHaveBeenCalledTimes(2)
+    expect(spies.billing.changeProjectSubscriptionPlan).toHaveBeenCalledTimes(2)
     await authenticated.remove()
   })
 
@@ -3156,9 +3217,9 @@ describe('project CLI command tree', () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
     if (preview instanceof ApiError) {
-      spies.billing.previewProjectChange.mockRejectedValue(preview)
+      spies.billing.previewProjectBillingChange.mockRejectedValue(preview)
     } else {
-      spies.billing.previewProjectChange.mockResolvedValue(preview)
+      spies.billing.previewProjectBillingChange.mockResolvedValue(preview)
     }
     const atTerminal = terminalAnswer !== undefined
     const stdin = Readable.from(
@@ -3188,18 +3249,18 @@ describe('project CLI command tree', () => {
     )
     await authenticated.remove()
     return {
-      changes: spies.billing.changePlan.mock.calls.length,
+      changes: spies.billing.changeProjectSubscriptionPlan.mock.calls.length,
       exitCodes,
-      previews: spies.billing.previewProjectChange.mock.calls,
+      previews: spies.billing.previewProjectBillingChange.mock.calls,
       stderr: stripVTControlCharacters(stderr.value()),
       stdout: stdout.value()
     }
   }
 
-  const previewOf = (planCode: string) => [
+  const previewOf = (planId: string) => [
     {
-      body: { category: 'platforms', planCode },
-      path: { organizationId: TEST_ORGANIZATION_ID, projectId: BILLING_PROJECT }
+      body: { planId, subscriptionId: SUBSCRIPTION_ID, type: 'plan_change' },
+      path: { projectId: BILLING_PROJECT }
     },
     undefined
   ]
@@ -3350,7 +3411,7 @@ describe('project CLI command tree', () => {
     const unavailable = new ApiError('service unavailable', {
       body: { code: 'SERVICE_UNAVAILABLE' },
       headers: new Headers(),
-      operationId: 'previewProjectChange',
+      operationId: 'previewProjectBillingChange',
       status: 503
     })
     const commands = [
@@ -3406,10 +3467,10 @@ describe('project CLI command tree', () => {
   test('writes rejected billing operations as actionable errors', async () => {
     const authenticated = await createAuthenticatedConfig()
     const { organizationScope, rawScope, scope, spies } = createScope()
-    spies.billing.changePlan.mockResolvedValueOnce(
+    spies.billing.changeProjectSubscriptionPlan.mockResolvedValueOnce(
       failedBillingOperationFixture(
         'pho_bop_0000000000000000000000000000000000000000000000000000000000000003',
-        'Payment method declined.'
+        'insufficient_funds'
       )
     )
     const stdout = collector()
@@ -3450,7 +3511,7 @@ describe('project CLI command tree', () => {
     expect(failure).toMatchObject({
       error: {
         code: 'BILLING_OPERATION_REJECTED',
-        detail: 'Payment method declined.',
+        detail: 'insufficient_funds',
         reason: 'payment_failed',
         remoteOperationId:
           'pho_bop_0000000000000000000000000000000000000000000000000000000000000003',
@@ -3474,8 +3535,8 @@ describe('project CLI command tree', () => {
     )
     const pending = billingOperationFixture(operationId, 'pending')
     const view = async (...flags: string[]) => {
-      spies.billing.getOperation.mockClear()
-      spies.billing.getOperation
+      spies.billing.getProjectBillingOperation.mockClear()
+      spies.billing.getProjectBillingOperation
         .mockResolvedValueOnce(pending)
         .mockResolvedValueOnce(failed)
       const stdout = collector()
@@ -3509,7 +3570,7 @@ describe('project CLI command tree', () => {
       )
       return {
         exitCodes,
-        reads: spies.billing.getOperation.mock.calls.length,
+        reads: spies.billing.getProjectBillingOperation.mock.calls.length,
         stderr: stderr.value(),
         stdout: stdout.value()
       }
@@ -3522,10 +3583,11 @@ describe('project CLI command tree', () => {
     expect(text.stdout).toContain('Billing operation')
     expect(text.stdout).toContain(
       [
-        'Status          failed',
-        'Failure         payment_failed',
-        'Failure detail  payment_declined',
-        'Retryable       false'
+        'Status        failed',
+        'Error         PAYMENT_FAILED',
+        'Error reason  payment_declined',
+        'Error detail  The payment failed.',
+        'Retryable     false'
       ].join('\n')
     )
 

@@ -217,6 +217,7 @@ describe('commands', () => {
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name: PLANTED,
     organizationId: TEST_ORGANIZATION_ID,
     projectId: 'pho_prj_00000000000000000000000001',

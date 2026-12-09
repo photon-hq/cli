@@ -245,9 +245,9 @@ describe('authenticated account requests', () => {
       warning
     })
 
-    await expect(
-      service.update({ firstName: 'Grace' }, 'account-cache-warning')
-    ).resolves.toMatchObject({ firstName: 'Grace' })
+    await expect(service.update({ firstName: 'Grace' })).resolves.toMatchObject(
+      { firstName: 'Grace' }
+    )
     expect(update).toHaveBeenCalledOnce()
     expect(warning).toHaveBeenCalledWith(
       'The account request succeeded, but Photon could not refresh cached local identity metadata.'
@@ -305,29 +305,23 @@ describe('authenticated account requests', () => {
       })
     })
 
-    await service.uploadAvatar(
-      {
-        blob: new Blob([Buffer.from('avatar')], { type: 'image/png' }),
-        contentType: 'image/png',
-        digest: 'a'.repeat(64),
-        fileName: 'avatar.png'
-      },
-      'avatar-request'
-    )
+    await service.uploadAvatar({
+      blob: new Blob([Buffer.from('avatar')], { type: 'image/png' }),
+      contentType: 'image/png',
+      digest: 'a'.repeat(64),
+      fileName: 'avatar.png'
+    })
 
     expect(createProfilePictureUpload).toHaveBeenCalledTimes(2)
     expect(
       createProfilePictureUpload.mock.calls.map(([, options]) =>
         new Headers(options?.headers).get('idempotency-key')
       )
-    ).toEqual(['avatar-request:upload', 'avatar-request:upload'])
+    ).toEqual([null, null])
     expect(refresh).toHaveBeenCalledOnce()
     expect(storageFetch).toHaveBeenCalledOnce()
     expect(commitProfilePicture).toHaveBeenCalledWith(
-      {
-        body: { uploadId: 'upload_123' },
-        headers: { idempotencyKey: 'avatar-request' }
-      },
+      { body: { uploadId: 'upload_123' } },
       undefined
     )
   })

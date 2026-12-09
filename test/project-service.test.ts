@@ -4,8 +4,8 @@ import {
   ApiError,
   type ConnectEmailDomainOutput,
   type CreateAgentProfileAvatarUploadOutput,
-  type GetBillingOperationOutput,
   type GetOperationOutput,
+  type GetProjectBillingOperationOutput,
   type GetProjectOutput,
   type GetResourceOutput,
   type ListOperationsOutput,
@@ -44,6 +44,7 @@ const project = (projectId: string) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name: projectId,
     organizationId: 'pho_org_00000000000000000000000001',
     projectId,
@@ -163,36 +164,61 @@ describe('project service', () => {
     ['pending', true],
     ['RUNNING', true],
     ['running', true],
+    ['REQUIRES_ACTION', true],
+    ['requires_action', true],
     ['SUCCEEDED', false],
     ['FAILED', false]
   ])('classifies billing operation status %s', (status, expected) => {
     expect(isBillingOperationInProgress(status)).toBe(expected)
   })
 
-  test('polls billing operations without a total timeout', async () => {
+  test('polls billing operations without a total timeout, through one that waits for a payment, which it tells once', async () => {
     const pending = {
-      failure: null,
-      kind: 'change_plan',
-      operationId: 'billing_operation_1',
-      paymentAction: null,
-      resolvedAt: null,
-      result: null,
+      completedAt: null,
+      createdAt: timestamp,
+      error: null,
+      id: 'billing_operation_1',
+      metadata: {
+        subject: {
+          projectId: 'pho_prj_00000000000000000000000001',
+          type: 'project'
+        }
+      },
+      nextAction: null,
+      response: null,
       status: 'pending',
-      submittedAt: timestamp
-    } satisfies Declared<GetBillingOperationOutput>
+      type: 'subscription.change_plan',
+      updatedAt: timestamp
+    } satisfies Declared<GetProjectBillingOperationOutput>
+    const nextAction = {
+      amountCents: 25_000,
+      currency: 'USD',
+      expiresAt: null,
+      invoiceId: 'invoice_1',
+      invoiceNumber: 'INV-1',
+      organizationId: 'pho_org_00000000000000000000000001',
+      type: 'confirm_payment'
+    } as const
+    const waiting = {
+      ...pending,
+      nextAction,
+      status: 'requires_action'
+    } satisfies Declared<GetProjectBillingOperationOutput>
     const succeeded = {
       ...pending,
-      resolvedAt: timestamp,
-      result: {
+      completedAt: timestamp,
+      response: {
+        category: 'messaging',
         effectiveAt: null,
-        type: 'version',
-        version: 'version_1'
+        planId: 'messaging_business',
+        type: 'subscription.change_plan'
       },
       status: 'succeeded'
-    } satisfies Declared<GetBillingOperationOutput>
-    const getOperation = vi
+    } satisfies Declared<GetProjectBillingOperationOutput>
+    const getProjectBillingOperation = vi
       .fn()
-      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(waiting)
+      .mockResolvedValueOnce(waiting)
       .mockResolvedValueOnce(succeeded)
     const { request } = createRequest()
     const clock = instantPollClock()
@@ -200,17 +226,20 @@ describe('project service', () => {
       clock,
       organizationScope: asOrganizationScope(),
       request,
-      scope: asProjectScope({ billing: { getOperation } })
+      scope: asProjectScope({ billing: { getProjectBillingOperation } })
     })
+    const told = vi.fn()
 
     await expect(
       service.pollBillingOperation(
         'pho_prj_00000000000000000000000001',
-        pending
+        pending,
+        told
       )
     ).resolves.toEqual(succeeded)
-    expect(clock.sleeps).toEqual([2000, 2000])
-    expect(getOperation).toHaveBeenCalledTimes(2)
+    expect(clock.sleeps).toEqual([2000, 2000, 2000])
+    expect(getProjectBillingOperation).toHaveBeenCalledTimes(3)
+    expect(told.mock.calls).toEqual([[nextAction]])
   })
 
   test('lists the project-scoped platform catalog with its envelope', async () => {
@@ -1683,7 +1712,7 @@ describe('project service', () => {
   test('throws the cancellation, not a connection error, once the command is cancelled', async () => {
     const controller = new AbortController()
     const cancelled = new Error('cancelled')
-    const getOverview = vi.fn(() => {
+    const listProjectSubscriptions = vi.fn(() => {
       controller.abort(cancelled)
       return Promise.reject(new TransportError('request aborted'))
     })
@@ -1691,12 +1720,12 @@ describe('project service', () => {
     const service = new ProjectService({
       organizationScope: asOrganizationScope(),
       request,
-      scope: asProjectScope({ billing: { getOverview } }),
+      scope: asProjectScope({ billing: { listProjectSubscriptions } }),
       signal: controller.signal
     })
 
     await expect(
-      service.getBillingOverview('pho_prj_00000000000000000000000001')
+      service.listSubscriptions('pho_prj_00000000000000000000000001')
     ).rejects.toBe(cancelled)
   })
 

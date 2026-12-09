@@ -16,6 +16,9 @@ const SOURCE_FILE = /\.(?:[cm]?[jt]s)$/u
 const MFA_COMMAND = /\bmfa\b/u
 const COMPLIANCE_COMMAND = /\bcompliance\b/u
 const TELEMETRY_COMMAND = /\btelemetry\b/u
+const TELEMETRY_LOG_COMMAND = /^\s+log\b/mu
+const TELEMETRY_QUERY_COMMAND = /^\s+query\b/mu
+const TRACE_LIST_COMMAND = /^\s+list\b/mu
 const WEBHOOK_COMMAND = /\bwebhook\b/u
 const BUILD_TIMEOUT_MS = 60_000
 
@@ -97,7 +100,13 @@ describe('internal-only code', () => {
       expect(await help('account')).not.toContain('10dlc')
       const project = await help('project')
       expect(project).not.toMatch(COMPLIANCE_COMMAND)
-      expect(project).not.toMatch(TELEMETRY_COMMAND)
+      expect(project).toMatch(TELEMETRY_COMMAND)
+      const telemetry = await help('project', 'telemetry')
+      expect(telemetry).toMatch(TELEMETRY_LOG_COMMAND)
+      expect(telemetry).toMatch(TELEMETRY_QUERY_COMMAND)
+      expect(await help('project', 'telemetry', 'trace')).toMatch(
+        TRACE_LIST_COMMAND
+      )
       expect(project).toMatch(WEBHOOK_COMMAND)
     },
     BUILD_TIMEOUT_MS

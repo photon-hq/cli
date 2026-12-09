@@ -814,7 +814,10 @@ describe('Account Service Key login and storage', () => {
       status: 401
     })
     const scope = accountScope()
-    scope.get = vi.fn(() => Promise.reject(unauthorized))
+    scope.get = vi
+      .fn<AccountScope['get']>()
+      .mockRejectedValueOnce(unauthorized)
+      .mockResolvedValue(account)
     const device: DeviceAuthScope = {
       authorize: vi.fn(() => Promise.resolve(authorization)),
       token: vi.fn(() => Promise.resolve(grant))
@@ -841,6 +844,8 @@ describe('Account Service Key login and storage', () => {
 
     expect(device.authorize).toHaveBeenCalledOnce()
     expect(device.token).toHaveBeenCalledOnce()
+    // The stored key's read, then the new sign-in's read of its account.
+    expect(scope.get).toHaveBeenCalledTimes(2)
     expect(JSON.parse(stdout.value())).toMatchObject({
       alreadyAuthenticated: false,
       email: account.email

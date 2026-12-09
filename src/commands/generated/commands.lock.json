@@ -51,7 +51,9 @@
       "created-since",
       "direction",
       "exclude-content-types",
+      "include-deleted",
       "interval",
+      "no-include-deleted",
       "perspective-user-id",
       "platform",
       "resource-id",
@@ -127,6 +129,20 @@
       "yes"
     ]
   },
+  "createOrganizationInvoicePaymentSession": {
+    "command": [
+      "org",
+      "billing",
+      "invoice",
+      "payment-session",
+      "create"
+    ],
+    "flags": [
+      "input",
+      "return-url",
+      "yes"
+    ]
+  },
   "createOrganizationSsoPortalLink": {
     "command": [
       "org",
@@ -147,6 +163,7 @@
       "create"
     ],
     "flags": [
+      "actor-id",
       "idempotency-key",
       "input",
       "participant-ids",
@@ -247,10 +264,27 @@
     ],
     "flags": []
   },
+  "getBillingPlan": {
+    "command": [
+      "project",
+      "billing",
+      "plan",
+      "view"
+    ],
+    "flags": []
+  },
   "getCurrentOrganization": {
     "command": [
       "auth",
       "org"
+    ],
+    "flags": []
+  },
+  "getDeveloperOtelQuerySchema": {
+    "command": [
+      "project",
+      "telemetry",
+      "schema"
     ],
     "flags": []
   },
@@ -276,28 +310,29 @@
     ],
     "flags": []
   },
+  "getEventQuerySchema": {
+    "command": [
+      "project",
+      "events",
+      "schema"
+    ],
+    "flags": []
+  },
+  "getEventTypeSchema": {
+    "command": [
+      "event-type",
+      "schema"
+    ],
+    "flags": [
+      "api-version",
+      "event-type"
+    ]
+  },
   "getMessage": {
     "command": [
       "project",
       "message",
       "view"
-    ],
-    "flags": []
-  },
-  "getMessageMetricsBackfill": {
-    "command": [
-      "project",
-      "metrics",
-      "backfill",
-      "view"
-    ],
-    "flags": []
-  },
-  "getMessageMetricsSqlSchema": {
-    "command": [
-      "project",
-      "metrics",
-      "schema"
     ],
     "flags": []
   },
@@ -310,11 +345,48 @@
     ],
     "flags": []
   },
-  "getOrganizationBillingOverview": {
+  "getOrganizationBillingAccount": {
     "command": [
       "org",
       "billing",
-      "overview"
+      "account",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationBillingContact": {
+    "command": [
+      "org",
+      "billing",
+      "contact",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationBillingCurrentPeriod": {
+    "command": [
+      "org",
+      "billing",
+      "current-period",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationBillingDetails": {
+    "command": [
+      "org",
+      "billing",
+      "details",
+      "view"
+    ],
+    "flags": []
+  },
+  "getOrganizationBillingOperation": {
+    "command": [
+      "org",
+      "billing",
+      "operation",
+      "view"
     ],
     "flags": []
   },
@@ -335,6 +407,15 @@
     ],
     "flags": []
   },
+  "getOrganizationInvoice": {
+    "command": [
+      "org",
+      "billing",
+      "invoice",
+      "view"
+    ],
+    "flags": []
+  },
   "getOrganizationSsoConfiguration": {
     "command": [
       "org",
@@ -343,14 +424,25 @@
     ],
     "flags": []
   },
-  "getOrganizationTerms": {
+  "getOrganizationSubscription": {
     "command": [
       "org",
       "billing",
-      "terms",
+      "subscription",
       "view"
     ],
     "flags": []
+  },
+  "getProjectBillingUsage": {
+    "command": [
+      "project",
+      "billing",
+      "usage",
+      "list"
+    ],
+    "flags": [
+      "category"
+    ]
   },
   "getProjectClosureStatus": {
     "command": [
@@ -361,6 +453,15 @@
     "flags": [
       "project-id"
     ]
+  },
+  "getProjectSubscription": {
+    "command": [
+      "project",
+      "billing",
+      "subscription",
+      "view"
+    ],
+    "flags": []
   },
   "getProjectWhatsappPlatform": {
     "command": [
@@ -472,17 +573,24 @@
       "updated-since"
     ]
   },
-  "listCreditActivity": {
+  "listBillingPlans": {
     "command": [
-      "org",
+      "project",
       "billing",
-      "credit",
-      "activity",
+      "plan",
       "list"
     ],
     "flags": [
-      "limit",
-      "page-token"
+      "category"
+    ]
+  },
+  "listEventTypes": {
+    "command": [
+      "event-type",
+      "list"
+    ],
+    "flags": [
+      "api-version"
     ]
   },
   "listFilteredVerificationCodes": {
@@ -511,7 +619,9 @@
       "created-since",
       "direction",
       "exclude-content-types",
+      "include-deleted",
       "limit",
+      "no-include-deleted",
       "order",
       "order-by",
       "page-token",
@@ -547,6 +657,45 @@
     ],
     "flags": []
   },
+  "listOrganizationCreditTransactions": {
+    "command": [
+      "org",
+      "billing",
+      "credit",
+      "activity",
+      "list"
+    ],
+    "flags": [
+      "limit",
+      "page-token"
+    ]
+  },
+  "listOrganizationInvoices": {
+    "command": [
+      "org",
+      "billing",
+      "invoice",
+      "list"
+    ],
+    "flags": [
+      "limit",
+      "page-token",
+      "subject"
+    ]
+  },
+  "listOrganizationPaymentActions": {
+    "command": [
+      "org",
+      "billing",
+      "payment-action",
+      "list"
+    ],
+    "flags": [
+      "limit",
+      "page-token",
+      "subject"
+    ]
+  },
   "listProjectSubscriptions": {
     "command": [
       "project",
@@ -578,7 +727,10 @@
       "service-identity",
       "list"
     ],
-    "flags": []
+    "flags": [
+      "limit",
+      "page-token"
+    ]
   },
   "listServiceIdentityCredentials": {
     "command": [
@@ -621,6 +773,19 @@
       "platform",
       "updated-before",
       "updated-since"
+    ]
+  },
+  "listTenDlcCampaignReviewHistory": {
+    "command": [
+      "org",
+      "10dlc",
+      "campaign",
+      "review-history",
+      "list"
+    ],
+    "flags": [
+      "limit",
+      "page-token"
     ]
   },
   "listUsers": {
@@ -683,20 +848,19 @@
       "page-token"
     ]
   },
-  "markMessageRead": {
+  "markSpaceRead": {
     "command": [
       "project",
-      "message",
+      "space",
       "mark-read"
     ],
     "flags": [
+      "actor-id",
       "idempotency-key",
-      "no-wait",
-      "wait",
       "yes"
     ]
   },
-  "previewOrganizationChange": {
+  "previewOrganizationBillingChange": {
     "command": [
       "org",
       "billing",
@@ -706,10 +870,11 @@
       "fixed-charge",
       "input",
       "promotion-code",
+      "type",
       "yes"
     ]
   },
-  "previewProjectChange": {
+  "previewProjectBillingChange": {
     "command": [
       "project",
       "billing",
@@ -717,11 +882,12 @@
     ],
     "flags": [
       "additions",
-      "category",
       "fixed-charge",
       "input",
       "plan-code",
       "promotion-code",
+      "subscription-id",
+      "type",
       "yes"
     ]
   },
@@ -853,34 +1019,16 @@
       "yes"
     ]
   },
-  "setSpaceTyping": {
+  "setOrganizationBillingContact": {
     "command": [
-      "project",
-      "space",
-      "typing"
+      "org",
+      "billing",
+      "contact",
+      "set"
     ],
     "flags": [
       "input",
-      "no-typing",
-      "no-wait",
-      "sender-id",
-      "typing",
-      "wait",
-      "yes"
-    ]
-  },
-  "shareSpaceProfile": {
-    "command": [
-      "project",
-      "space",
-      "profile",
-      "share"
-    ],
-    "flags": [
-      "input",
-      "no-wait",
-      "sender-id",
-      "wait",
+      "recipients",
       "yes"
     ]
   },
@@ -925,6 +1073,28 @@
       "input",
       "name",
       "yes"
+    ]
+  },
+  "updateOrganizationBillingDetails": {
+    "command": [
+      "org",
+      "billing",
+      "details",
+      "edit"
+    ],
+    "flags": [
+      "address-line1",
+      "address-line2",
+      "city",
+      "contact-name",
+      "country",
+      "input",
+      "legal-name",
+      "legal-number",
+      "state",
+      "tax-identification-number",
+      "yes",
+      "zipcode"
     ]
   },
   "updateOrganizationSsoPolicy": {

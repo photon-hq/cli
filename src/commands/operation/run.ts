@@ -294,7 +294,8 @@ const presentServiceIdentityCredentialSecretRotationReplay = async (
   if (
     !('secret' in result.result) ||
     typeof result.result.secret !== 'string' ||
-    typeof credentialId !== 'string'
+    typeof credentialId !== 'string' ||
+    typeof expirePreviousSecretIn !== 'number'
   ) {
     throw new CliError(
       'ORGANIZATION_PROTOCOL_ERROR',
@@ -313,7 +314,7 @@ const presentServiceIdentityCredentialSecretRotationReplay = async (
       photon.output,
       credentialId,
       result.result.secret,
-      expirePreviousSecretIn === 0
+      expirePreviousSecretIn
     )
   ]
   photon.output.warning(SERVICE_IDENTITY_M2M_CLIENT_SECRET_WARNING)

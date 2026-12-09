@@ -5,12 +5,10 @@ import { generatedCommand } from '../generated-command.ts'
 export const listProjectSubscriptions = generatedCommand({
   "arguments": [],
   "columns": [
-    "baseAmountCents",
     "category",
-    "currency",
-    "planCode",
-    "planName",
-    "status"
+    "id",
+    "planId",
+    "standing"
   ],
   "command": [
     "project",

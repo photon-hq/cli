@@ -3,21 +3,20 @@ import { join } from 'node:path'
 import {
   type AcceptOrganizationInvitationOutput,
   ApiError,
-  type ChangePlanOutput,
+  type ChangeProjectSubscriptionPlanOutput,
   type CountProjectsOutput,
   type CreateOrganizationInvitationOutput,
-  type CreateOrganizationPaymentMethodCheckoutOutput,
+  type CreateOrganizationPaymentMethodSessionOutput,
   type GetAccountOutput,
-  type GetBillingOverviewOutput,
-  type GetEffectiveTermsOutput,
   type GetOrganizationPaymentMethodOutput,
   type GetProjectOutput,
   type LeaveOrganizationOutput,
   type ListBillingPlansOutput,
-  type ListInvoicesOutput,
   type ListOrganizationInvitationsOutput,
+  type ListOrganizationInvoicesOutput,
   type ListOrganizationMembersOutput,
   type ListOrganizationsOutput,
+  type ListProjectSubscriptionsOutput,
   type ListProjectsOutput,
   type PreviewOrganizationInvitationOutput,
   type RemoveOrganizationMemberOutput,
@@ -27,9 +26,11 @@ import {
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import type { CliError } from '../src/core/errors.ts'
 import { CliOutput } from '../src/core/output.ts'
 import { CLI_ERROR_REFERENCE_URL } from '../src/core/output-basics.ts'
+import { MAXIMUM_PAGINATION_PAGES } from '../src/core/pagination.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import {
@@ -121,6 +122,7 @@ const projectFixture = (projectId: string) =>
     },
     createdAt: timestamp,
     deletedAt: null,
+    managedBy: null,
     name: projectId,
     organizationId: 'pho_org_00000000000000000000000001',
     projectId,
@@ -128,9 +130,7 @@ const projectFixture = (projectId: string) =>
     updatedAt: timestamp
   }) satisfies Declared<GetProjectOutput>
 
-type Plan = Declared<
-  NonNullable<ListBillingPlansOutput>['plans'][string][number]
->
+type Plan = Declared<NonNullable<ListBillingPlansOutput>['plans'][number]>
 
 const ORGANIZATION_NAMES: Record<string, string> = {
   pho_org_00000000000000000000000001: 'Acme',
@@ -293,30 +293,28 @@ const paymentMocks = () => {
     OrganizationScope['billing']['getOrganizationPaymentMethod']
   >(() =>
     Promise.resolve({
-      agreement: { kind: 'self_serve' },
       cardOnFile: true,
       paymentMethod: {
         brand: 'visa',
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      },
-      purchaseRefusal: null
+      }
     } satisfies Declared<GetOrganizationPaymentMethodOutput>)
   )
-  const createOrganizationPaymentMethodCheckout = vi.fn<
-    OrganizationScope['billing']['createOrganizationPaymentMethodCheckout']
+  const createOrganizationPaymentMethodSession = vi.fn<
+    OrganizationScope['billing']['createOrganizationPaymentMethodSession']
   >(() =>
     Promise.resolve({
-      checkoutUrl: 'https://checkout.example.test/session_123'
-    } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
+      url: 'https://checkout.example.test/session_123'
+    } satisfies Declared<CreateOrganizationPaymentMethodSessionOutput>)
   )
   return {
-    createOrganizationPaymentMethodCheckout,
+    createOrganizationPaymentMethodSession,
     getOrganizationPaymentMethod,
     scope: asOrganizationScope({
       billing: {
-        createOrganizationPaymentMethodCheckout,
+        createOrganizationPaymentMethodSession,
         getOrganizationPaymentMethod
       }
     })
@@ -355,7 +353,11 @@ describe('organization context', () => {
       organization: organizationFixture(),
       source: 'default'
     })
-    expect(mocks.listOrganizations).toHaveBeenCalledWith({}, undefined)
+    // Two organizations are enough to tell one from several.
+    expect(mocks.listOrganizations).toHaveBeenCalledWith(
+      { query: { pageSize: 2 } },
+      undefined
+    )
 
     const listed = await invoke(['org', 'list'])
     expect(JSON.parse(listed.stdout)).toMatchObject({
@@ -613,7 +615,7 @@ describe('organization context', () => {
 })
 
 describe('project billing organization', () => {
-  test('uses the project organization, not the selected one', async () => {
+  test("changes plans in the project, and lists invoices in the project's organization, not the selected one", async () => {
     const authenticated = await createAuthenticatedConfig()
     const getProject = vi.fn(() =>
       Promise.resolve(projectFixture('pho_prj_00000000000000000000000001'))
@@ -621,106 +623,90 @@ describe('project billing organization', () => {
     const periodEnd = '2026-08-31T18:00:00.000Z'
     const freePlan = {
       baseAmountCents: 0,
+      category: 'messaging',
+      categoryDisplayName: 'Messaging',
       currency: 'USD',
       description: null,
       entitlements: [],
       fixedCharges: [],
+      id: 'free',
       interval: 'monthly',
       isDefault: true,
       minimumCommitment: null,
       name: 'Free',
       payInAdvance: true,
-      planCode: 'free',
+      scope: 'project',
       tier: 0,
       tierDisplayName: 'Free',
       usageCharges: [],
       usageThresholds: []
     } satisfies Plan
-    const proPlan = {
-      ...freePlan,
-      baseAmountCents: 2900,
-      isDefault: false,
-      name: 'Pro',
-      planCode: 'pro',
-      tier: 1,
-      tierDisplayName: 'Pro'
-    } satisfies Plan
-    const getOverview = vi.fn(() =>
-      Promise.resolve({
-        entitlementsVersion: 1,
-        subscriptions: [
-          {
-            baseAmountCents: proPlan.baseAmountCents,
-            cancelsAt: null,
-            category: 'messaging',
-            currency: 'USD',
-            currentPeriodEnd: periodEnd,
-            entitlements: [],
-            fixedCharges: [],
-            minimumCommitment: null,
-            planCode: 'pro',
-            planName: 'Pro',
-            status: 'active',
-            tierDisplayName: 'Pro'
-          }
-        ],
-        usage: []
-      } satisfies Declared<GetBillingOverviewOutput>)
-    )
     const listBillingPlans = vi.fn(() =>
       Promise.resolve({
-        plans: {
-          messaging: [freePlan]
-        } satisfies Record<string, Plan[]>
+        plans: [freePlan]
       } satisfies Declared<ListBillingPlansOutput>)
     )
-    const getEffectiveTerms = vi.fn(() =>
+    const subscriptionId = 'sub_pho_prj_00000000000000000000000001_messaging'
+    const listProjectSubscriptions = vi.fn(() =>
       Promise.resolve({
         subscriptions: [
           {
-            cancelsAt: null,
             category: 'messaging',
-            coupons: [],
-            currentPeriodEnd: periodEnd,
-            currentPeriodStart: timestamp,
-            nextBillingAt: periodEnd,
-            paymentMode: 'automatic',
-            plan: proPlan,
-            planSource: 'catalog',
-            scheduledPlanChange: { effectiveAt: periodEnd, planCode: 'free' }
+            entitlements: [],
+            id: subscriptionId,
+            planId: 'pro',
+            scheduledPlanChange: { effectiveAt: periodEnd, planId: 'free' },
+            standing: 'active',
+            subject: {
+              projectId: 'pho_prj_00000000000000000000000001',
+              type: 'project'
+            }
           }
-        ],
-        timeZone: 'UTC'
-      } satisfies Declared<GetEffectiveTermsOutput>)
+        ]
+      } satisfies Declared<ListProjectSubscriptionsOutput>)
     )
-    const changePlan = vi.fn(() =>
+    const changeProjectSubscriptionPlan = vi.fn(() =>
       Promise.resolve({
-        failure: null,
-        kind: 'change_plan',
-        operationId:
-          'pho_bop_0000000000000000000000000000000000000000000000000000000000000001',
-        paymentAction: null,
-        resolvedAt: timestamp,
-        result: { effectiveAt: periodEnd, type: 'version', version: 'v2' },
+        completedAt: timestamp,
+        createdAt: timestamp,
+        error: null,
+        id: 'pho_bop_0000000000000000000000000000000000000000000000000000000000000001',
+        metadata: {
+          subject: {
+            projectId: 'pho_prj_00000000000000000000000001',
+            type: 'project'
+          }
+        },
+        nextAction: null,
+        response: {
+          category: 'messaging',
+          effectiveAt: periodEnd,
+          planId: 'free',
+          type: 'subscription.change_plan'
+        },
         status: 'succeeded',
-        submittedAt: timestamp
-      } satisfies Declared<ChangePlanOutput>)
+        type: 'subscription.change_plan',
+        updatedAt: timestamp
+      } satisfies Declared<ChangeProjectSubscriptionPlanOutput>)
     )
-    const listInvoices = vi.fn(() =>
+    const listOrganizationInvoices = vi.fn(() =>
       Promise.resolve({
-        invoices: [],
-        nextCursor: null
-      } satisfies Declared<ListInvoicesOutput>)
+        invoices: []
+      } satisfies Declared<ListOrganizationInvoicesOutput>)
     )
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({
-        billing: { getOverview, listBillingPlans },
+        billing: {
+          changeProjectSubscriptionPlan,
+          listBillingPlans,
+          listProjectSubscriptions
+        },
         get: getProject
       }),
       {
         organizationScope: asOrganizationScope({
-          billing: { changePlan, getEffectiveTerms, listInvoices }
+          billing: { listOrganizationInvoices }
         })
       }
     )
@@ -759,48 +745,42 @@ describe('project billing organization', () => {
       'list',
       ...scope
     ])
-    expect(JSON.parse(invoices.stdout)).toEqual({
-      invoices: [],
-      nextCursor: null
-    })
+    expect(JSON.parse(invoices.stdout)).toEqual({ invoices: [] })
 
-    const projectPath = {
-      organizationId: 'pho_org_00000000000000000000000001',
-      projectId: 'pho_prj_00000000000000000000000001'
+    const subscriptionPath = {
+      projectId: 'pho_prj_00000000000000000000000001',
+      subscriptionId
     }
-    expect(changePlan).toHaveBeenNthCalledWith(
+    expect(changeProjectSubscriptionPlan).toHaveBeenNthCalledWith(
       1,
       {
-        body: { category: 'messaging', planCode: 'free' },
+        body: { planId: 'free' },
         headers: { idempotencyKey: expect.stringMatching(UUID_V4_PATTERN) },
-        path: projectPath
+        path: subscriptionPath
       },
       undefined
     )
-    expect(changePlan).toHaveBeenNthCalledWith(
+    expect(changeProjectSubscriptionPlan).toHaveBeenNthCalledWith(
       2,
       {
-        body: { category: 'messaging', planCode: 'pro' },
+        body: { planId: 'pro' },
         headers: { idempotencyKey: expect.stringMatching(UUID_V4_PATTERN) },
-        path: projectPath
+        path: subscriptionPath
       },
       undefined
     )
-    expect(getEffectiveTerms).toHaveBeenCalledWith(
-      { path: projectPath },
+    expect(listBillingPlans).toHaveBeenCalledWith(
+      { query: { category: 'messaging' } },
       undefined
     )
-    expect(listInvoices).toHaveBeenCalledWith(
+    expect(listOrganizationInvoices).toHaveBeenCalledWith(
       {
         path: { organizationId: 'pho_org_00000000000000000000000001' },
         query: { pageSize: 30 }
       },
       undefined
     )
-    expect(getProject).toHaveBeenCalledWith(
-      { path: { projectId: 'pho_prj_00000000000000000000000001' } },
-      undefined
-    )
+    expect(getProject).toHaveBeenCalledOnce()
     await authenticated.remove()
   })
 })
@@ -835,13 +815,15 @@ describe('organization members and invitations', () => {
       ...memberFixture('pho_acc_00000000000000000000000001'),
       role: 'admin'
     })
+    expect(edited.stderr).toContain(
+      `Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`
+    )
     expect(mocks.updateOrganizationMemberRole).toHaveBeenCalledWith(
       {
         body: {
           expectedVersion: 'pho_acc_00000000000000000000000001-version',
           role: 'admin'
         },
-        headers: { idempotencyKey: 'member-edit-1' },
         path: {
           memberAccountId: 'pho_acc_00000000000000000000000001',
           organizationId: 'pho_org_00000000000000000000000001'
@@ -890,7 +872,6 @@ describe('organization members and invitations', () => {
     expect(mocks.removeOrganizationMember).toHaveBeenCalledWith(
       {
         body: { expectedVersion: 'pho_acc_00000000000000000000000001-version' },
-        headers: { idempotencyKey: expect.stringMatching(UUID_V4_PATTERN) },
         path: {
           memberAccountId: 'pho_acc_00000000000000000000000001',
           organizationId: 'pho_org_00000000000000000000000001'
@@ -950,7 +931,10 @@ describe('organization members and invitations', () => {
       invitations: [invitationFixture]
     })
     expect(mocks.listOrganizationInvitations).toHaveBeenCalledWith(
-      { path: { organizationId: 'pho_org_00000000000000000000000001' } },
+      {
+        path: { organizationId: 'pho_org_00000000000000000000000001' },
+        query: { pageSize: 30 }
+      },
       undefined
     )
 
@@ -1037,9 +1021,7 @@ describe('organization members and invitations', () => {
       'edit',
       'pho_acc_00000000000000000000000001',
       '--role',
-      'admin',
-      '--idempotency-key',
-      'member-edit-offline'
+      'admin'
     ])
     expect(failed.stderr).toBe(ONLY_ORGANIZATION_LINE)
     const failure = JSON.parse(failed.stdout) as {
@@ -1126,20 +1108,18 @@ describe('organization payment method', () => {
 
     const status = await invoke(['org', 'billing', 'payment-method', 'status'])
     expect(JSON.parse(status.stdout)).toEqual({
-      agreement: { kind: 'self_serve' },
       cardOnFile: true,
       paymentMethod: {
         brand: 'visa',
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      },
-      purchaseRefusal: null
+      }
     })
 
     const setup = await invoke(['org', 'billing', 'payment-method', 'setup'])
     expect(JSON.parse(setup.stdout)).toEqual({
-      checkout: { checkoutUrl: 'https://checkout.example.test/session_123' },
+      checkout: { url: 'https://checkout.example.test/session_123' },
       opened: true
     })
     expect(setup.stderr).toBe('Opened secure payment setup in your browser.\n')
@@ -1174,28 +1154,22 @@ describe('organization payment method', () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = paymentMocks()
     const staleMethod = {
-      agreement: { kind: 'self_serve' },
       cardOnFile: false,
       paymentMethod: {
         brand: 'visa',
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      },
-      purchaseRefusal: null
+      }
     } satisfies Declared<GetOrganizationPaymentMethodOutput>
     mocks.getOrganizationPaymentMethod
       .mockResolvedValueOnce({
-        agreement: { kind: 'self_serve' },
         cardOnFile: true,
-        paymentMethod: null,
-        purchaseRefusal: null
+        paymentMethod: null
       } satisfies Declared<GetOrganizationPaymentMethodOutput>)
       .mockResolvedValueOnce({
-        agreement: { kind: 'self_serve' },
         cardOnFile: false,
-        paymentMethod: null,
-        purchaseRefusal: null
+        paymentMethod: null
       } satisfies Declared<GetOrganizationPaymentMethodOutput>)
       .mockResolvedValueOnce(staleMethod)
       .mockResolvedValueOnce(staleMethod)
@@ -1210,18 +1184,14 @@ describe('organization payment method', () => {
       'status'
     ])
     expect(JSON.parse(unavailable.stdout)).toEqual({
-      agreement: { kind: 'self_serve' },
       cardOnFile: true,
-      paymentMethod: null,
-      purchaseRefusal: null
+      paymentMethod: null
     })
 
     const empty = await invoke(['org', 'billing', 'payment-method', 'status'])
     expect(JSON.parse(empty.stdout)).toEqual({
-      agreement: { kind: 'self_serve' },
       cardOnFile: false,
-      paymentMethod: null,
-      purchaseRefusal: null
+      paymentMethod: null
     })
 
     // Without a card on file, text output shows no card details, and JSON
@@ -1241,15 +1211,13 @@ describe('organization payment method', () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = paymentMocks()
     mocks.getOrganizationPaymentMethod.mockResolvedValueOnce({
-      agreement: { kind: 'self_serve' },
       cardOnFile: true,
       paymentMethod: {
         brand: 'visa',
         expiresMonth: 13,
         expiresYear: 2028,
         last4: '4242'
-      },
-      purchaseRefusal: null
+      }
     } satisfies Declared<GetOrganizationPaymentMethodOutput>)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       organizationScope: mocks.scope
@@ -1280,7 +1248,7 @@ describe('organization payment method', () => {
       '--no-browser'
     ])
     expect(JSON.parse(noBrowser.stdout)).toEqual({
-      checkout: { checkoutUrl: 'https://checkout.example.test/session_123' },
+      checkout: { url: 'https://checkout.example.test/session_123' },
       opened: false
     })
     expect(noBrowser.stderr).toBe('')
@@ -1288,7 +1256,7 @@ describe('organization payment method', () => {
 
     const fallback = await invoke(['org', 'billing', 'payment-method', 'setup'])
     expect(JSON.parse(fallback.stdout)).toEqual({
-      checkout: { checkoutUrl: 'https://checkout.example.test/session_123' },
+      checkout: { url: 'https://checkout.example.test/session_123' },
       opened: false
     })
     expect(fallback.stderr).toContain('browser could not be opened')
@@ -1298,9 +1266,9 @@ describe('organization payment method', () => {
   test('rejects insecure checkout URLs before opening or printing them', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = paymentMocks()
-    mocks.createOrganizationPaymentMethodCheckout.mockResolvedValueOnce({
-      checkoutUrl: 'http://checkout.example.test/private-session'
-    } satisfies Declared<CreateOrganizationPaymentMethodCheckoutOutput>)
+    mocks.createOrganizationPaymentMethodSession.mockResolvedValueOnce({
+      url: 'http://checkout.example.test/private-session'
+    } satisfies Declared<CreateOrganizationPaymentMethodSessionOutput>)
     const browserLauncher = vi.fn(() => Promise.resolve())
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       browserLauncher,
@@ -1449,6 +1417,18 @@ describe('moved command pointers', () => {
       `${CLI_NAME} org billing`
     ],
     [
+      [
+        'account',
+        '10dlc',
+        'campaign',
+        'view',
+        'pho_cmp_00000000000000000000000001'
+      ],
+      `${CLI_NAME} account 10dlc`,
+      `${CLI_NAME} org 10dlc`,
+      `${CLI_NAME} org 10dlc campaign view pho_cmp_00000000000000000000000001`
+    ],
+    [
       ['project', '--no-input', 'member', 'list'],
       `${CLI_NAME} project member`,
       `${CLI_NAME} org member`,
@@ -1560,6 +1540,52 @@ describe('moved command pointers', () => {
       }
     ])
     expect(exitCodes).toEqual([2, 2])
+  })
+
+  test('points org billing overview and org billing terms view to org billing subscription view, which billing-v2 replaced them with', async () => {
+    const run = async (args: string[]) => {
+      const json = collector()
+      const exitCodes: number[] = []
+      await runCli(
+        [...args, '--org', 'pho_org_00000000000000000000000001', '--json'],
+        {
+          setExitCode: (exitCode) => exitCodes.push(exitCode),
+          stderr: collector(),
+          stdout: json
+        }
+      )
+      return { error: JSON.parse(json.value()).error, exitCodes }
+    }
+
+    const overview = await run(['org', 'billing', 'overview'])
+    const terms = await run(['org', 'billing', 'terms', 'view'])
+
+    expect(overview).toEqual({
+      error: expect.objectContaining({
+        code: 'COMMAND_MOVED',
+        message: `"${CLI_NAME} org billing overview" moved to "${CLI_NAME} org billing subscription view".`,
+        next: [
+          {
+            description: 'Use the new command',
+            run: `${CLI_NAME} org billing subscription view --org pho_org_00000000000000000000000001 --json`
+          }
+        ]
+      }),
+      exitCodes: [2]
+    })
+    expect(terms).toEqual({
+      error: expect.objectContaining({
+        code: 'COMMAND_MOVED',
+        message: `"${CLI_NAME} org billing terms" moved to "${CLI_NAME} org billing subscription".`,
+        next: [
+          {
+            description: 'Use the new command',
+            run: `${CLI_NAME} org billing subscription view --org pho_org_00000000000000000000000001 --json`
+          }
+        ]
+      }),
+      exitCodes: [2]
+    })
   })
 
   test('leaves out an option without a value instead of taking the next option as its value', async () => {
@@ -1740,5 +1766,327 @@ describe('moved command pointers', () => {
 
     expect(help.join('')).not.toBe('')
     expect(process.exitCode).toBeUndefined()
+  })
+})
+
+describe('organization list paging', () => {
+  const ORG_1 = 'pho_org_00000000000000000000000001'
+  const ORG_2 = 'pho_org_00000000000000000000000002'
+  const MEMBER_1 = 'pho_acc_00000000000000000000000001'
+  const OWNER = 'pho_acc_00000000000000000000000002'
+
+  test('org list reads pages up to --limit and joins the owned organizations of every page', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke([ORG_1, ORG_2])
+    const firstPage = {
+      acquisitionQuestionnaireExempt: false,
+      nextPageToken: 'organizations-page-2',
+      organizations: [organizationFixture(ORG_1, 'Acme')],
+      ownedOrganizationIds: [ORG_1]
+    } satisfies Declared<ListOrganizationsOutput>
+    const secondPage = {
+      acquisitionQuestionnaireExempt: false,
+      nextPageToken: 'organizations-page-3',
+      organizations: [organizationFixture(ORG_2, 'Globex')],
+      ownedOrganizationIds: [ORG_2]
+    } satisfies Declared<ListOrganizationsOutput>
+    mocks.listOrganizations
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce(secondPage)
+
+    const listed = await invoke(['org', 'list', '--limit', '2'])
+
+    expect(JSON.parse(listed.stdout)).toEqual({
+      acquisitionQuestionnaireExempt: false,
+      nextPageToken: 'organizations-page-3',
+      organizations: [
+        organizationFixture(ORG_1, 'Acme'),
+        organizationFixture(ORG_2, 'Globex')
+      ],
+      ownedOrganizationIds: [ORG_1, ORG_2]
+    })
+    // The listing stops before the last organization, so it can't supply the
+    // default; the usual lookup finds two organizations and marks none.
+    expect(mocks.listOrganizations.mock.calls).toEqual([
+      [{ query: { pageSize: 2 } }, undefined],
+      [
+        { query: { pageSize: 1, pageToken: 'organizations-page-2' } },
+        undefined
+      ],
+      [{ query: { pageSize: 2 } }, undefined]
+    ])
+    await authenticated.remove()
+  })
+
+  test('org list --page-token never takes a last page of one organization as the only one', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke([ORG_1, ORG_2])
+    const lastPage = {
+      acquisitionQuestionnaireExempt: false,
+      organizations: [organizationFixture(ORG_2, 'Globex')],
+      ownedOrganizationIds: []
+    } satisfies Declared<ListOrganizationsOutput>
+    mocks.listOrganizations.mockResolvedValueOnce(lastPage)
+
+    const listed = await invoke([
+      'org',
+      'list',
+      '--page-token',
+      'organizations-page-2'
+    ])
+
+    const document = JSON.parse(listed.stdout) as Record<string, unknown>
+    expect(document.organizations).toEqual([
+      organizationFixture(ORG_2, 'Globex')
+    ])
+    expect(document).not.toHaveProperty('activeOrganizationId')
+    expect(mocks.listOrganizations.mock.calls).toEqual([
+      [
+        { query: { pageSize: 30, pageToken: 'organizations-page-2' } },
+        undefined
+      ],
+      [{ query: { pageSize: 2 } }, undefined]
+    ])
+    await authenticated.remove()
+  })
+
+  test('never takes one organization from a lookup that stopped at the page cap as the only one', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke([ORG_1])
+    // The first pages hold the organization; every later one is empty and
+    // still points to another, so the lookup stops at the page cap.
+    let page = 0
+    let pagesWithOrganization = 1
+    mocks.listOrganizations.mockImplementation(() => {
+      page += 1
+      return Promise.resolve({
+        acquisitionQuestionnaireExempt: false,
+        nextPageToken: `organizations-page-${(page + 1).toString()}`,
+        organizations:
+          page <= pagesWithOrganization
+            ? [organizationFixture(ORG_1, 'Acme')]
+            : [],
+        ownedOrganizationIds: []
+      } satisfies Declared<ListOrganizationsOutput>)
+    })
+
+    const shown = await invoke(['org', 'show'])
+
+    expect(jsonError(shown.stdout)).toMatchObject({
+      error: {
+        code: 'ORGANIZATION_NOT_SELECTED',
+        message:
+          'Your account belongs to several organizations, and none is selected.'
+      }
+    })
+    expect(shown.exitCodes).toEqual([2])
+    expect(mocks.listOrganizations).toHaveBeenCalledTimes(
+      MAXIMUM_PAGINATION_PAGES
+    )
+
+    // The listing reads one page, and the lookup's first page holds the same
+    // organization.
+    page = 0
+    pagesWithOrganization = 2
+    const listed = await invoke(['org', 'list', '--limit', '1'])
+
+    const document = JSON.parse(listed.stdout) as Record<string, unknown>
+    expect(document.organizations).toEqual([organizationFixture(ORG_1, 'Acme')])
+    expect(document).not.toHaveProperty('activeOrganizationId')
+    await authenticated.remove()
+  })
+
+  test('org member list prints the command for the next page', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const mocks = organizationMocks()
+    const firstPage = {
+      members: [memberFixture(OWNER, { role: 'owner' })],
+      nextPageToken: 'members-page-2'
+    }
+    mocks.listOrganizationMembers.mockResolvedValueOnce(firstPage)
+    const invoke = terminalInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      {
+        accountScope: asAccountScope({
+          get: () => Promise.resolve(accountFixture)
+        }),
+        organizationRawScope: mocks.rawScope,
+        organizationScope: mocks.scope
+      }
+    )
+
+    const listed = await invoke(['org', 'member', 'list', '--limit', '1'])
+
+    expect(listed.exitCodes).toEqual([])
+    expect(listed.stdout).toContain(OWNER)
+    expect(listed.stderr).toContain(
+      `More results: ${CLI_NAME} org member list --no-color --limit 1 --org ${ORG_1} --page-token members-page-2`
+    )
+    expect(mocks.listOrganizationMembers).toHaveBeenCalledWith(
+      { path: { organizationId: ORG_1 }, query: { pageSize: 1 } },
+      undefined
+    )
+    await authenticated.remove()
+  })
+
+  test('org invitation list sends --page-token and returns the next token', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke()
+    const page = {
+      invitations: [invitationFixture],
+      nextPageToken: 'invitations-page-3'
+    }
+    mocks.listOrganizationInvitations.mockResolvedValueOnce(page)
+
+    const listed = await invoke([
+      'org',
+      'invitation',
+      'list',
+      '--limit',
+      '1',
+      '--page-token',
+      'invitations-page-2'
+    ])
+
+    expect(JSON.parse(listed.stdout)).toEqual(page)
+    expect(mocks.listOrganizationInvitations.mock.calls).toEqual([
+      [
+        {
+          path: { organizationId: ORG_1 },
+          query: { pageSize: 1, pageToken: 'invitations-page-2' }
+        },
+        undefined
+      ]
+    ])
+    await authenticated.remove()
+  })
+
+  test('member edit finds a member past the first page', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke()
+    const firstPage = {
+      members: [memberFixture(OWNER, { role: 'owner' })],
+      nextPageToken: 'members-page-2'
+    }
+    const secondPage = { members: [memberFixture(MEMBER_1)] }
+    mocks.listOrganizationMembers
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce(secondPage)
+
+    const edited = await invoke([
+      'org',
+      'member',
+      'edit',
+      MEMBER_1,
+      '--role',
+      'admin',
+      '--idempotency-key',
+      'member-edit-page-2'
+    ])
+
+    expect(edited.exitCodes).toEqual([])
+    expect(mocks.listOrganizationMembers.mock.calls).toEqual([
+      [
+        { path: { organizationId: ORG_1 }, query: { pageSize: 100 } },
+        undefined
+      ],
+      [
+        {
+          path: { organizationId: ORG_1 },
+          query: { pageSize: 100, pageToken: 'members-page-2' }
+        },
+        undefined
+      ]
+    ])
+    expect(mocks.updateOrganizationMemberRole).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { expectedVersion: `${MEMBER_1}-version`, role: 'admin' }
+      }),
+      undefined
+    )
+    await authenticated.remove()
+  })
+
+  test('member lookup stops at the page that holds the member', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke()
+    const firstPage = {
+      members: [memberFixture(MEMBER_1)],
+      nextPageToken: 'members-page-2'
+    }
+    mocks.listOrganizationMembers.mockResolvedValueOnce(firstPage)
+
+    const removed = await invoke([
+      'org',
+      'member',
+      'remove',
+      MEMBER_1,
+      '--yes',
+      '--idempotency-key',
+      'member-remove-page-1'
+    ])
+
+    expect(removed.exitCodes).toEqual([])
+    expect(mocks.listOrganizationMembers).toHaveBeenCalledOnce()
+    await authenticated.remove()
+  })
+
+  test('member lookup reads every page before it reports the member missing', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke()
+    const firstPage = {
+      members: [memberFixture(OWNER, { role: 'owner' })],
+      nextPageToken: 'members-page-2'
+    }
+    const secondPage = {
+      members: [
+        memberFixture(MEMBER_1, { removedAt: timestamp, status: 'removed' })
+      ]
+    }
+    mocks.listOrganizationMembers
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce(secondPage)
+
+    const missing = await invoke([
+      'org',
+      'member',
+      'edit',
+      MEMBER_1,
+      '--role',
+      'viewer'
+    ])
+
+    expect(jsonError(missing.stdout)).toMatchObject({
+      error: { code: 'ORGANIZATION_MEMBER_NOT_FOUND' }
+    })
+    expect(missing.exitCodes).toEqual([2])
+    expect(mocks.listOrganizationMembers).toHaveBeenCalledTimes(2)
+    expect(mocks.updateOrganizationMemberRole).not.toHaveBeenCalled()
+    await authenticated.remove()
+  })
+
+  test('member lookup refuses a repeated page token', async () => {
+    const { authenticated, invoke, mocks } = await createInvoke()
+    const page = {
+      members: [memberFixture(OWNER, { role: 'owner' })],
+      nextPageToken: 'members-page-2'
+    }
+    mocks.listOrganizationMembers
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(page)
+
+    const edited = await invoke([
+      'org',
+      'member',
+      'edit',
+      MEMBER_1,
+      '--role',
+      'viewer'
+    ])
+
+    expect(jsonError(edited.stdout)).toMatchObject({
+      error: {
+        code: 'API_PROTOCOL_ERROR',
+        message:
+          'Photon returned a repeated organization member pagination token.'
+      }
+    })
+    expect(mocks.listOrganizationMembers).toHaveBeenCalledTimes(2)
+    expect(mocks.updateOrganizationMemberRole).not.toHaveBeenCalled()
+    await authenticated.remove()
   })
 })
