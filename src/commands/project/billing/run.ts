@@ -371,6 +371,27 @@ export const runSubscriptionCancel: CommandRunner<
   )
 }
 
+// A question can stay open past the period end, when the scheduled change
+// applies, and changing to the plan held before it would then be an upgrade.
+// So once a person answers, the command reads the subscription again, and
+// keeps the plan only while the same change is still scheduled.
+const stillScheduled = async (
+  photon: PhotonCommandServices,
+  projectId: string,
+  held: { readonly category: string; readonly planId: string },
+  scheduled: { readonly effectiveAt: string; readonly planId: string }
+): Promise<boolean> => {
+  const current = await photon.projects.subscriptionFor(
+    projectId,
+    held.category
+  )
+  return (
+    current?.planId === held.planId &&
+    current.scheduledPlanChange?.planId === scheduled.planId &&
+    current.scheduledPlanChange.effectiveAt === scheduled.effectiveAt
+  )
+}
+
 // Changing to the plan already held drops the change scheduled for the period
 // end, as the Dashboard's "Keep <plan>" does.
 export const runSubscriptionResume: CommandRunner<
@@ -391,6 +412,26 @@ export const runSubscriptionResume: CommandRunner<
     )
     return
   }
+  const kept = planName(plans, held.planId)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `keep the ${kept} plan for ${category} in project ${projectId}, dropping the change scheduled for ${scheduled.effectiveAt}`,
+    consequence: `The project stays on ${kept} after ${scheduled.effectiveAt}.`,
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
+  if (
+    context.values.yes !== true &&
+    !(await stillScheduled(photon, projectId, held, scheduled))
+  ) {
+    photon.output.success(
+      { subscription: { category, resumed: false } },
+      `The ${category} subscription no longer has the change scheduled for ${scheduled.effectiveAt}; nothing changed.`
+    )
+    return
+  }
   const operation = await changePlan(photon, {
     category,
     failure: 'Keeping the plan failed.',
@@ -403,7 +444,7 @@ export const runSubscriptionResume: CommandRunner<
     photon.output.style(
       'green',
       inert(
-        `Kept the ${planName(plans, held.planId)} plan for ${category}; the change scheduled for ${scheduled.effectiveAt} is dropped.`
+        `Kept the ${kept} plan for ${category}; the change scheduled for ${scheduled.effectiveAt} is dropped.`
       )
     )
   )

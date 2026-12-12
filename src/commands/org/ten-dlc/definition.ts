@@ -158,7 +158,8 @@ const otpVerifyArgs = {
     description: 'OTP code (may be visible in shell history)',
     type: 'string'
   },
-  idempotencyKey: idempotencyKeyArg
+  idempotencyKey: idempotencyKeyArg,
+  yes: yesArg
 } as const
 
 export type TenDlcBrandListParams = PhotonCommandParams<typeof listArgs>

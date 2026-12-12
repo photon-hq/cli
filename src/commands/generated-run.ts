@@ -33,6 +33,7 @@ import { validatePagination } from '../project/validation.ts'
 import { warnIgnoredIdempotencyKey } from './args.ts'
 import { getSpace } from './generated/get-space.gen.ts'
 import {
+  clearFlagOf,
   exactFormat,
   fieldLabel,
   type GeneratedAccepted,
@@ -126,8 +127,11 @@ const fieldsOf = (value: unknown): Fields => {
   throw protocolError('The response was not a JSON object.')
 }
 
-const flagsOf = (options: readonly GeneratedOption[]): string =>
-  options.map(({ name }) => `--${name}`).join(', ')
+// Whether its --clear- flag was given, which sends null for the field.
+const clears = (option: GeneratedOption, values: Readonly<Fields>): boolean => {
+  const flag = clearFlagOf(option)
+  return flag !== undefined && values[flag] === true
+}
 
 /** Which flag already read standard input, which only one flag can. */
 export interface Sources {
@@ -376,38 +380,50 @@ const bodyOf = async (
   }
   const fields = operation.options.filter((option) => option.in === 'body')
   const given = fields.filter((option) => values[option.name] !== undefined)
+  const cleared = fields.filter((option) => clears(option, values))
   const sources: Sources = {}
   const input = values.input as string | undefined
-  if (input === undefined && given.length === 0 && write.body === 'optional') {
+  if (
+    input === undefined &&
+    given.length === 0 &&
+    cleared.length === 0 &&
+    write.body === 'optional'
+  ) {
     return
   }
   let body: Fields
   if (input === undefined) {
+    const set = await Promise.all(
+      given.map(async (option) => {
+        const value = values[option.name]
+        return [
+          option.field,
+          option.type === 'json'
+            ? await jsonValue(
+                photon,
+                `--${option.name}`,
+                String(value),
+                sources
+              )
+            : value
+        ] as const
+      })
+    )
     body = withDiscriminator(
       write.shapes,
-      Object.fromEntries(
-        await Promise.all(
-          given.map(async (option) => {
-            const value = values[option.name]
-            return [
-              option.field,
-              option.type === 'json'
-                ? await jsonValue(
-                    photon,
-                    `--${option.name}`,
-                    String(value),
-                    sources
-                  )
-                : value
-            ] as const
-          })
-        )
-      )
+      Object.fromEntries([
+        ...set,
+        ...cleared.map((option) => [option.field, null] as const)
+      ])
     )
   } else {
-    if (given.length > 0) {
+    const flags = [
+      ...given.map(({ name }) => `--${name}`),
+      ...cleared.map((option) => `--${clearFlagOf(option) ?? option.name}`)
+    ]
+    if (flags.length > 0) {
       throw invalidInput(
-        `--input gives the whole request body, so it can't be used with ${flagsOf(given)}.`
+        `--input gives the whole request body, so it can't be used with ${flags.join(', ')}.`
       )
     }
     const parsed = parseJson(

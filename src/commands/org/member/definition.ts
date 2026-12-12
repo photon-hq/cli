@@ -24,7 +24,8 @@ const inviteArgs = {
     description: 'Organization role for the invited member',
     required: true,
     type: 'enum'
-  }
+  },
+  yes: yesArg
 } as const
 const editArgs = {
   'account-id': {

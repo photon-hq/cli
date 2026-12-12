@@ -213,7 +213,8 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
       '--event',
       'message.created',
       '--idempotency-key',
-      'golden-webhook-create'
+      'golden-webhook-create',
+      '--yes'
     ],
     checkedSecret: 'signingSecret',
     command: 'project webhook create',
@@ -235,7 +236,7 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
     shows: SIGNING_SECRET
   }),
   printsResponse({
-    args: [DESTINATION_ID, ...PROJECT, '--status', 'disabled'],
+    args: [DESTINATION_ID, ...PROJECT, '--status', 'disabled', '--yes'],
     command: 'project webhook edit',
     route: {
       body: withNewField(updated),

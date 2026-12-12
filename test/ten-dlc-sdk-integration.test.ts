@@ -476,7 +476,8 @@ describe('generated org 10DLC SDK integration', () => {
       '--code',
       'AB1234',
       '--idempotency-key',
-      'sdk-otp-verify'
+      'sdk-otp-verify',
+      '--yes'
     ])
     await invoke([
       'org',

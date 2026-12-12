@@ -623,7 +623,8 @@ export const PLATFORM_OPERATION_GOLDENS: readonly GoldenCase[] = [
       '--idempotency-key',
       'golden-email-connect',
       '--no-browser',
-      '--no-wait'
+      '--no-wait',
+      '--yes'
     ],
     command: 'project platform email connect',
     document: { operation: emailSetupAnswerRoute.body },
@@ -640,7 +641,8 @@ export const PLATFORM_OPERATION_GOLDENS: readonly GoldenCase[] = [
       ...PROJECT,
       '--idempotency-key',
       'golden-email-connect',
-      '--no-browser'
+      '--no-browser',
+      '--yes'
     ],
     command: 'project platform email connect',
     document: emailConnected.body,
@@ -675,7 +677,8 @@ export const PLATFORM_OPERATION_GOLDENS: readonly GoldenCase[] = [
       ...PROJECT,
       '--idempotency-key',
       'golden-email-connect',
-      '--no-browser'
+      '--no-browser',
+      '--yes'
     ],
     command: 'project platform email connect',
     document: emailConnected.body,

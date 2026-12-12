@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.7.0 (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** org 10dlc brand otp verify, org billing payment-method setup, org invitation accept, org member invite, project agent-profile edit, project agent-profile avatar upload, project billing subscription resume, project platform email connect, project platform imessage assignment create, project platform telegram connect, project platform whatsapp-business number add, project webhook create and project webhook edit now ask before they change anything. A script or agent that runs one of them without a terminal, or with --json, must add --yes; without it the command changes nothing and exits 2 with CONFIRMATION_REQUIRED.
+
+### Features
+
+* **cli:** add the space participant, message delete and space update commands (ENG-6526)
+* **cli:** ask before the hand-written writes whose risk marks call for a question (ENG-7665)
+
+
+### Bug Fixes
+
+* **cli:** let generated nullable string flags send null (ENG-7664)
+* **cli:** name the configuration folder when it can't be written (ENG-7910)
+
 ## 3.6.0 (2026-12-09)
 
 

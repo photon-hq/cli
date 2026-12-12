@@ -413,7 +413,8 @@ export const WHATSAPP_BUSINESS_GOLDENS: readonly GoldenCase[] = [
       '--display-name',
       'Acme Support',
       '--idempotency-key',
-      'golden-whatsapp-add'
+      'golden-whatsapp-add',
+      '--yes'
     ],
     command: 'project platform whatsapp-business number add',
     document: provisioned.body,

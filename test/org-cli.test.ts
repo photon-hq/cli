@@ -735,7 +735,8 @@ describe('project billing organization', () => {
       'resume',
       '--category',
       'messaging',
-      ...scope
+      ...scope,
+      '--yes'
     ])
     expect(resumed.exitCodes).toEqual([])
     const invoices = await invoke([
@@ -892,7 +893,8 @@ describe('organization members and invitations', () => {
       '--email',
       'invitee@example.test',
       '--role',
-      'viewer'
+      'viewer',
+      '--yes'
     ])
     expect(JSON.parse(invited.stdout)).toEqual(invitationFixture)
     expect(mocks.createOrganizationInvitation).toHaveBeenCalledWith(
@@ -911,7 +913,8 @@ describe('organization members and invitations', () => {
       '--email',
       'invitee@example.test',
       '--role',
-      'admin'
+      'admin',
+      '--yes'
     ])
     expect(jsonError(rejected.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
@@ -974,7 +977,8 @@ describe('organization members and invitations', () => {
       'invitation',
       'accept',
       '--token-file',
-      tokenFile
+      tokenFile,
+      '--yes'
     ])
     expect(JSON.parse(accepted.stdout)).toEqual({
       allProjects: true,
@@ -1117,7 +1121,13 @@ describe('organization payment method', () => {
       }
     })
 
-    const setup = await invoke(['org', 'billing', 'payment-method', 'setup'])
+    const setup = await invoke([
+      'org',
+      'billing',
+      'payment-method',
+      'setup',
+      '--yes'
+    ])
     expect(JSON.parse(setup.stdout)).toEqual({
       checkout: { url: 'https://checkout.example.test/session_123' },
       opened: true
@@ -1245,7 +1255,8 @@ describe('organization payment method', () => {
       'billing',
       'payment-method',
       'setup',
-      '--no-browser'
+      '--no-browser',
+      '--yes'
     ])
     expect(JSON.parse(noBrowser.stdout)).toEqual({
       checkout: { url: 'https://checkout.example.test/session_123' },
@@ -1254,7 +1265,13 @@ describe('organization payment method', () => {
     expect(noBrowser.stderr).toBe('')
     expect(browserLauncher).not.toHaveBeenCalled()
 
-    const fallback = await invoke(['org', 'billing', 'payment-method', 'setup'])
+    const fallback = await invoke([
+      'org',
+      'billing',
+      'payment-method',
+      'setup',
+      '--yes'
+    ])
     expect(JSON.parse(fallback.stdout)).toEqual({
       checkout: { url: 'https://checkout.example.test/session_123' },
       opened: false
@@ -1280,7 +1297,8 @@ describe('organization payment method', () => {
       'billing',
       'payment-method',
       'setup',
-      '--no-browser'
+      '--no-browser',
+      '--yes'
     ])
 
     expect(jsonError(result.stdout)).toMatchObject({

@@ -774,7 +774,8 @@ describe('the API token variable', () => {
         '--api-version',
         '2026-07-01',
         '--all-events',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         baseUrl: api.origin,

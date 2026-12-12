@@ -66,7 +66,8 @@ const createArgs = {
     description: 'HTTPS delivery URL',
     required: true,
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 const editArgs = {
   clearDescription: {
@@ -96,7 +97,8 @@ const editArgs = {
   url: {
     description: 'New HTTPS delivery URL',
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 const deleteArgs = {
   'destination-id': destinationIdArg,

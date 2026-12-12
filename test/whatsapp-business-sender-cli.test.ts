@@ -141,7 +141,8 @@ const ADD_DIRECT = [
   '--display-name',
   'Acme Support',
   '--idempotency-key',
-  'customer-123-photon-wa-1'
+  'customer-123-photon-wa-1',
+  '--yes'
 ]
 
 // Runs a command off a terminal and without --json, so its text is on stdout.

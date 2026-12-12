@@ -1,4 +1,5 @@
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -195,6 +196,44 @@ describe('credential storage', () => {
 
     expect(prepared).toMatchObject({ keychainUnavailable: true, kind: 'file' })
     expect(prepared.backend.path).toBe(repository.paths.credentials)
+  })
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'names the configuration folder when Photon may not write there',
+    async () => {
+      const parent = await temporaryDirectory()
+      const configDirectory = join(parent, 'photon')
+      const repository = new AuthRepository({
+        configDirectory,
+        platform: 'freebsd'
+      })
+      await chmod(parent, 0o500)
+      try {
+        // biome-ignore lint/suspicious/noMisplacedAssertion: Vitest's test.skipIf wrapper is the test function.
+        await expect(
+          repository.prepareLoginBackend(false, undefined)
+        ).rejects.toMatchObject({
+          cause: { code: 'EACCES' },
+          code: 'CONFIG_DIRECTORY_UNAVAILABLE',
+          message: `Photon is not allowed to write to its configuration folder, ${configDirectory}.`
+        })
+      } finally {
+        await chmod(parent, 0o700)
+      }
+    }
+  )
+
+  test('names the configuration folder when it cannot be created', async () => {
+    const blocker = join(await temporaryDirectory(), 'not-a-folder')
+    await writeFile(blocker, '')
+    const configDirectory = join(blocker, 'photon')
+
+    await expect(
+      withAuthLock(configDirectory, async () => 'acquired')
+    ).rejects.toMatchObject({
+      code: 'CONFIG_DIRECTORY_UNAVAILABLE',
+      message: `Photon could not prepare its configuration folder, ${configDirectory}.`
+    })
   })
 
   test('falls back to a file when the keychain cannot be used', async () => {

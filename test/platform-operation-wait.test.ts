@@ -697,7 +697,8 @@ describe('the first read of a platform operation wait', () => {
         'example.com',
         ...PROJECT,
         '--idempotency-key',
-        'email-key'
+        'email-key',
+        '--yes'
       ]),
       invokeWith
     }

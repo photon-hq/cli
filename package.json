@@ -1,6 +1,6 @@
 {
   "name": "@photon-ai/cli",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
   "keywords": [
     "photon",

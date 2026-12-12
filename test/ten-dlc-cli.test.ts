@@ -921,7 +921,8 @@ describe('org 10DLC CLI', () => {
       'verify',
       brandId,
       '--idempotency-key',
-      'interactive-otp'
+      'interactive-otp',
+      '--yes'
     ])
 
     expect(result.exitCodes).toEqual([])

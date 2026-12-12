@@ -311,7 +311,8 @@ describe('generated project webhook SDK integration', () => {
       '--all-events',
       '--idempotency-key',
       'sdk-webhook-create',
-      '--debug'
+      '--debug',
+      '--yes'
     ])
     expect(created.output).toMatchObject({
       destination: { destinationId, enabledEvents: ['*'] },
@@ -344,7 +345,8 @@ describe('generated project webhook SDK integration', () => {
       '--status',
       'disabled',
       '--idempotency-key',
-      'sdk-webhook-edit'
+      'sdk-webhook-edit',
+      '--yes'
     ])
     expect(edited.output).toMatchObject({ destinationId, status: 'disabled' })
     expect(edited.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)

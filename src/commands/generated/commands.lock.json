@@ -1,4 +1,19 @@
 {
+  "addSpaceParticipant": {
+    "command": [
+      "project",
+      "space",
+      "participant",
+      "add"
+    ],
+    "flags": [
+      "actor-id",
+      "idempotency-key",
+      "input",
+      "user-id",
+      "yes"
+    ]
+  },
   "assignSmsLineCampaign": {
     "command": [
       "project",
@@ -213,6 +228,16 @@
       "idempotency-key",
       "input",
       "last-name",
+      "yes"
+    ]
+  },
+  "deleteMessage": {
+    "command": [
+      "project",
+      "message",
+      "delete"
+    ],
+    "flags": [
       "yes"
     ]
   },
@@ -504,6 +529,15 @@
     "command": [
       "project",
       "space",
+      "view"
+    ],
+    "flags": []
+  },
+  "getSpaceParticipant": {
+    "command": [
+      "project",
+      "space",
+      "participant",
       "view"
     ],
     "flags": []
@@ -955,6 +989,18 @@
       "yes"
     ]
   },
+  "removeSpaceParticipant": {
+    "command": [
+      "project",
+      "space",
+      "participant",
+      "remove"
+    ],
+    "flags": [
+      "actor-id",
+      "yes"
+    ]
+  },
   "resendOrganizationInvitation": {
     "command": [
       "org",
@@ -1086,6 +1132,16 @@
       "address-line1",
       "address-line2",
       "city",
+      "clear-address-line1",
+      "clear-address-line2",
+      "clear-city",
+      "clear-contact-name",
+      "clear-country",
+      "clear-legal-name",
+      "clear-legal-number",
+      "clear-state",
+      "clear-tax-identification-number",
+      "clear-zipcode",
       "contact-name",
       "country",
       "input",
@@ -1124,6 +1180,23 @@
       "name",
       "permissions",
       "status",
+      "yes"
+    ]
+  },
+  "updateSpace": {
+    "command": [
+      "project",
+      "space",
+      "edit"
+    ],
+    "flags": [
+      "actor-id",
+      "avatar",
+      "background",
+      "clear-name",
+      "idempotency-key",
+      "input",
+      "name",
       "yes"
     ]
   }

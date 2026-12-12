@@ -51,7 +51,8 @@ const resumeArgs = {
     required: true,
     type: 'string'
   },
-  idempotencyKey: idempotencyKeyArg
+  idempotencyKey: idempotencyKeyArg,
+  yes: yesArg
 } as const
 
 export type BillingOperationViewParams = PhotonCommandParams<

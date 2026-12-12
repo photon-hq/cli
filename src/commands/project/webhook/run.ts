@@ -94,6 +94,19 @@ export const runCreate: CommandRunner<WebhookCreateParams> = async (
     url: context.values.url
   })
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `create webhook destination ${input.name} for ${input.url} in project ${projectId}`,
+    ...(input.status === 'enabled'
+      ? {
+          consequence: 'Photon starts sending the selected events to that URL.'
+        }
+      : {}),
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { operationId, result } = await photon.operations.executeAwaitingOutput(
     {
       apiVersion: input.apiVersion,
@@ -148,6 +161,22 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
     ...(context.values.url === undefined ? {} : { url: context.values.url })
   })
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `update webhook destination ${destinationId} in project ${projectId}`,
+    ...(changes.url === undefined || changes.status === 'disabled'
+      ? {}
+      : {
+          consequence:
+            changes.status === 'enabled'
+              ? `Photon sends its events to ${changes.url} from now on.`
+              : `While the destination is enabled, Photon sends its events to ${changes.url} from now on.`
+        }),
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { result } = await photon.operations.execute(
     {
       changes,

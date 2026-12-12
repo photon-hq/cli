@@ -23,6 +23,16 @@ export const runInvite: CommandRunner<OrgMemberInviteParams> = async (
   const organizationId = await resolveOrganizationId(photon)
   const email = validateEmail(context.values.email)
   const { role } = context.values
+  const confirmed = await confirmRiskyAction(context, {
+    action: `invite ${email} to organization ${organizationId} as ${role}`,
+    consequence:
+      'Photon emails the address a link to join, which stays valid for 7 days.',
+    scope: { org: organizationId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { result } = await photon.operations.execute(
     { email, kind: 'organization-member.invite', organizationId, role },
     context.values.idempotencyKey,

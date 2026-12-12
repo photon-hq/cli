@@ -144,7 +144,7 @@ describe('the flags of the requests hand-written commands send', () => {
       }).errors
     ).toEqual([
       `client create: createClient name: withoutFlag gives a reason, but --name sets it now. Remove its entry (${TABLE}).`,
-      `client create: listClients isn't a public request with body fields that a hand-written command sends. Remove its entry (${TABLE}).`,
+      `client create: listClients isn't a public request other than a GET that a hand-written command sends. Remove its entry (${TABLE}).`,
       `client delete: no public hand-written command has these words. Fix or remove its entry (${TABLE}).`,
       `client rotate: rotateClient has no body field secret. Remove it from the entry (${TABLE}).`,
       `client rotate: rotateClient expectedVersion: withoutFlag lists it without a reason (${TABLE}).`,

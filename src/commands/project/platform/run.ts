@@ -513,6 +513,18 @@ export const runAssignmentCreate: CommandRunner<
     phoneNumber: context.values.phoneNumber
   })
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `assign a shared iMessage line to ${input.phoneNumber} in project ${projectId}`,
+    consequence:
+      input.email === undefined
+        ? "It uses one of the project's iMessage seats."
+        : `It uses one of the project's iMessage seats, and Photon emails an invitation to ${input.email}.`,
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { result: assignment } = await photon.operations.execute(
     { input, kind: 'assignment.create', projectId },
     context.values.idempotencyKey,
@@ -784,6 +796,15 @@ export const runEmailConnect: CommandRunner<EmailConnectParams> = async (
   const { photon } = context.extensions
   const projectId = await resolveProjectId(photon)
   const domain = validateEmailDomain(context.values.domain)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `connect email domain ${domain} to project ${projectId}`,
+    consequence: "It counts toward the project's email domain limit.",
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const connection = (
     await photon.operations.execute(
       { domain, kind: 'email-domain.connect', projectId },
@@ -1044,7 +1065,7 @@ export const runWhatsappBusinessNumberAdd: CommandRunner<
 > = async (context) => {
   const { photon } = context.extensions
   const projectId = await resolveProjectId(photon)
-  await runWhatsappNumberAdd(photon, projectId, context, {
+  await runWhatsappNumberAdd(context, projectId, {
     ...(context.values.displayName === undefined
       ? {}
       : { displayName: context.values.displayName }),

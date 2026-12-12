@@ -922,13 +922,17 @@ describe('project CLI command tree', () => {
           'edit',
           '--first-name',
           'Nova',
-          '--clear-last-name'
+          '--clear-last-name',
+          '--yes'
         ],
         stored
       )
     ).resolves.toHaveProperty('firstName')
     await expect(
-      run(['project', 'agent-profile', 'avatar', 'upload', avatarFile], stored)
+      run(
+        ['project', 'agent-profile', 'avatar', 'upload', avatarFile, '--yes'],
+        stored
+      )
     ).resolves.toHaveProperty('avatarUrl')
     await expect(
       run(['project', 'agent-profile', 'avatar', 'reset', '--yes'], stored)
@@ -983,7 +987,8 @@ describe('project CLI command tree', () => {
           'subscription',
           'resume',
           '--category',
-          'platforms'
+          'platforms',
+          '--yes'
         ],
         stored
       )
@@ -1041,7 +1046,8 @@ describe('project CLI command tree', () => {
         ' BÜCHER.Example. ',
         '--idempotency-key',
         'email-connect-1',
-        '--no-wait'
+        '--no-wait',
+        '--yes'
       ],
       stored
     )
@@ -1116,7 +1122,8 @@ describe('project CLI command tree', () => {
           '--phone-number',
           '+14155550123',
           '--email',
-          'user@example.test'
+          'user@example.test',
+          '--yes'
         ],
         stored
       )
@@ -1319,7 +1326,8 @@ describe('project CLI command tree', () => {
         '--project',
         'pho_prj_00000000000000000000000001',
         '--idempotency-key',
-        'wait-for-email-verification'
+        'wait-for-email-verification',
+        '--yes'
       ],
       {
         clock: instantPollClock(),
@@ -1360,7 +1368,8 @@ describe('project CLI command tree', () => {
         'pho_prj_00000000000000000000000001',
         '--idempotency-key',
         'do-not-wait-for-email-verification',
-        '--no-wait'
+        '--no-wait',
+        '--yes'
       ],
       {
         clock: instantPollClock(),
@@ -1410,7 +1419,8 @@ describe('project CLI command tree', () => {
           '--project',
           'pho_prj_00000000000000000000000001',
           '--idempotency-key',
-          'wait-for-email-verification'
+          'wait-for-email-verification',
+          '--yes'
         ],
         {
           clock: instantPollClock(),
@@ -1465,7 +1475,8 @@ describe('project CLI command tree', () => {
         'pho_prj_00000000000000000000000001',
         '--idempotency-key',
         'automatic-email-dns',
-        '--no-wait'
+        '--no-wait',
+        '--yes'
       ],
       {
         browserLauncher,
@@ -1526,7 +1537,8 @@ describe('project CLI command tree', () => {
         'pho_prj_00000000000000000000000001',
         '--idempotency-key',
         'automatic-email-dns-nul',
-        '--no-wait'
+        '--no-wait',
+        '--yes'
       ],
       {
         browserLauncher,
@@ -1584,7 +1596,8 @@ describe('project CLI command tree', () => {
         'automatic-email-dns-json',
         '--no-browser',
         '--no-wait',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         browserLauncher,
@@ -1647,7 +1660,8 @@ describe('project CLI command tree', () => {
         '--idempotency-key',
         'platforms-email-detail',
         '--no-wait',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         configDirectory: authenticated.configDirectory,
@@ -1699,7 +1713,8 @@ describe('project CLI command tree', () => {
           'pho_prj_00000000000000000000000001',
           '--idempotency-key',
           'email-parity',
-          ...flags
+          ...flags,
+          '--yes'
         ],
         {
           clock: instantPollClock(),
@@ -1791,7 +1806,8 @@ describe('project CLI command tree', () => {
         'pho_prj_00000000000000000000000001',
         '--idempotency-key',
         'email-wait-failure',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         clock: instantPollClock(),
@@ -1850,7 +1866,8 @@ describe('project CLI command tree', () => {
         'pho_prj_00000000000000000000000001',
         '--idempotency-key',
         'automatic-email-dns-browser-failure',
-        '--no-wait'
+        '--no-wait',
+        '--yes'
       ],
       {
         browserLauncher,
@@ -3180,7 +3197,8 @@ describe('project CLI command tree', () => {
       'subscription',
       'resume',
       '--category',
-      'platforms'
+      'platforms',
+      '--yes'
     ])
     expect(resumed).toMatchObject({
       subscription: { category: 'platforms', resumed: true }

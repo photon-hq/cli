@@ -842,7 +842,8 @@ describe('generated project SDK integration', () => {
         '--category',
         'platforms',
         '--project',
-        'pho_prj_00000000000000000000000001'
+        'pho_prj_00000000000000000000000001',
+        '--yes'
       ])
     ).resolves.toMatchObject({ subscription: { resumed: true } })
     await expect(
@@ -977,7 +978,8 @@ describe('generated project SDK integration', () => {
       'upload',
       avatarFile,
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(avatarOutput).toEqual(
       project('pho_prj_00000000000000000000000001').agentProfile

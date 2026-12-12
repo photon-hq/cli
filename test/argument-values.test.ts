@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { commandMetadata } from '../scripts/export-docs.ts'
 import type { AccountScope } from '../src/account/service.ts'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
+import { generatedCommands } from '../src/commands/generated/index.gen.ts'
+import { clearFlagOf } from '../src/commands/generated-command.ts'
 import { photonCommands } from '../src/commands/registry.ts'
 import { runCli } from '../src/main.ts'
 import {
@@ -256,17 +258,32 @@ const clearOptionCases = [
   }
 ]
 
+// A generated command's --clear- flag sends null for a nullable field, and its
+// value flag sends an empty value as it is, as the contract may take one
+// (test/golden/billing.ts), so it has no case above.
+const generatedClearOptions = generatedCommands.flatMap(({ generated }) =>
+  generated.options.flatMap((option) => {
+    const clear = clearFlagOf(option)
+    return clear === undefined
+      ? []
+      : [`${generated.command.join(' ')} ${clear}`]
+  })
+)
+
 describe('an explicit empty value, signed in', () => {
-  test('every --clear- option has a case', () => {
+  test('every --clear- option has a case, or is a generated one', () => {
     const registered = commands.flatMap(({ options, path }) =>
       options
         .filter((option) => option.name.startsWith('clear-'))
         .map((option) => `${path.slice(1).join(' ')} ${option.name}`)
     )
-    const covered = clearOptionCases.map(
-      ({ clearOption, command }) =>
-        `${command.join(' ')} ${clearOption.slice(2)}`
-    )
+    const covered = [
+      ...clearOptionCases.map(
+        ({ clearOption, command }) =>
+          `${command.join(' ')} ${clearOption.slice(2)}`
+      ),
+      ...generatedClearOptions
+    ]
     const byText = (left: string, right: string): number =>
       left.localeCompare(right, 'en')
     expect(covered.toSorted(byText)).toEqual(registered.toSorted(byText))

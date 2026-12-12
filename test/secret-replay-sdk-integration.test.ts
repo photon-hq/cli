@@ -271,7 +271,8 @@ describe.runIf(stagingTarget)(
         '--api-version',
         '2026-07-01',
         '--event',
-        'message.created'
+        'message.created',
+        '--yes'
       ])
 
       const [first, retry, ...more] = idempotencyKeys(captured)

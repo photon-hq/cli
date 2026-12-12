@@ -571,7 +571,8 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
       editedProfile.firstName,
       '--last-name',
       editedProfile.lastName,
-      ...PROJECT
+      ...PROJECT,
+      '--yes'
     ],
     command: 'project agent-profile edit',
     route: {
@@ -599,7 +600,7 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     showsNoApiText: true
   }),
   {
-    args: [`${CWD}/avatar.png`, ...PROJECT],
+    args: [`${CWD}/avatar.png`, ...PROJECT, '--yes'],
     command: 'project agent-profile avatar upload',
     document: uploadedProfile,
     files: { 'avatar.png': PNG },

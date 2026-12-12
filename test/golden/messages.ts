@@ -4,6 +4,7 @@ import {
   GetMessageOutputSchema,
   ListMessagesOutputSchema
 } from '@photon-ai/api-public'
+import { z } from 'zod'
 import { type GoldenCase, printsResponse, withNewField } from './support.ts'
 
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
@@ -16,6 +17,9 @@ const RECEIVED_ID = 'pho_msg_00000000000000000000000001'
 const SENT_ID = 'pho_msg_00000000000000000000000003'
 const createdAt = '2026-07-31T18:00:00.000Z'
 const deliveredAt = '2026-07-31T18:00:02.000Z'
+
+// deleteMessage answers an empty 202 or 204, which --json prints as {}.
+const NoContentSchema = z.strictObject({})
 
 const agent = {
   details: {
@@ -160,5 +164,21 @@ export const MESSAGE_GOLDENS: readonly GoldenCase[] = [
     ],
     schema: GetMessageOutputSchema,
     shows: 'It ships today.'
+  },
+  {
+    args: [SENT_ID, '--yes', ...PROJECT],
+    command: 'project message delete',
+    document: {},
+    routes: [
+      {
+        method: 'DELETE',
+        path: `${PROJECT_PATH}/messages/${SENT_ID}`,
+        status: 202
+      }
+    ],
+    schema: NoContentSchema,
+    shows:
+      'Photon accepted the request and finishes it in the background. A message.deleted or message.delete.failed event reports the outcome.',
+    showsNoApiText: true
   }
 ]

@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { AuthRepository } from '../../src/auth/storage/repository.ts'
+import type { ConfirmationHandler } from '../../src/core/input.ts'
 import { runCli } from '../../src/main.ts'
 import { OperationRepository } from '../../src/operation/repository.ts'
 import type { OperationRecord } from '../../src/operation/types.ts'
@@ -291,9 +292,14 @@ export interface RecordedRequest {
 export interface FakeApi {
   readonly close: () => Promise<void>
   readonly requests: RecordedRequest[]
+  /**
+   * Runs the CLI. With confirm, a question the CLI asks goes to it, as at a
+   * terminal.
+   */
   readonly run: (
     args: readonly string[],
-    stdin?: string
+    stdin?: string,
+    confirm?: ConfirmationHandler
   ) => Promise<CliInvocation>
 }
 
@@ -454,7 +460,7 @@ export const startFakeApi = async (
       await authenticated.remove()
     },
     requests,
-    run: async (args, stdin) => {
+    run: async (args, stdin, confirm) => {
       const stderr = collector()
       const stdout = collector()
       const exitCodes: number[] = []
@@ -465,6 +471,12 @@ export const startFakeApi = async (
           baseUrl: origin,
           browserLauncher: async () => undefined,
           clock: instantPollClock(),
+          ...(confirm === undefined
+            ? {}
+            : {
+                confirm: async (question: string) =>
+                  await confirm(withCwd(question))
+              }),
           configDirectory: cwd,
           cwd,
           env: {},

@@ -52,8 +52,9 @@ const listed = (
   return typeof flags === 'string' ? [flags] : flags
 }
 
-// The public requests with body fields that the hand-written source calls,
-// with their fields.
+// The public requests other than a GET that the hand-written source calls,
+// with their body fields, if any. The table lists a request without body
+// fields when its marks call for a question (write-questions.ts).
 const calledRequests = (
   contract: Contract,
   called: ReadonlySet<string>
@@ -71,7 +72,6 @@ const calledRequests = (
             Object.keys(bodyFields(contract, operation))
           ] as const
       )
-      .filter(([, fields]) => fields.length > 0)
   )
 
 interface Field {
@@ -197,7 +197,7 @@ export const writeFlags = ({
       const fields = requests.get(operationId)
       if (fields === undefined) {
         tally.errors.push(
-          `${command}: ${operationId} isn't a public request with body fields that a hand-written command sends. Remove its entry (${TABLE_FILE}).`
+          `${command}: ${operationId} isn't a public request other than a GET that a hand-written command sends. Remove its entry (${TABLE_FILE}).`
         )
         continue
       }
@@ -208,8 +208,8 @@ export const writeFlags = ({
       )
     }
   }
-  for (const operationId of requests.keys()) {
-    if (!listedRequests.has(operationId)) {
+  for (const [operationId, fields] of requests) {
+    if (fields.length > 0 && !listedRequests.has(operationId)) {
       tally.errors.push(
         `${operationId}: a hand-written command sends this public request with a body, but no command lists it. Add it under each command that sends it (${TABLE_FILE}).`
       )

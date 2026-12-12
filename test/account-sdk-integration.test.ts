@@ -239,7 +239,8 @@ describe('generated account SDK integration', () => {
       'setup',
       '--org',
       'pho_org_00000000000000000000000001',
-      '--no-browser'
+      '--no-browser',
+      '--yes'
     ])
 
     expect(paymentStatus).toEqual({

@@ -129,7 +129,8 @@ describe('CLI HTTP debug integration', () => {
         'pho_org_00000000000000000000000001',
         '--no-browser',
         '--debug',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         baseUrl,
@@ -230,7 +231,8 @@ describe('CLI HTTP debug integration', () => {
         'pho_org_00000000000000000000000001',
         '--no-browser',
         '--debug',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         baseUrl,
@@ -278,7 +280,8 @@ describe('CLI HTTP debug integration', () => {
         '--org',
         'pho_org_00000000000000000000000001',
         '--no-browser',
-        '--debug'
+        '--debug',
+        '--yes'
       ],
       {
         baseUrl,

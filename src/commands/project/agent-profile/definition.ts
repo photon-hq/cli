@@ -25,7 +25,8 @@ const editArgs = {
     description: 'Set the agent last name',
     toKebab: true,
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 
 const uploadArgs = {
@@ -33,7 +34,8 @@ const uploadArgs = {
     description: 'JPEG, PNG, or WebP avatar file',
     type: 'positional'
   },
-  idempotencyKey: ignoredIdempotencyKeyArg
+  idempotencyKey: ignoredIdempotencyKeyArg,
+  yes: yesArg
 } as const
 
 const resetArgs = {

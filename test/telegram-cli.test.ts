@@ -292,7 +292,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     } satisfies Declared<ListResourcesOutput>)
 
     const result = await invoke(
-      ['connect', '--no-browser', '--no-wait', '--json'],
+      ['connect', '--no-browser', '--no-wait', '--yes', '--json'],
       scope,
       { interactive: true }
     )
@@ -317,7 +317,9 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
         operation: operation('running')
       } satisfies Declared<GetOperationOutput>)
 
-    const result = await invoke(['connect'], scope, { interactive: true })
+    const result = await invoke(['connect', '--yes'], scope, {
+      interactive: true
+    })
 
     expect(result.browserLauncher).toHaveBeenCalledExactlyOnceWith(SETUP_URL)
     expect(result.mfaQr).toHaveBeenCalledExactlyOnceWith(SETUP_URL)
@@ -342,7 +344,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
       operation: operation('running')
     } satisfies Declared<GetOperationOutput>)
 
-    const result = await invoke(['connect'], scope, {
+    const result = await invoke(['connect', '--yes'], scope, {
       env: { CODEX_CI: '1' },
       interactive: true
     })
@@ -361,7 +363,7 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     })
     const stdout = collector(false)
 
-    const result = await invoke(['connect'], scope, {
+    const result = await invoke(['connect', '--yes'], scope, {
       interactive: true,
       stdout
     })
@@ -410,31 +412,32 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     expect(result.browserLauncher).not.toHaveBeenCalled()
   })
 
-  test('does not ask when the connect continues a setup in progress', async () => {
-    // Declining would leave the person without the link of their own setup.
+  test('asks before it connects, also when Photon continues a setup in progress', async () => {
     const scope = createScope()
     scope.platforms.listOperations.mockResolvedValue({
       operations: [operation('pending')]
     } satisfies Declared<ListOperationsOutput>)
-    const confirm = vi.fn(() => Promise.resolve(false))
+    const confirm = vi.fn(() => Promise.resolve(true))
 
     const result = await invoke(['connect', '--no-wait'], scope, {
       confirm,
       interactive: true
     })
 
-    expect(confirm).not.toHaveBeenCalled()
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      'Connect a Telegram bot to project pho_prj_00000000000000000000000001? Photon starts a bot setup that you finish in Telegram, or continues the one in progress.'
+    )
     expect(scope.raw.connectTelegramBot).toHaveBeenCalledOnce()
     expect(result.stdout).toContain(SETUP_URL)
   })
 
-  test('does not ask again when an idempotency key continues a request', async () => {
+  test('asks again when an idempotency key continues a request, as a generated write does', async () => {
     const authenticated = await createAuthenticatedConfig()
     const scope = createScope()
     scope.raw.connectTelegramBot.mockRejectedValueOnce(
       new ResponseValidationError('connectTelegramBot', [], { status: 202 })
     )
-    const confirm = vi.fn(() => Promise.resolve(false))
+    const confirm = vi.fn(() => Promise.resolve(true))
     const args = ['connect', '--idempotency-key', 'telegram-key', '--no-wait']
 
     const lost = await invoke([...args, '--yes'], scope, {
@@ -447,18 +450,18 @@ describe(`${CLI_NAME} project platform telegram connect`, () => {
     })
 
     expect(lost.exitCodes).toEqual([1])
-    expect(confirm).not.toHaveBeenCalled()
+    expect(confirm).toHaveBeenCalledOnce()
     expect(scope.raw.connectTelegramBot).toHaveBeenCalledTimes(2)
     await authenticated.remove()
   })
 
-  test('connect has no advisory read or confirmation before server admission', async () => {
+  test('connect has no advisory read before server admission', async () => {
     const scope = createScope()
     scope.platforms.listResources.mockRejectedValueOnce(
       new Error('unavailable')
     )
 
-    const result = await invoke(['connect', '--no-wait'], scope, {
+    const result = await invoke(['connect', '--no-wait', '--yes'], scope, {
       interactive: true
     })
 

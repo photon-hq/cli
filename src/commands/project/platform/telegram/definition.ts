@@ -22,7 +22,7 @@ const telegramConnectArgs = {
     negatable: true,
     type: 'boolean'
   },
-  yes: { ...yesArg, hidden: true }
+  yes: yesArg
 } as const
 const telegramBotArgs = {
   'resource-id': {

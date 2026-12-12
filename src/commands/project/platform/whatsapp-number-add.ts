@@ -18,6 +18,11 @@ import {
   type WhatsappEmbeddedSignupHandoff,
   whatsappOnboardingUrl
 } from '../../../project/whatsapp-onboarding.ts'
+import {
+  type ConfirmingCommand,
+  cancelled,
+  confirmRiskyAction
+} from '../../helpers.ts'
 
 const INTERACTIVE_BUY_NUMBER = '__buy_number__'
 const INTERACTIVE_BACK = '__back__'
@@ -94,8 +99,10 @@ const runByonHandoff = async (
   emitHandoff(photon, byonHandoff(projectId, browser.attempted, browser.opened))
 }
 
+// Registering the number with Meta reaches beyond Photon, so it asks first,
+// at the end of the wizard too, once the account is known to be connected.
 const provisionWithExistingWaba = async (
-  photon: PhotonCommandServices,
+  command: ConfirmingCommand,
   projectId: string,
   number: WhatsappVoipNumber,
   wabaId: string,
@@ -105,10 +112,20 @@ const provisionWithExistingWaba = async (
     retry?: OperationExecuteOptions['retry']
   } = {}
 ): Promise<void> => {
+  const { photon } = command.extensions
   await photon.projects.assertWhatsappBusinessAccountConnected(
     projectId,
     wabaId
   )
+  const confirmed = await confirmRiskyAction(command, {
+    action: `connect ${number.displayPhoneNumber} (${number.resource.id}) to WhatsApp Business account ${wabaId} in project ${projectId}`,
+    consequence: 'Photon registers the number with Meta as a WhatsApp sender.',
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const execution = await photon.operations.execute(
     {
       ...(options.displayName === undefined
@@ -412,10 +429,11 @@ const terminalVerification = async (
 }
 
 const runInteractivePhoton = async (
-  photon: PhotonCommandServices,
+  command: ConfirmingCommand,
   projectId: string,
   noBrowser: boolean
 ): Promise<'back' | 'complete'> => {
+  const { photon } = command.extensions
   const retainedNumbers: WhatsappVoipNumber[] = []
   // biome-ignore lint/suspicious/noUnnecessaryConditions: the interactive menu exits through explicit selections.
   while (true) {
@@ -436,7 +454,7 @@ const runInteractivePhoton = async (
       await terminalVerification(photon, projectId, number, noBrowser)
       return 'complete'
     }
-    await provisionWithExistingWaba(photon, projectId, number, waba.wabaId, {
+    await provisionWithExistingWaba(command, projectId, number, waba.wabaId, {
       retry: (idempotencyKey) => ({
         description: 'Retry the connection with its idempotency key',
         run: `${CLI_NAME} project platform whatsapp-business number add --project ${projectId} --source photon --voip-resource-id ${number.resource.id} --waba-id ${waba.wabaId} --idempotency-key ${idempotencyKey}`
@@ -447,10 +465,11 @@ const runInteractivePhoton = async (
 }
 
 const runInteractive = async (
-  photon: PhotonCommandServices,
+  command: ConfirmingCommand,
   projectId: string,
   noBrowser: boolean
 ): Promise<void> => {
+  const { photon } = command.extensions
   // biome-ignore lint/suspicious/noUnnecessaryConditions: Back intentionally restarts the top-level wizard.
   while (true) {
     // biome-ignore lint/performance/noAwaitInLoops: interactive selections are intentionally sequential.
@@ -474,7 +493,7 @@ const runInteractive = async (
       await runByonHandoff(photon, projectId, noBrowser)
       return
     }
-    const result = await runInteractivePhoton(photon, projectId, noBrowser)
+    const result = await runInteractivePhoton(command, projectId, noBrowser)
     if (result === 'complete') {
       return
     }
@@ -482,17 +501,17 @@ const runInteractive = async (
 }
 
 export const runWhatsappNumberAdd = async (
-  photon: PhotonCommandServices,
+  command: ConfirmingCommand & TypedCommand,
   projectId: string,
-  typed: TypedCommand,
   values: WhatsappAddValues
 ): Promise<void> => {
+  const { photon } = command.extensions
   const mode = resolveWhatsappAddMode(values, photon.input.blocker, {
     projectId,
-    typed
+    typed: command
   })
   if (mode.kind === 'interactive') {
-    await runInteractive(photon, projectId, mode.noBrowser)
+    await runInteractive(command, projectId, mode.noBrowser)
     return
   }
   if (mode.kind === 'byon-handoff') {
@@ -505,7 +524,7 @@ export const runWhatsappNumberAdd = async (
     mode.voipResourceId
   )
   if (mode.kind === 'photon-existing-waba') {
-    await provisionWithExistingWaba(photon, projectId, number, mode.wabaId, {
+    await provisionWithExistingWaba(command, projectId, number, mode.wabaId, {
       ...(mode.displayName === undefined
         ? {}
         : { displayName: mode.displayName }),

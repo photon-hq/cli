@@ -224,7 +224,14 @@ describe('org 10dlc brand otp verify', () => {
 
     const result = await cliInvoker(configDirectory, asProjectScope({}), {
       organizationScope: mocks.scope
-    })([...VERIFY, '--code', ' Zq81xK ', '--idempotency-key', 'otp-verify-1'])
+    })([
+      ...VERIFY,
+      '--code',
+      ' Zq81xK ',
+      '--idempotency-key',
+      'otp-verify-1',
+      '--yes'
+    ])
 
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual(verified)
@@ -241,14 +248,14 @@ describe('org 10dlc brand otp verify', () => {
     }
   })
 
-  test('at a terminal reads the code without echo, and does not ask to confirm', async () => {
+  test('at a terminal with --yes reads the code without echo, and asks nothing else', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = organization()
 
     const result = await terminalInvoker(configDirectory, asProjectScope({}), {
       organizationScope: mocks.scope,
       stdin: secretTerminal('Zq81xK')
-    })(VERIFY)
+    })([...VERIFY, '--yes'])
 
     expect(result.exitCodes).toEqual([])
     expect(result.stderr).toContain('OTP verification code:')
@@ -261,6 +268,26 @@ describe('org 10dlc brand otp verify', () => {
       expect.objectContaining({ body: { otpPin: 'Zq81xK' } }),
       undefined
     )
+  })
+
+  test('at a terminal asks first, and on no reads no code and sends nothing', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = organization()
+
+    const declined = await terminalInvoker(
+      configDirectory,
+      asProjectScope({}),
+      {
+        organizationScope: mocks.scope,
+        stdin: terminal('n\n')
+      }
+    )(VERIFY)
+
+    expect(declined.exitCodes).toEqual([1])
+    expect(declined.stderr).toBe(
+      `Organization: ${ORGANIZATION_ID}, from --org\nVerify 10DLC brand ${BRAND_ID} in organization ${ORGANIZATION_ID} with its one-time code? A wrong code uses up one of the brand's attempts. [y/N] Cancelled.\n`
+    )
+    expect(mocks.verifyTenDlcBrandOtp).not.toHaveBeenCalled()
   })
 
   test.each([

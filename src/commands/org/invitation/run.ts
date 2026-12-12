@@ -68,11 +68,23 @@ export const runPreview: CommandRunner<OrgInvitationPreviewParams> = async (
   )
 }
 
+// The token says nothing a person can read, so before it asks, it previews
+// the invitation for the organization and the role.
 export const runAccept: CommandRunner<OrgInvitationAcceptParams> = async (
   context
 ) => {
   const { photon } = context.extensions
   const token = await photon.input.readToken(context.values.tokenFile)
+  if (context.values.yes !== true) {
+    const preview = await photon.organizations.previewInvitation(token)
+    const confirmed = await confirmRiskyAction(context, {
+      action: `join organization ${preview.organizationName} (${preview.organizationId}) as ${preview.role}`
+    })
+    if (!confirmed) {
+      cancelled(photon)
+      return
+    }
+  }
   const { result: invitation } = await photon.operations.execute(
     {
       kind: 'organization-invitation.accept',

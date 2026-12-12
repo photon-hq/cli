@@ -10,7 +10,8 @@ import {
   type GeneratedOperation,
   type GeneratedOption,
   type GeneratedView,
-  type GeneratedWrite
+  type GeneratedWrite,
+  optionFlags
 } from '../../src/commands/generated-command.ts'
 import { MAXIMUM_PAGINATION_LIMIT } from '../../src/core/pagination.ts'
 import {
@@ -802,24 +803,35 @@ type Written =
 const UPDATE_METHODS: ReadonlySet<HttpMethod> = new Set(['patch', 'put'])
 
 /**
- * Whether a write asks first: open-world by its risk marks, destructive on
- * anything but an update or a replace (`PATCH` or `PUT`), or a charge the
- * name table marks, and never when it's read-only. An update doesn't ask for
- * overwriting alone, as in gh, gcloud and Stripe's CLI; a delete does. The
- * generated writes and `photon api` both take it from here.
+ * Why a write asks first, each as a phrase: open-world by its risk marks,
+ * destructive on anything but an update or a replace (`PATCH` or `PUT`), or
+ * a charge the name table marks. None when it's read-only, or when nothing
+ * calls for a question. An update doesn't ask for overwriting alone, as in
+ * gh, gcloud and Stripe's CLI; a delete does. The generated writes,
+ * `photon api` and the check of the hand-written writes all take it from
+ * here.
  */
+export const questionReasons = (
+  operation: ContractOperation,
+  entry: NameTableEntry | undefined
+): string[] => {
+  const marks = riskMarks(operation.behavior)
+  if (marks.readOnly) {
+    return []
+  }
+  return [
+    ...(marks.openWorld ? ['open-world'] : []),
+    ...(marks.destructive && !UPDATE_METHODS.has(operation.method)
+      ? [`destructive on ${operation.method.toUpperCase()}`]
+      : []),
+    ...(entry?.confirm === true ? ['a charge the name table marks'] : [])
+  ]
+}
+
 const confirms = (
   operation: ContractOperation,
   entry: NameTableEntry | undefined
-): boolean => {
-  const marks = riskMarks(operation.behavior)
-  return (
-    !marks.readOnly &&
-    ((marks.destructive && !UPDATE_METHODS.has(operation.method)) ||
-      marks.openWorld ||
-      entry?.confirm === true)
-  )
-}
+): boolean => questionReasons(operation, entry).length > 0
 
 // The contract's name for an operation's Idempotency-Key header.
 const idempotencyKeyOf = (operation: ContractOperation): string | undefined =>
@@ -1040,8 +1052,8 @@ const optionOf = (
 const SCALAR_FLAG_TYPES = ['boolean', 'integer', 'number', 'string'] as const
 
 // A nullable field's one other member, when the schema is anyOf or oneOf
-// with null: its flag takes that member's value, and --input can still send
-// null.
+// with null: its flag takes that member's value, and its --clear- flag or
+// --input sends null.
 const nonNullMember = (
   contract: Contract,
   schema: JsonObject
@@ -1211,7 +1223,8 @@ const writeFlags = (write: GeneratedWrite | undefined): string[] => {
   ]
 }
 
-// A boolean option takes its --no- form too, so that form is taken as well.
+// A boolean option takes its --no- form too, and a nullable field its
+// --clear- flag, so those are taken as well.
 const flagErrors = (
   inputs: Inputs,
   paged: boolean,
@@ -1219,9 +1232,7 @@ const flagErrors = (
 ): string[] => {
   const taken = [
     ...inputs.args.map(({ name }) => name),
-    ...inputs.options.flatMap(({ name, type }) =>
-      type === 'boolean' ? [name, `no-${name}`] : [name]
-    )
+    ...inputs.options.flatMap(optionFlags)
   ]
   return taken.flatMap((flag, index) => {
     const reserved =

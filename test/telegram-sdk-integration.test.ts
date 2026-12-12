@@ -251,7 +251,8 @@ describe('generated Telegram SDK integration', () => {
       'connect',
       '--idempotency-key',
       'key-1',
-      '--no-wait'
+      '--no-wait',
+      '--yes'
     ])
     expect(started.stderr).toBe('')
     expect(JSON.parse(started.stdout)).toEqual({
@@ -267,7 +268,7 @@ describe('generated Telegram SDK integration', () => {
     // A second key is refused while the first setup is unfinished. The CLI
     // reads the setup the refusal names and waits for it.
     const continued = await invoke(
-      ['connect', '--idempotency-key', 'key-2', '--no-browser'],
+      ['connect', '--idempotency-key', 'key-2', '--no-browser', '--yes'],
       false
     )
     expect(continued.stderr).toBe('')

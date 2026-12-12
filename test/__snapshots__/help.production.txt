@@ -1071,9 +1071,9 @@ COMMANDS:
   edit                   Edit the current project
   events                 Query the project's message, Space, user and call events
   list                   List projects in the current organization
-  message                List, read and send messages
+  message                List, read, send and delete messages
   platform               Inspect and manage project platforms
-  space                  Find, create and inspect spaces
+  space                  Find, create, edit and inspect spaces
   telemetry              Query project Developer telemetry
   user                   Find, create and inspect users
   view                   View the current project
@@ -1379,7 +1379,7 @@ OPTIONS:
 Agents and scripts: add --json to any photon command for output a program can read.
 
 $ photon project message --help
-List, read and send messages
+List, read, send and delete messages
 
 USAGE:
   photon project message <COMMAND> [OPTIONS]
@@ -1387,6 +1387,7 @@ USAGE:
 COMMANDS:
   count           Count Messages (beta)
   create          Send a Message (beta)
+  delete          Delete a Message (beta)
   list            List Messages (beta)
   send            Send a message to a phone number or email address (beta)
   view            Get a Message (beta)
@@ -2105,17 +2106,43 @@ OPTIONS:
 Agents and scripts: add --json to any photon command for output a program can read.
 
 $ photon project space --help
-Find, create and inspect spaces
+Find, create, edit and inspect spaces
 
 USAGE:
   photon project space <COMMAND> [OPTIONS]
 
 COMMANDS:
-  count              Count Spaces (beta)
-  create             Create or get a Space (beta)
-  list               List Spaces (beta)
-  mark-read          Mark a Space as read (beta)
-  view               Get a Space (beta)
+  count                Count Spaces (beta)
+  create               Create or get a Space (beta)
+  edit                 Update a Space (beta)
+  list                 List Spaces (beta)
+  mark-read            Mark a Space as read (beta)
+  participant          Add, remove and inspect a space's participants
+  view                 Get a Space (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project space participant --help
+Add, remove and inspect a space's participants
+
+USAGE:
+  photon project space participant <COMMAND> [OPTIONS]
+
+COMMANDS:
+  add             Add a Space participant (beta)
+  remove          Remove a Space participant (beta)
+  view            Get a Space participant (beta)
 
 OPTIONS:
   -h, --help                   Display this help message

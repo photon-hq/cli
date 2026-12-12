@@ -15,6 +15,11 @@ import type {
 
 type AgentProfileViewParams = PhotonCommandParams
 
+// The agent profile is what the people the project messages see, so a
+// change to it asks first.
+const AGENT_PROFILE_CONSEQUENCE =
+  'The people your project messages see the change.'
+
 const profileDetails = (
   output: AgentProfileViewParams['extensions']['photon']['output'],
   profile: NonNullable<GetAgentProfileOutput>
@@ -52,6 +57,15 @@ export const runEdit: CommandRunner<AgentProfileEditParams> = async (
       : { lastName: context.values.lastName })
   })
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `change the agent profile of project ${projectId}`,
+    consequence: AGENT_PROFILE_CONSEQUENCE,
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { result: agentProfile } = await photon.operations.execute(
     { changes, kind: 'agent-profile.update', projectId },
     undefined,
@@ -70,6 +84,15 @@ export const runAvatarUpload: CommandRunner<AvatarUploadParams> = async (
   warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const file = validateFilePath(context.values.file, 'Avatar file path')
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `replace the agent avatar of project ${projectId} with ${file}`,
+    consequence: AGENT_PROFILE_CONSEQUENCE,
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { result: agentProfile } = await photon.operations.executeAvatarUpload(
     projectId,
     file

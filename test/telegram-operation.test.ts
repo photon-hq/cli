@@ -128,7 +128,8 @@ describe('recoverable Telegram operations', () => {
       'telegram',
       'connect',
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     const operationId = failedOperationId(failed.stdout)
     const viewed = await invoke(['operation', 'view', operationId])

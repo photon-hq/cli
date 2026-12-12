@@ -57,6 +57,7 @@ import { getProjectClosureStatus } from './get-project-closure-status.gen.ts'
 import { getEventQuerySchema } from './get-event-query-schema.gen.ts'
 import { countMessages } from './count-messages.gen.ts'
 import { sendMessage } from './send-message.gen.ts'
+import { deleteMessage } from './delete-message.gen.ts'
 import { listMessages } from './list-messages.gen.ts'
 import { getMessage } from './get-message.gen.ts'
 import { getEmailDeliveryMetrics } from './get-email-delivery-metrics.gen.ts'
@@ -82,8 +83,12 @@ import { disconnectWhatsappBusinessAccount } from './disconnect-whatsapp-busines
 import { listWhatsappAccountPhoneNumbers } from './list-whatsapp-account-phone-numbers.gen.ts'
 import { countSpaces } from './count-spaces.gen.ts'
 import { createOrGetSpace } from './create-or-get-space.gen.ts'
+import { updateSpace } from './update-space.gen.ts'
 import { listSpaces } from './list-spaces.gen.ts'
 import { markSpaceRead } from './mark-space-read.gen.ts'
+import { addSpaceParticipant } from './add-space-participant.gen.ts'
+import { removeSpaceParticipant } from './remove-space-participant.gen.ts'
+import { getSpaceParticipant } from './get-space-participant.gen.ts'
 import { getSpace } from './get-space.gen.ts'
 import { getDeveloperOtelQuerySchema } from './get-developer-otel-query-schema.gen.ts'
 import { countUsers } from './count-users.gen.ts'
@@ -150,6 +155,7 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   getEventQuerySchema,
   countMessages,
   sendMessage,
+  deleteMessage,
   listMessages,
   getMessage,
   getEmailDeliveryMetrics,
@@ -175,8 +181,12 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   listWhatsappAccountPhoneNumbers,
   countSpaces,
   createOrGetSpace,
+  updateSpace,
   listSpaces,
   markSpaceRead,
+  addSpaceParticipant,
+  removeSpaceParticipant,
+  getSpaceParticipant,
   getSpace,
   getDeveloperOtelQuerySchema,
   countUsers,
@@ -446,7 +456,15 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "project",
       "space"
     ],
-    "description": "Find, create and inspect spaces"
+    "description": "Find, create, edit and inspect spaces"
+  },
+  {
+    "command": [
+      "project",
+      "space",
+      "participant"
+    ],
+    "description": "Add, remove and inspect a space's participants"
   },
   {
     "command": [

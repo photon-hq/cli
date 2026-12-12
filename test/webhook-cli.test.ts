@@ -360,7 +360,8 @@ describe('project webhook CLI', () => {
       '--event',
       'message.created',
       '--idempotency-key',
-      'webhook-create'
+      'webhook-create',
+      '--yes'
     ])
 
     expect(result.exitCodes).toEqual([])
@@ -432,7 +433,8 @@ describe('project webhook CLI', () => {
       '--api-version',
       '2026-07-01',
       '--all-events',
-      '--debug'
+      '--debug',
+      '--yes'
     ])
     expect(result.stderr).toBe('')
     expect(result.stderr).not.toContain(unsafeSecret)
@@ -475,7 +477,8 @@ describe('project webhook CLI', () => {
       '--api-version',
       '2026-07-01',
       '--event',
-      'message.created'
+      'message.created',
+      '--yes'
     ]
 
     const invalidUrls = await Promise.all(
@@ -525,7 +528,8 @@ describe('project webhook CLI', () => {
       '--api-version',
       '2026-07-01',
       '--url',
-      'https://hooks.example.test/deliver'
+      'https://hooks.example.test/deliver',
+      '--yes'
     ])
     expect(JSON.parse(missingEvents.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
@@ -559,7 +563,8 @@ describe('project webhook CLI', () => {
       'edit',
       destinationId,
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(JSON.parse(emptyEdit.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
@@ -595,7 +600,8 @@ describe('project webhook CLI', () => {
       '--event',
       'message.updated',
       '--status',
-      'disabled'
+      'disabled',
+      '--yes'
     ])
     expect(JSON.parse(edited.stdout)).toMatchObject({
       description: null,
@@ -772,7 +778,8 @@ describe('project webhook CLI', () => {
         '--all-events',
         '--idempotency-key',
         'webhook-output-recovery',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         configDirectory: authenticated.configDirectory,
@@ -970,7 +977,8 @@ describe('project webhook CLI', () => {
         '--all-events',
         '--idempotency-key',
         'webhook-late-output-failure',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         configDirectory: authenticated.configDirectory,

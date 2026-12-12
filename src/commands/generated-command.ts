@@ -39,7 +39,10 @@ export interface GeneratedOption {
   readonly maxItems?: number
   readonly multiple?: true
   readonly name: string
-  /** A scalar field that takes null too, which --input can send. */
+  /**
+   * A scalar body field that takes null too, which --clear-<flag> sends
+   * (clearFlagOf), as --input can.
+   */
   readonly nullable?: true
   readonly pattern?: string
   readonly required?: true
@@ -263,6 +266,29 @@ const integer =
     return number
   }
 
+/**
+ * The flag that sends null for a nullable body field, as gcloud's
+ * --clear-<flag> does: a value flag sends its text as it is, so `--name null`
+ * sends the string "null".
+ */
+export const clearFlagOf = (option: GeneratedOption): string | undefined =>
+  option.nullable === true && option.in === 'body'
+    ? `clear-${option.name}`
+    : undefined
+
+/**
+ * The flags an option takes: its own, a boolean's --no- form, and a nullable
+ * field's --clear- flag.
+ */
+export const optionFlags = (option: GeneratedOption): string[] => {
+  const clear = clearFlagOf(option)
+  return [
+    option.name,
+    ...(option.type === 'boolean' ? [`no-${option.name}`] : []),
+    ...(clear === undefined ? [] : [clear])
+  ]
+}
+
 const optionType = (option: GeneratedOption) => {
   if (option.type === 'integer') {
     return { parse: integer(`--${option.name}`), type: 'number' as const }
@@ -272,20 +298,27 @@ const optionType = (option: GeneratedOption) => {
 
 // A required body field isn't required of Gunshi: --input can give it.
 // The contract's description, then what a person can't tell from it: how a
-// JSON flag takes its value, and that a body field --input can give instead
-// is still required.
-const helpOf = (option: GeneratedOption): string =>
-  [
+// JSON flag takes its value, which flag sends null for a nullable field, and
+// that a body field --input can give instead is still required.
+const helpOf = (option: GeneratedOption): string => {
+  const clear = clearFlagOf(option)
+  return [
     SENTENCE_END.test(option.description)
       ? option.description
       : `${option.description}.`,
     ...(option.type === 'json'
       ? ['Takes JSON: inline, @path for a file, or @- for standard input.']
       : []),
+    ...(clear === undefined
+      ? []
+      : [
+          `To send null, use --${clear}, since --${option.name} null sends the text "null".`
+        ]),
     ...(option.in === 'body' && option.required !== undefined
       ? ['Required unless --input gives the whole body.']
       : [])
   ].join(' ')
+}
 
 // A value that goes in the URL's path, or an ID, keeps the contract's
 // pattern, or, without one, can't be "." or ".." or end the path segment.
@@ -300,17 +333,41 @@ const pathSafety = (option: GeneratedOption) => {
     : {}
 }
 
-const optionSchema = (option: GeneratedOption) => ({
-  description: helpOf(option),
-  ...optionType(option),
-  ...(option.choices === undefined ? {} : { choices: [...option.choices] }),
-  ...(option.multiple === undefined ? {} : { multiple: true as const }),
-  ...(option.required === undefined || option.in === 'body'
-    ? {}
-    : { required: true as const }),
-  ...(option.type === 'boolean' ? { negatable: true } : {}),
-  ...pathSafety(option)
-})
+const optionSchema = (option: GeneratedOption) => {
+  const clear = clearFlagOf(option)
+  return {
+    ...(clear === undefined ? {} : { conflicts: clear }),
+    description: helpOf(option),
+    ...optionType(option),
+    ...(option.choices === undefined ? {} : { choices: [...option.choices] }),
+    ...(option.multiple === undefined ? {} : { multiple: true as const }),
+    ...(option.required === undefined || option.in === 'body'
+      ? {}
+      : { required: true as const }),
+    ...(option.type === 'boolean' ? { negatable: true } : {}),
+    ...pathSafety(option)
+  }
+}
+
+// An option's flag, and for a nullable field, its --clear- flag after it,
+// which can't go with it.
+const optionArgs = (option: GeneratedOption): [string, Args[string]][] => {
+  const clear = clearFlagOf(option)
+  const own: [string, Args[string]] = [option.name, optionSchema(option)]
+  return clear === undefined
+    ? [own]
+    : [
+        own,
+        [
+          clear,
+          {
+            conflicts: option.name,
+            description: `Send null for --${option.name}`,
+            type: 'boolean'
+          }
+        ]
+      ]
+}
 
 const inputArg = {
   description:
@@ -360,9 +417,7 @@ export const generatedArgs = (operation: GeneratedOperation): Args => ({
       }
     ])
   ),
-  ...Object.fromEntries(
-    operation.options.map((option) => [option.name, optionSchema(option)])
-  ),
+  ...Object.fromEntries(operation.options.flatMap(optionArgs)),
   ...(operation.paging === undefined ? {} : paginationArgs),
   ...writeArgs(operation.write)
 })

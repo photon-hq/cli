@@ -63,7 +63,8 @@ const emailConnectArgs = {
     description: 'Wait for Photon to verify the published DNS records',
     negatable: true,
     type: 'boolean'
-  }
+  },
+  yes: yesArg
 } as const
 const emailDisconnectArgs = {
   'resource-id': {
@@ -123,7 +124,8 @@ const whatsappBusinessNumberAddArgs = {
     parse: wabaIdArgument,
     toKebab: true,
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 const whatsappBusinessNumberResourceArgs = {
   'resource-id': {
@@ -167,7 +169,8 @@ const assignmentCreateArgs = {
     required: true,
     toKebab: true,
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 const assignmentViewArgs = {
   'assignment-id': {

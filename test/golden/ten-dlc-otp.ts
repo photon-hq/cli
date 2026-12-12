@@ -72,7 +72,8 @@ export const TEN_DLC_OTP_GOLDENS: readonly GoldenCase[] = [
       '123456',
       ...ORGANIZATION,
       '--idempotency-key',
-      'golden-otp-verify'
+      'golden-otp-verify',
+      '--yes'
     ],
     command: 'org 10dlc brand otp verify',
     route: {
