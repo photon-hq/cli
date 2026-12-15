@@ -22,8 +22,8 @@ public repository `photon-hq/cli`, which each release exports this repository
 to (`scripts/export/README.md`).
 
 Import the client, operation types and schemas from `#sdk-operations`.
-`package.json` selects the internal SDK's dated entry point for staging and
-the public SDK's root for production. Import only shared errors, options and
+`package.json` selects a dated entry point from the internal SDK for staging
+and from the public SDK for production. Import only shared errors, options and
 transport types from `@photon-ai/api`. That name is an npm alias for the
 internal SDK. Production builds and `pnpm cli` swap in `@photon-ai/api-public`
 (`scripts/build-config.mjs`, `scripts/public-sdk.mjs`). `pnpm test` and

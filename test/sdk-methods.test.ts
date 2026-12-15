@@ -10,20 +10,14 @@ import {
   SDK_METHODS_FILE,
   staleSdkMethods
 } from '../scripts/commands/called.ts'
-import {
-  commands,
-  copyOfRepository,
-  REPOSITORY
-} from './commands-check-support.ts'
+import { publicSdkFile } from '../scripts/commands/sdk.ts'
+import { commands, copyOfRepository } from './commands-check-support.ts'
 
 // The list of SDK methods the CLI calls: the scanner on a fixture project that
 // type-checks against the public SDK as tsconfig.public.json does, and the
 // check on a copy of this repository.
 
-const PUBLIC_SDK = join(
-  REPOSITORY,
-  'node_modules/@photon-ai/api-public/dist/index.d.ts'
-)
+const PUBLIC_SDK = fileURLToPath(publicSdkFile('./index.d.ts'))
 const COVERED = /^covered \d+ of \d+ public operations$/mu
 
 const COMMANDS = `import type { Photon, PhotonNamespaces } from '@photon-ai/api'

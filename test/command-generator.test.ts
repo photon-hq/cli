@@ -1256,7 +1256,7 @@ describe('the generated files', () => {
 
   test('read the operation map from the public SDK the CLI pins', async () => {
     const sdk = await publicSdkFunctions()
-    expect(sdk.size).toBe(225)
+    expect(sdk.size).toBe(229)
     expect(sdk.get('getSpace')).toEqual(['projects', 'getSpace'])
   })
 })

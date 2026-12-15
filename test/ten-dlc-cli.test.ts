@@ -36,7 +36,6 @@ import {
   terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
-import { tenDlcOrganizationField } from './target-support.ts'
 
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
@@ -347,7 +346,7 @@ describe('org 10DLC CLI', () => {
     expect(spies.listTenDlcBrands).toHaveBeenCalledWith(
       {
         path: {
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         },
         query: {
           pageSize: 10,
@@ -576,7 +575,7 @@ describe('org 10DLC CLI', () => {
         },
         headers: { idempotencyKey: 'brand-create-1' },
         path: {
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -609,7 +608,7 @@ describe('org 10DLC CLI', () => {
         headers: { idempotencyKey: 'brand-edit-1' },
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -737,7 +736,7 @@ describe('org 10DLC CLI', () => {
       {
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -760,7 +759,7 @@ describe('org 10DLC CLI', () => {
         headers: { idempotencyKey: expect.any(String) },
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -827,7 +826,7 @@ describe('org 10DLC CLI', () => {
         headers: { idempotencyKey: 'sole-edit-guided' },
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -877,7 +876,7 @@ describe('org 10DLC CLI', () => {
       {
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -953,7 +952,7 @@ describe('org 10DLC CLI', () => {
         headers: { idempotencyKey: 'interactive-otp' },
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -1019,7 +1018,7 @@ describe('org 10DLC CLI', () => {
         },
         headers: { idempotencyKey: 'interactive-create' },
         path: {
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -1152,7 +1151,7 @@ describe('org 10DLC CLI', () => {
         headers: { idempotencyKey: 'otp-replay-1' },
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined

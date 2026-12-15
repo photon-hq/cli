@@ -5,8 +5,7 @@ import {
   TriggerTenDlcBrandOtpOutputSchema,
   type VerifyTenDlcBrandOtpOutput,
   VerifyTenDlcBrandOtpOutputSchema
-} from '@photon-ai/api-public'
-import { otpVerification, tenDlcSegment } from '../target-support.ts'
+} from '#sdk-operations'
 import {
   type Declared,
   type GoldenCase,
@@ -17,7 +16,7 @@ import {
 const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const BRAND_ID = 'pho_brd_00000000000000000000000001'
-const OTP = `/v1/organizations/${ORGANIZATION_ID}/${tenDlcSegment}/brands/${BRAND_ID}/otp`
+const OTP = `/v1/organizations/${ORGANIZATION_ID}/ten-dlc/brands/${BRAND_ID}/otp`
 
 const notRequested = withNewField({
   brandId: BRAND_ID,
@@ -79,8 +78,8 @@ export const TEN_DLC_OTP_GOLDENS: readonly GoldenCase[] = [
     command: 'org 10dlc brand otp verify',
     route: {
       body: withNewField(verified),
-      method: otpVerification.method,
-      path: `${OTP}${otpVerification.suffix}`,
+      method: 'POST',
+      path: `${OTP}/verify`,
       requestBody: { otpPin: '123456' }
     },
     schema: VerifyTenDlcBrandOtpOutputSchema,

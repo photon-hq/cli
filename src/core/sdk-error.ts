@@ -1,5 +1,6 @@
 import {
   ApiError,
+  ApiVersionError,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
@@ -103,18 +104,6 @@ export const apiProblemError = (
   )
 }
 
-// Use instanceof once the public SDK exports InvalidApiVersionError and ApiVersionRetiredError.
-const isSdkApiVersionError = (
-  error: unknown
-): error is Error & {
-  cause: ApiError
-  supportedVersions: readonly unknown[]
-} =>
-  error instanceof Error &&
-  'supportedVersions' in error &&
-  Array.isArray(error.supportedVersions) &&
-  error.cause instanceof ApiError
-
 const sdkCliError = (
   error: unknown,
   sensitive: boolean
@@ -122,8 +111,8 @@ const sdkCliError = (
   if (error instanceof ApiError) {
     return apiProblemError(error, sensitive)
   }
-  if (isSdkApiVersionError(error)) {
-    return apiProblemError(error.cause, sensitive)
+  if (error instanceof ApiVersionError && error.origin.kind === 'http') {
+    return apiProblemError(error.origin.error, sensitive)
   }
   if (error instanceof ResponseValidationError) {
     const requestId = safeRequestId(error.requestId)

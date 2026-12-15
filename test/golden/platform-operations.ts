@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type ConnectEmailDomainOutput,
   type GetOperationOutput,
@@ -6,8 +7,7 @@ import {
   ListOperationsOutputSchema,
   type ListResourcesOutput,
   ListResourcesOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { identifier } from '../../src/operation/intent-fields.ts'
 import { selectEmailDomainOperationDetail } from '../../src/project/email-domain.ts'
 import { isResourceOperationInProgress } from '../../src/project/service.ts'

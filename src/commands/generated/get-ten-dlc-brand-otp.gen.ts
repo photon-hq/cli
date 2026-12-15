@@ -25,7 +25,7 @@ export const getTenDlcBrandOtp = generatedCommand({
   "operationId": "getTenDlcBrandOtp",
   "options": [],
   "scope": {
-    "field": "organization_id",
+    "field": "organizationId",
     "kind": "organization"
   },
   call: async (api, input, options) =>

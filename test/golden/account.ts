@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type CommitAccountProfilePictureOutput,
   CommitAccountProfilePictureOutputSchema,
@@ -18,8 +19,7 @@ import {
   RevokeAccountServiceKeyOutputSchema,
   type UpdateAccountOutput,
   UpdateAccountOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { photonKey } from '../key-support.ts'
 import {

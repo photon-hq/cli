@@ -12,7 +12,6 @@ import type {
   GetVoiceLineProfileAssignmentOutput,
   GetVoiceProfileOutput,
   ListVoiceProfilesOutput,
-  ReplaceVoiceProfileInboundOutput,
   RotateVoiceProfileOutboundCredentialOutput,
   UpdateVoiceProfileInboundOutput,
   UpdateVoiceProfileOutboundAuthenticationOutput
@@ -166,15 +165,6 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
     Promise.resolve({
       profiles: [profile()]
     } satisfies Declared<ListVoiceProfilesOutput>)
-  ),
-  replaceVoiceProfileInbound: vi.fn(() =>
-    Promise.resolve({
-      inbound: {
-        credentials: null,
-        destinationUri: 'sips:agent@example.test:5061'
-      },
-      profileVersion: 2
-    } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
   ),
   rotateVoiceProfileOutboundCredential: vi.fn(() =>
     Promise.resolve({
@@ -841,16 +831,16 @@ describe('project platform Voice CLI', () => {
         })
       )
     )
-    const replaceVoiceProfileInbound = vi.fn<
-      VoiceScope['replaceVoiceProfileInbound']
+    const updateVoiceProfileInbound = vi.fn<
+      VoiceScope['updateVoiceProfileInbound']
     >((input) =>
       Promise.resolve({
         inbound: {
           credentials: { username: input.body.credentials?.username ?? '' },
-          destinationUri: input.body.destinationUri
+          destinationUri: input.body.destinationUri ?? ''
         },
         profileVersion: 5
-      } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
+      } satisfies Declared<UpdateVoiceProfileInboundOutput>)
     )
     const set = async (
       passwordFile: string[],
@@ -866,7 +856,7 @@ describe('project platform Voice CLI', () => {
           stdin,
           voiceScope: voiceScope({
             getVoiceProfile,
-            replaceVoiceProfileInbound
+            updateVoiceProfileInbound
           })
         }
       )
@@ -899,7 +889,7 @@ describe('project platform Voice CLI', () => {
       }
     })
     expect(unasked.stdin.readableFlowing).toBeNull()
-    expect(replaceVoiceProfileInbound).not.toHaveBeenCalled()
+    expect(updateVoiceProfileInbound).not.toHaveBeenCalled()
 
     const unaskedEdit = await set([], 'edit')
     expect(unaskedEdit.exitCodes).toEqual([2])
@@ -926,7 +916,7 @@ describe('project platform Voice CLI', () => {
     const asked = await set(['--sip-password-file', '-'])
     expect(asked.exitCodes).toEqual([])
     expect(asked.stdout).not.toContain(password)
-    expect(replaceVoiceProfileInbound).toHaveBeenCalledWith(
+    expect(updateVoiceProfileInbound).toHaveBeenCalledWith(
       {
         body: {
           credentials: { password, username: 'new-user' },
@@ -944,8 +934,8 @@ describe('project platform Voice CLI', () => {
     const getVoiceProfile = vi.fn<VoiceScope['getVoiceProfile']>(() =>
       Promise.resolve(profile({ lineCount: 2, version: 4 }))
     )
-    const replaceVoiceProfileInbound =
-      vi.fn<VoiceScope['replaceVoiceProfileInbound']>()
+    const updateVoiceProfileInbound =
+      vi.fn<VoiceScope['updateVoiceProfileInbound']>()
     const set = async (passwordFile: string[]) => {
       const stdin = Readable.from([' piped password \n']) as Readable &
         ReadableInput
@@ -957,7 +947,7 @@ describe('project platform Voice CLI', () => {
           stdin,
           voiceScope: voiceScope({
             getVoiceProfile,
-            replaceVoiceProfileInbound
+            updateVoiceProfileInbound
           })
         }
       )
@@ -995,7 +985,7 @@ describe('project platform Voice CLI', () => {
     expect(error.next[0].run.endsWith(' --yes')).toBe(true)
     expect(withoutPassword.stdin.readableFlowing).toBeNull()
     expect(withPassword.stdin.readableFlowing).toBeNull()
-    expect(replaceVoiceProfileInbound).not.toHaveBeenCalled()
+    expect(updateVoiceProfileInbound).not.toHaveBeenCalled()
     await authenticated.remove()
   })
 
@@ -1018,22 +1008,6 @@ describe('project platform Voice CLI', () => {
         })
       )
     )
-    const replaceVoiceProfileInbound = vi.fn<
-      VoiceScope['replaceVoiceProfileInbound']
-    >((input) =>
-      Promise.resolve({
-        inbound: {
-          credentials:
-            input.body.credentials === null
-              ? null
-              : {
-                  username: input.body.credentials?.username ?? 'existing-user'
-                },
-          destinationUri: input.body.destinationUri
-        },
-        profileVersion: 5
-      } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
-    )
     const updateVoiceProfileInbound = vi.fn<
       VoiceScope['updateVoiceProfileInbound']
     >(() =>
@@ -1051,7 +1025,6 @@ describe('project platform Voice CLI', () => {
       {
         voiceScope: voiceScope({
           getVoiceProfile,
-          replaceVoiceProfileInbound,
           updateVoiceProfileInbound
         })
       }
@@ -1076,7 +1049,7 @@ describe('project platform Voice CLI', () => {
     ])
     expect(set.exitCodes).toEqual([])
     expect(set.stdout).not.toContain(password)
-    expect(replaceVoiceProfileInbound).toHaveBeenCalledWith(
+    expect(updateVoiceProfileInbound).toHaveBeenCalledWith(
       {
         body: {
           credentials: { password, username: 'new-user' },

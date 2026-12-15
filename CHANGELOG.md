@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.7.1 (2026-12-15)
+
+
+### Bug Fixes
+
+* **cli:** make `org 10dlc brand otp verify` work in production by building on @photon-ai/api 0.13.0 (ENG-7841, ENG-6457, ENG-7703)
+* **cli:** set inbound SIP delivery with PATCH, not the PUT the API is removing (ENG-8088)
+
 ## 3.7.0 (2026-12-15)
 
 

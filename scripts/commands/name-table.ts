@@ -459,6 +459,7 @@ export const NAME_TABLE: NameTable = {
     },
     listTenDlcBrands: { kind: 'hand-written' },
     listTenDlcCampaignReviewHistory: {
+      command: ['org', '10dlc', 'campaign', 'review-history', 'list'],
       kind: 'generated',
       needs: 'a 10DLC campaign'
     },
@@ -667,5 +668,16 @@ export const NAME_TABLE: NameTable = {
     shareSpaceProfile:
       'The Messages API replaced it with profile content on sendMessage. `project space profile share` goes: share the line\'s profile with `project message create --content \'{"type":"profile"}\'`. The old words say so and exit 2.'
   },
-  withoutCommand: {}
+  withoutCommand: {
+    deleteTenDlcBrand:
+      'Brand deletion needs a confirmation and replay policy in the hand-written 10DLC commands.',
+    getImessageProfileSharing:
+      'The CLI has no iMessage profile sharing commands yet. Add the read and write together.',
+    getTenDlcCampaignFees:
+      'The hand-written campaign commands do not show the fee breakdown yet.',
+    replaceVoiceProfileInbound:
+      'The API is removing this PUT (ENG-8088). project platform voice profile inbound set sends updateVoiceProfileInbound with both the destination and the credentials, which sets the whole inbound.',
+    setImessageProfileSharing:
+      'The CLI has no iMessage profile sharing commands yet. Add the read and write together.'
+  }
 }

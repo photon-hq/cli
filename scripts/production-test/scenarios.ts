@@ -1,4 +1,5 @@
 import { crc32, deflateSync } from 'node:zlib'
+import { WEBHOOK_VERSION_FIELD } from '../../src/sdk-version.ts'
 import {
   API_TOKEN_VARIABLE,
   type Output,
@@ -696,8 +697,9 @@ const webhooks = async (
     versions,
     'a selectable API version',
     (json) =>
-      listAt(json, 'apiVersions').find(({ selectable }) => selectable === true)
-        ?.version
+      listAt(json, 'apiVersions').find(
+        ({ selectable }) => selectable === true
+      )?.[WEBHOOK_VERSION_FIELD]
   )
   const catalog = await context.photon(
     webhook('event-type', 'list', '--api-version', apiVersion)

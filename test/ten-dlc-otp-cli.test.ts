@@ -17,7 +17,6 @@ import {
   createAuthenticatedConfig,
   terminalInvoker
 } from './project-test-support.ts'
-import { tenDlcOrganizationField } from './target-support.ts'
 
 const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const BRAND_ID = 'pho_brd_00000000000000000000000001'
@@ -186,7 +185,7 @@ describe('org 10dlc brand otp send', () => {
     expect(mocks.triggerTenDlcBrandOtp).toHaveBeenCalledWith(
       {
         headers: { idempotencyKey: 'otp-send-1' },
-        path: { brandId: BRAND_ID, [tenDlcOrganizationField]: ORGANIZATION_ID }
+        path: { brandId: BRAND_ID, organizationId: ORGANIZATION_ID }
       },
       undefined
     )
@@ -240,7 +239,7 @@ describe('org 10dlc brand otp verify', () => {
       {
         body: { otpPin: 'Zq81xK' },
         headers: { idempotencyKey: 'otp-verify-1' },
-        path: { brandId: BRAND_ID, [tenDlcOrganizationField]: ORGANIZATION_ID }
+        path: { brandId: BRAND_ID, organizationId: ORGANIZATION_ID }
       },
       undefined
     )

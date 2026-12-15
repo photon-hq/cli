@@ -202,7 +202,6 @@
   "projects.platforms.releaseResource",
   "projects.platforms.releaseWhatsappDedicatedLine",
   "projects.platforms.releaseWhatsappSharedLineAssignment",
-  "projects.platforms.replaceVoiceProfileInbound",
   "projects.platforms.rotateVoiceProfileOutboundCredential",
   "projects.platforms.unassignSmsLineCampaign",
   "projects.platforms.unassignVoiceLineProfile",

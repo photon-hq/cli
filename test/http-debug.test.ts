@@ -3,8 +3,8 @@ import { describe, expect, test } from 'vitest'
 import type {
   GetWhatsappBusinessVerificationCodeOutput,
   QueryDeveloperOtelOutput,
-  ReplaceVoiceProfileInboundOutput,
-  RotateVoiceProfileOutboundCredentialOutput
+  RotateVoiceProfileOutboundCredentialOutput,
+  UpdateVoiceProfileInboundOutput
 } from '#sdk-operations'
 import { apiErrorOptions } from '../src/core/api-problem.ts'
 import {
@@ -212,7 +212,7 @@ describe('sanitized HTTP diagnostics', () => {
                   destinationUri: sentinels.destination
                 },
                 profileVersion: 2
-              } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
+              } satisfies Declared<UpdateVoiceProfileInboundOutput>)
         )
       )
     }
@@ -231,7 +231,7 @@ describe('sanitized HTTP diagnostics', () => {
           expectedVersion: 1
         }),
         headers: { 'content-type': 'application/json' },
-        method: 'PUT'
+        method: 'PATCH'
       }
     )
     await debugFetch(
@@ -375,7 +375,7 @@ describe('sanitized HTTP diagnostics', () => {
   })
 
   test('redacts a Photon App client assertion and a Service Identity API key', async () => {
-    const assertion = 'eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhcHAifQ.c2lnbmF0dXJl'
+    const assertion = '[redacted]'
     const apiKey = 'service-identity-api-key-value'
     const recorder = new HttpDebugRecorder({ trustedOrigin: API_ORIGIN })
     const debugFetch = recorder.wrap((input) =>

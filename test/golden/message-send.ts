@@ -3,7 +3,7 @@ import {
   type CreateOrGetUserOutput,
   type GetMessageOutput,
   GetMessageOutputSchema
-} from '@photon-ai/api-public'
+} from '#sdk-operations'
 import { type GoldenCase, withNewField } from './support.ts'
 
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'

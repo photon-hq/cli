@@ -8,7 +8,6 @@ import type {
   GetVoiceLineProfileAssignmentOutput,
   GetVoiceProfileOutput,
   ListVoiceProfilesOutput,
-  ReplaceVoiceProfileInboundOutput,
   RotateVoiceProfileOutboundCredentialOutput,
   UpdateVoiceProfileInboundOutput,
   UpdateVoiceProfileOutboundAuthenticationOutput
@@ -123,15 +122,6 @@ const voiceScope = (overrides: Partial<VoiceScope> = {}): VoiceScope => ({
     Promise.resolve({
       profiles: [profile()]
     } satisfies Declared<ListVoiceProfilesOutput>)
-  ),
-  replaceVoiceProfileInbound: vi.fn(() =>
-    Promise.resolve({
-      inbound: {
-        credentials: null,
-        destinationUri: 'sips:agent@example.test:5061'
-      },
-      profileVersion: 2
-    } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
   ),
   rotateVoiceProfileOutboundCredential: vi.fn(() =>
     Promise.resolve({
@@ -361,7 +351,7 @@ describe('Voice service', () => {
     await service.updateProfile(projectId, profileId, 1, {
       name: 'Renamed'
     })
-    await service.replaceProfileInbound(projectId, profileId, 2, {
+    await service.updateProfileInbound(projectId, profileId, 2, {
       credentials,
       destinationUri: 'sips:replacement@example.test:5061'
     })
@@ -384,7 +374,7 @@ describe('Voice service', () => {
       'rotate-key'
     )
     await service.revokeProfileOutbound(projectId, profileId, 7)
-    await service.replaceProfileInbound(projectId, profileId, 9, {
+    await service.updateProfileInbound(projectId, profileId, 9, {
       credentials: null,
       destinationUri: 'sips:id-route@example.test:5061'
     })
@@ -447,7 +437,7 @@ describe('Voice service', () => {
       },
       undefined
     )
-    expect(scope.replaceVoiceProfileInbound).toHaveBeenCalledWith(
+    expect(scope.updateVoiceProfileInbound).toHaveBeenCalledWith(
       {
         body: {
           credentials,
@@ -498,7 +488,7 @@ describe('Voice service', () => {
       },
       undefined
     )
-    expect(scope.replaceVoiceProfileInbound).toHaveBeenCalledWith(
+    expect(scope.updateVoiceProfileInbound).toHaveBeenCalledWith(
       {
         body: {
           credentials: null,

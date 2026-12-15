@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type ConfigureVoiceProfileOutboundOutput,
   ConfigureVoiceProfileOutboundOutputSchema,
@@ -31,8 +32,7 @@ import {
   type TriggerTenDlcBrandOtpOutput,
   TriggerTenDlcBrandOtpOutputSchema,
   UpdateProjectApiKeyOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { identifier } from '../../src/operation/intent-fields.ts'
 import {
@@ -45,7 +45,6 @@ import { isResourceOperationInProgress } from '../../src/project/service.ts'
 import { isVoiceProfileOutboundDigestAlgorithm } from '../../src/project/voice-outbound-authentication.ts'
 import { photonKey } from '../key-support.ts'
 import { TEST_NOW } from '../project-test-support.ts'
-import { tenDlcSegment } from '../target-support.ts'
 import {
   buildsDocument,
   type Declared,
@@ -149,7 +148,7 @@ const keyed = (key: string): Partial<JournalRecord> => ({
   idempotencyKey: `golden-${key}`
 })
 
-// A schema for the result: the CLI's own, or the public SDK's.
+// A schema for the result: the CLI's own, or the target SDK's.
 type ResultSchema = GoldenCase['schema']
 
 // The envelope operation replay prints: the local operation it resolved, and
@@ -1237,7 +1236,7 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     route: {
       body: withNewField(sentOtp),
       method: 'POST',
-      path: `/v1/organizations/${ORGANIZATION_ID}/${tenDlcSegment}/brands/${BRAND_ID}/otp`,
+      path: `/v1/organizations/${ORGANIZATION_ID}/ten-dlc/brands/${BRAND_ID}/otp`,
       status: 202
     },
     schema: TriggerTenDlcBrandOtpOutputSchema,

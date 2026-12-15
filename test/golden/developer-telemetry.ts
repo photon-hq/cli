@@ -9,7 +9,7 @@ import {
   ListDeveloperTracesOutputSchema,
   type QueryDeveloperOtelOutput,
   QueryDeveloperOtelOutputSchema
-} from '@photon-ai/api-public'
+} from '#sdk-operations'
 import {
   type Declared,
   type GoldenCase,

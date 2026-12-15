@@ -35,7 +35,7 @@ export const listTenDlcCampaignReviewHistory = generatedCommand({
     "maximumPageSize": 100
   },
   "scope": {
-    "field": "organization_id",
+    "field": "organizationId",
     "kind": "organization"
   },
   call: async (api, input, options) =>

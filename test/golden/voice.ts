@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type AssignVoiceLineProfileOutput,
   BatchUpdateVoiceLineProfileAssignmentsOutputSchema,
@@ -16,8 +17,6 @@ import {
   ListResourcesOutputSchema,
   type ListVoiceProfilesOutput,
   ListVoiceProfilesOutputSchema,
-  type ReplaceVoiceProfileInboundOutput,
-  ReplaceVoiceProfileInboundOutputSchema,
   type RotateVoiceProfileOutboundCredentialOutput,
   RotateVoiceProfileOutboundCredentialOutputSchema,
   type UpdateVoiceProfileInboundOutput,
@@ -25,8 +24,7 @@ import {
   type UpdateVoiceProfileOutboundAuthenticationOutput,
   UpdateVoiceProfileOutboundAuthenticationOutputSchema,
   type UpdateVoiceProfileOutput
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { isVoiceProfileOutboundDigestAlgorithm } from '../../src/project/voice-outbound-authentication.ts'
 import {
@@ -174,7 +172,7 @@ const voiceLines = {
 const replacedInbound = withNewField({
   inbound,
   profileVersion: 4
-} satisfies Declared<ReplaceVoiceProfileInboundOutput>)
+} satisfies Declared<UpdateVoiceProfileInboundOutput>)
 
 const clearedInbound = withNewField({
   inbound: null,
@@ -420,7 +418,7 @@ export const VOICE_GOLDENS: readonly GoldenCase[] = [
       profileRoute,
       {
         body: replacedInbound,
-        method: 'PUT',
+        method: 'PATCH',
         path: `${PROFILE}/inbound`,
         requestBody: {
           credentials: { password: SIP_PASSWORD, username: SIP_USERNAME },
@@ -429,7 +427,7 @@ export const VOICE_GOLDENS: readonly GoldenCase[] = [
         }
       }
     ],
-    schema: ReplaceVoiceProfileInboundOutputSchema,
+    schema: UpdateVoiceProfileInboundOutputSchema,
     shows: SIP_URI
   },
   {

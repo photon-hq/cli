@@ -39,7 +39,6 @@ import {
   terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
-import { tenDlcOrganizationField } from './target-support.ts'
 
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
@@ -453,7 +452,7 @@ describe('org 10DLC campaign CLI', () => {
     expect(spies.listTenDlcCampaigns).toHaveBeenCalledWith(
       {
         path: {
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         },
         query: {
           brandId,
@@ -548,7 +547,7 @@ describe('org 10DLC campaign CLI', () => {
         headers: { idempotencyKey: 'campaign-create' },
         path: {
           brandId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -589,7 +588,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -643,7 +642,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -682,7 +681,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -734,7 +733,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -821,7 +820,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+          organizationId: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -1048,7 +1047,7 @@ describe('org 10DLC campaign CLI', () => {
       headers: { idempotencyKey: 'campaign-client-polling' },
       path: {
         brandId,
-        [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        organizationId: 'pho_org_00000000000000000000000001'
       }
     })
     expect(requests[1]).toEqual(requests[0])

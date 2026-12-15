@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type CancelOperationOutput,
   CancelOperationOutputSchema,
@@ -17,8 +18,7 @@ import {
   ListSharedLineAssignmentsOutputSchema,
   type ReleaseSharedLineAssignmentOutput,
   ReleaseSharedLineAssignmentOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { selectEmailDomainOperationDetail } from '../../src/project/email-domain.ts'
 import {
   type Declared,

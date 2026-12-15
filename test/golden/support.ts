@@ -223,7 +223,7 @@ export interface GoldenCase {
   /** Every request the command sends, in order, and the API's answer. */
   readonly routes: readonly FakeRoute[]
   /**
-   * The public SDK's output schema for the document, or, for a document the
+   * The target SDK's output schema for the document, or, for a document the
    * CLI defines, a schema beside the case. Where the CLI checks a string
    * before it prints it, the schema checks it the same way.
    */

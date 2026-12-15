@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   CreateOrganizationInvoicePaymentSessionOutputSchema,
   type GetBillingPlanOutput,
@@ -40,8 +41,7 @@ import {
   PreviewProjectBillingChangeOutputSchema,
   SetOrganizationBillingContactOutputSchema,
   UpdateOrganizationBillingDetailsOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import {
   buildsDocument,
   type Declared,

@@ -32,6 +32,7 @@ import {
   SymbolFlags,
   type Type
 } from 'typescript/unstable/async'
+import { publicSdkFile } from './sdk.ts'
 
 // The list of SDK methods the CLI calls, and from it the operations the CLI
 // calls. The list is a JSON array of each method's path
@@ -196,12 +197,7 @@ const scanSource = async (
   excluding: string | undefined
 ): Promise<SourceCalls> => {
   const sdkFile = await realpath(
-    fileURLToPath(
-      new URL(
-        './rpc.generated.d.ts',
-        import.meta.resolve('@photon-ai/api-public')
-      )
-    )
+    fileURLToPath(publicSdkFile('./rpc.generated.d.ts'))
   )
   const directory = await realpath(fileURLToPath(root))
   const sourceDirectory = join(directory, SOURCE_DIRECTORY)

@@ -1,10 +1,10 @@
+import { z } from 'zod'
 import {
   type DeviceAuthorizeOutput,
   type DeviceTokenOutput,
   type GetAccountOutput,
   GetAccountOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { SDK_API_VERSION } from '#sdk-version'
 import { accountEmailSchema } from '../../src/auth/types.ts'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
