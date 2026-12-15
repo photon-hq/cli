@@ -184,7 +184,7 @@ USAGE:
 
 COMMANDS:
   org             Read the credential's organization (beta)
-  status          Verify local storage and the remote Photon session
+  status          Verify the local and remote session, show the build API date and report PHOTON_API_VERSION in text output
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1071,9 +1071,9 @@ COMMANDS:
   edit                   Edit the current project
   events                 Query the project's message, Space, user and call events
   list                   List projects in the current organization
-  message                List, read and send messages
+  message                List, read, send and delete messages
   platform               Inspect and manage project platforms
-  space                  Find, create and inspect spaces
+  space                  Find, create, edit and inspect spaces
   telemetry              Query project Developer telemetry
   user                   Find, create and inspect users
   view                   View the current project
@@ -1379,7 +1379,7 @@ OPTIONS:
 Agents and scripts: add --json to any photon command for output a program can read.
 
 $ photon project message --help
-List, read and send messages
+List, read, send and delete messages
 
 USAGE:
   photon project message <COMMAND> [OPTIONS]
@@ -1387,6 +1387,7 @@ USAGE:
 COMMANDS:
   count           Count Messages (beta)
   create          Send a Message (beta)
+  delete          Delete a Message (beta)
   list            List Messages (beta)
   send            Send a message to a phone number or email address (beta)
   view            Get a Message (beta)
@@ -2105,17 +2106,43 @@ OPTIONS:
 Agents and scripts: add --json to any photon command for output a program can read.
 
 $ photon project space --help
-Find, create and inspect spaces
+Find, create, edit and inspect spaces
 
 USAGE:
   photon project space <COMMAND> [OPTIONS]
 
 COMMANDS:
-  count              Count Spaces (beta)
-  create             Create or get a Space (beta)
-  list               List Spaces (beta)
-  mark-read          Mark a Space as read (beta)
-  view               Get a Space (beta)
+  count                Count Spaces (beta)
+  create               Create or get a Space (beta)
+  edit                 Update a Space (beta)
+  list                 List Spaces (beta)
+  mark-read            Mark a Space as read (beta)
+  participant          Add, remove and inspect a space's participants
+  view                 Get a Space (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project space participant --help
+Add, remove and inspect a space's participants
+
+USAGE:
+  photon project space participant <COMMAND> [OPTIONS]
+
+COMMANDS:
+  add             Add a Space participant (beta)
+  remove          Remove a Space participant (beta)
+  view            Get a Space participant (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -2347,6 +2374,93 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon api --help
+Make an authenticated request to the Photon API
+
+USAGE:
+  photon api [OPTIONS] <path>
+
+ARGUMENTS:
+  path           The API path, starting with /v1/, with any query string, such as /v1/organizations
+
+OPTIONS:
+  -h, --help                                   Display this help message
+  -v, --version                                Display this version
+  --color                                      Use color in terminal output (default: true)
+  --no-color                                   Negatable of --color
+  --debug                                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                          Project ID for this command (or set PHOTON_PROJECT_ID)
+  -F, --field <field>                          Add a body field as key=value. true, false, null and integers become JSON values, @path or @- reads the value from a file or standard input, and key[name]=value or key[]=value nests it (repeatable)
+  -H, --header <header>                        Add a request header as "Name: value" (repeatable). Photon-Version overrides --photon-version and PHOTON_API_VERSION
+  --idempotency-key <idempotency-key>          Identify or continue the same logical request
+  -i, --include                                Print the response status line and headers before the response body (default: false)
+  --input <input>                              Read the whole request body as JSON from a file, or - for standard input
+  -X, --method <method>                        The HTTP method: GET, HEAD, POST, PUT, PATCH or DELETE. GET without a body, POST with one
+  --photon-version <photon-version>            Set the API date for this request (YYYY-MM-DD), overriding PHOTON_API_VERSION and the build date
+  -f, --raw-field <raw-field>                  Add a body field as key=value whose value stays a string (repeatable)
+  -y, --yes                                    Confirm without being asked (default: false)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon auth status --help
+Verify the local and remote session, show the build API date and report PHOTON_API_VERSION in text output
+
+USAGE:
+  photon auth status [OPTIONS]
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon event-type list --help
+List event types (beta)
+
+USAGE:
+  photon event-type list --api-version <api-version> [OPTIONS]
+
+OPTIONS:
+  -h, --help                           Display this help message
+  -v, --version                        Display this version
+  --color                              Use color in terminal output (default: true)
+  --no-color                           Negatable of --color
+  --debug                              Include sanitized HTTP and error diagnostics (default: false)
+  --json                               Print one JSON object instead of human-readable output (default: false)
+  --no-input                           Never ask a question; fail and name the flag instead (default: false)
+  --api-version <api-version>          Webhook payload API version to read, as a date such as `2026-07-01`.
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon event-type schema --help
+Get an event type's reader schema (beta)
+
+USAGE:
+  photon event-type schema --event-type <event-type> --api-version <api-version> [OPTIONS]
+
+OPTIONS:
+  -h, --help                           Display this help message
+  -v, --version                        Display this version
+  --color                              Use color in terminal output (default: true)
+  --no-color                           Negatable of --color
+  --debug                              Include sanitized HTTP and error diagnostics (default: false)
+  --json                               Print one JSON object instead of human-readable output (default: false)
+  --no-input                           Never ask a question; fail and name the flag instead (default: false)
+  --event-type <event-type>            Event type whose payload schema to return, such as `message.received`.
+  --api-version <api-version>          Webhook payload API version to read, as a date such as `2026-07-01`.
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon project message create --help
 Send a Message (beta)
 
@@ -2518,6 +2632,47 @@ OPTIONS:
   --received-before <received-before>          Only codes received at or before this time, an RFC 3339 timestamp with `Z` or an offset.
   --limit <limit>                              Maximum number of records to return (default: 30)
   --page-token <page-token>                    Start listing from this pagination token
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project webhook event-type list --help
+List webhook event types for an API version
+
+USAGE:
+  photon project webhook event-type list --api-version <api-version> [OPTIONS]
+
+OPTIONS:
+  -h, --help                           Display this help message
+  -v, --version                        Display this version
+  --color                              Use color in terminal output (default: true)
+  --no-color                           Negatable of --color
+  --debug                              Include sanitized HTTP and error diagnostics (default: false)
+  --json                               Print one JSON object instead of human-readable output (default: false)
+  --no-input                           Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                          Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                  Project ID for this command (or set PHOTON_PROJECT_ID)
+  --api-version <api-version>          Webhook payload API version (YYYY-MM-DD)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project webhook event-type schema --help
+Get webhook event schema (beta)
+
+USAGE:
+  photon project webhook event-type schema --event-type <event-type> --api-version <api-version> [OPTIONS]
+
+OPTIONS:
+  -h, --help                           Display this help message
+  -v, --version                        Display this version
+  --color                              Use color in terminal output (default: true)
+  --no-color                           Negatable of --color
+  --debug                              Include sanitized HTTP and error diagnostics (default: false)
+  --json                               Print one JSON object instead of human-readable output (default: false)
+  --no-input                           Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                          Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>                  Project ID for this command (or set PHOTON_PROJECT_ID)
+  --event-type <event-type>            Event type whose payload schema to return, such as `message.received`.
+  --api-version <api-version>          Webhook API version to read the catalog of, as a date such as `2026-07-01`. The API versions list names the dates.
 
 Agents and scripts: add --json to any photon command for output a program can read.
 

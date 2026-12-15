@@ -1,4 +1,4 @@
-import type { GetOrganizationOauthClientOutput } from '@photon-ai/api'
+import type { GetOrganizationOauthClientOutput } from '#sdk-operations'
 import { argumentValidationError, CliError } from '../core/errors.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { OauthAuthorizationServer } from './discovery.ts'

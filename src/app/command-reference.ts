@@ -33,7 +33,7 @@ export const commandAtPath = (
 
 // A generated command whose operation needs no credential: it runs signed
 // out and acts in no organization or project.
-const isAnonymous = (command: object): boolean =>
+export const isAnonymous = (command: object): boolean =>
   'generated' in command &&
   typeof command.generated === 'object' &&
   command.generated !== null &&

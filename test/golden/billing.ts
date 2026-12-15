@@ -828,7 +828,7 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
   // end, and prints the operation it settles as. Text shows the plan's name
   // from the catalog and the date from the subscription.
   buildsDocument({
-    args: ['--category', CATEGORY, ...PROJECT],
+    args: ['--category', CATEGORY, ...PROJECT, '--yes'],
     build: (operation: typeof settledOperation) => ({
       operation,
       subscription: { category: CATEGORY, resumed: true }
@@ -1040,6 +1040,38 @@ export const BILLING_GOLDENS: readonly GoldenCase[] = [
       method: 'PATCH',
       path: `${ORGANIZATION_BILLING}/details`,
       requestBody: { legalName: 'Acme Inc.', legalNumber: '' }
+    },
+    schema: UpdateOrganizationBillingDetailsOutputSchema,
+    shows: 'Acme Inc.'
+  }),
+  // A nullable field's --clear- flag sends null, beside the other fields.
+  printsResponse({
+    args: [
+      '--city',
+      'Austin',
+      '--clear-legal-number',
+      '--yes',
+      ...ORGANIZATION
+    ],
+    command: 'org billing details edit',
+    route: {
+      body: withNewField(details),
+      method: 'PATCH',
+      path: `${ORGANIZATION_BILLING}/details`,
+      requestBody: { city: 'Austin', legalNumber: null }
+    },
+    schema: UpdateOrganizationBillingDetailsOutputSchema,
+    shows: 'Acme Inc.'
+  }),
+  // The value flag sends "null" as the string it is: only --clear- sends null.
+  printsResponse({
+    args: ['--legal-number', 'null', '--yes', ...ORGANIZATION],
+    command: 'org billing details edit',
+    route: {
+      body: withNewField(details),
+      method: 'PATCH',
+      path: `${ORGANIZATION_BILLING}/details`,
+      requestBody: { legalNumber: 'null' }
     },
     schema: UpdateOrganizationBillingDetailsOutputSchema,
     shows: 'Acme Inc.'

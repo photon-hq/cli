@@ -1,5 +1,6 @@
-import { ApiError, type UpdateProjectApiKeyOutput } from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type { UpdateProjectApiKeyOutput } from '#sdk-operations'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { ProjectScope } from '../src/project/service.ts'

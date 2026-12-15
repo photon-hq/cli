@@ -65,7 +65,24 @@ registers nothing. The build scripts set the condition for the staging target
 only (`resolveTarget` in `scripts/build-config.mjs`), so a production build
 contains no internal-only code.
 
-The SDK follows the target the same way. Source imports `@photon-ai/api`, which
+`#sdk-operations` selects the client, operation types and schemas. Its
+`photon-internal` entry in `package.json` names the dated SDK subpath. Staging
+also reads the date from that path for raw requests. Production uses the
+public SDK's root and reads `SDK_API_VERSION` from `src/sdk-version.ts`.
+`pnpm check:config` and both builds compare both dates with the locked
+catalog's `latest`, or its newest `preview` if no date is `latest`. The
+release and public release candidate workflows repeat the check against
+the published catalog. When the date changes, update the staging import
+`imports["#sdk-operations"]["photon-internal"]` and the public SDK pin.
+
+Typed commands let the SDK send its own date. Only `photon api` can override
+it, in order of precedence: `-H Photon-Version`, `--photon-version`,
+`PHOTON_API_VERSION`. Only `photon api` accepts `--photon-version`. Typed
+commands ignore `PHOTON_API_VERSION`. `auth status --json` reports the build
+date as an `apiVersion` string. The human output also shows any environment
+override for `photon api` without changing the date used to check sign-in.
+
+Shared errors and transport types come from `@photon-ai/api`, which
 `package.json` installs as the internal SDK (an npm alias). Production builds
 swap in the public SDK, installed as `@photon-ai/api-public`: esbuild through
 its `alias` option, Bun through a plugin, and `pnpm cli` and `pnpm dev` through

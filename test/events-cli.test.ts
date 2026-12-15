@@ -1,5 +1,5 @@
-import type { QueryEventsOutput } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type { QueryEventsOutput } from '#sdk-operations'
 import { CLI_NAME } from '../src/meta.ts'
 import type { ProjectScope } from '../src/project/service.ts'
 import {

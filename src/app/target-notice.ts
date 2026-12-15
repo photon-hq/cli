@@ -76,7 +76,7 @@ export class TargetNotice {
   }
 
   // A write names its target unless --project or --org already did.
-  beforeWrite(intent: OperationIntent): void {
+  beforeWrite(intent: OperationIntent | { projectId: string }): void {
     const project = this.#projectContext.selection
     if (
       project !== undefined &&

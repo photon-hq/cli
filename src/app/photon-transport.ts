@@ -1,11 +1,7 @@
-import {
-  DEFAULT_API_VERSION,
-  Photon,
-  type PhotonOptions,
-  type RetryOptions
-} from '@photon-ai/api'
+import type { PhotonOptions, RetryOptions } from '@photon-ai/api'
+import { Photon } from '#sdk-operations'
 import { API_ORIGIN } from '../auth/constants.ts'
-import { photonApiVersionOverride } from '../core/api-version.ts'
+import { type ApiVersion, BUILD_API_VERSION } from '../core/api-version.ts'
 import { CliError } from '../core/errors.ts'
 import { HttpDebugRecorder } from '../core/http-debug.ts'
 import { withNetworkErrors } from '../core/network.ts'
@@ -20,6 +16,7 @@ import { installPhotonSdkHeaderCompatibility } from '../project/sdk-compatibilit
 
 export interface PhotonTransportOptions
   extends Pick<PhotonOptions, 'baseUrl' | 'fetch' | 'timeoutMs'> {
+  apiVersion?: ApiVersion
   debug?: boolean
   env?: NodeJS.ProcessEnv
   now?: () => number
@@ -85,29 +82,22 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
   const sdkFetch = httpTrace?.wrap(baseFetch) ?? baseFetch
   const fetch = withUserAgent(sdkFetch, photonUserAgent(env))
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  const apiVersion = options.apiVersion ?? BUILD_API_VERSION
   const sdkTransport = {
     baseUrl,
     fetch: withNetworkErrors(sdkFetch, { timeoutMs }),
     timeoutMs,
     userAgent: photonProduct(env)
   }
-  const versionOverride = photonApiVersionOverride(env)
-  const versionHeader: Record<string, string> =
-    versionOverride === undefined ? {} : { 'Photon-Version': versionOverride }
-  const directVersionHeader = {
-    'Photon-Version': versionOverride ?? DEFAULT_API_VERSION
-  }
+  const versionHeader = { 'Photon-Version': apiVersion.date }
   const directFetch = withNetworkErrors(fetch, { timeoutMs })
   // The SDK accepts a response that fails its schema unless validation is
   // strict, and the CLI reports such a response as a protocol error, except
   // through a client that turns strict validation off for a tolerant reader,
-  // which checks what it reads itself. The SDK sends the Photon-Version it
-  // pins unless PHOTON_API_VERSION sets one, and puts the CLI's product
-  // tokens in front of its own User-Agent. The auth device-code and token
-  // routes ignore Photon-Version. Requests that bypass the SDK (`photon api`)
-  // send the same date and the CLI's whole User-Agent themselves.
+  // which checks what it reads itself.
   return {
     apiOrigin,
+    apiVersion,
     createApiClient: ({
       getBearer,
       onRetry,
@@ -118,21 +108,17 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
         ...sdkTransport,
         headers:
           getBearer === undefined
-            ? versionHeader
+            ? {}
             : async () => ({
-                ...versionHeader,
                 authorization: `Bearer ${await getBearer()}`
               }),
         ...retryOptions(retry, onRetry),
         strictResponseValidation
       }),
     /**
-     * Sends a request to a path on the API origin with the sign-in and
-     * Photon-Version, as the SDK client sends them, through the CLI's fetch,
-     * which sets its whole User-Agent, with the same time limit and network
-     * errors. A header the request sets wins over Photon-Version, as it does
-     * in the SDK. It refuses any other origin and follows no redirect, so the
-     * token goes nowhere else.
+     * Sends a raw request with the sign-in and the selected Photon-Version
+     * unless the caller sets the header. It uses the CLI's time limit and
+     * network errors, refuses other origins and follows no redirect.
      */
     createApiFetch:
       ({
@@ -147,7 +133,7 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
             { exitCode: 2 }
           )
         }
-        const headers = new Headers(directVersionHeader)
+        const headers = new Headers(versionHeader)
         for (const [name, value] of new Headers(init.headers)) {
           headers.set(name, value)
         }

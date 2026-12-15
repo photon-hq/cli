@@ -1,18 +1,18 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type CreateTenDlcCampaignOutput,
-  type GetAccountOutput,
-  type GetTenDlcBrandOutput,
-  type GetTenDlcCampaignOutput,
-  type ListTenDlcCampaignsOutput,
-  type ListTenDlcCampaignUseCasesOutput,
-  type ResubmitTenDlcCampaignOutput,
-  type UpdateTenDlcCampaignOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  CreateTenDlcCampaignOutput,
+  GetAccountOutput,
+  GetTenDlcBrandOutput,
+  GetTenDlcCampaignOutput,
+  ListTenDlcCampaignsOutput,
+  ListTenDlcCampaignUseCasesOutput,
+  ResubmitTenDlcCampaignOutput,
+  UpdateTenDlcCampaignOutput
+} from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import type { ReadableInput } from '../src/core/input.ts'
@@ -39,6 +39,7 @@ import {
   terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { tenDlcOrganizationField } from './target-support.ts'
 
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
@@ -451,7 +452,9 @@ describe('org 10DLC campaign CLI', () => {
     expect(listed.stdout).not.toContain('must-not-leak')
     expect(spies.listTenDlcCampaigns).toHaveBeenCalledWith(
       {
-        path: { organization_id: 'pho_org_00000000000000000000000001' },
+        path: {
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        },
         query: {
           brandId,
           pageSize: 10,
@@ -543,7 +546,10 @@ describe('org 10DLC campaign CLI', () => {
       {
         body: campaignInput,
         headers: { idempotencyKey: 'campaign-create' },
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -583,7 +589,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          organization_id: 'pho_org_00000000000000000000000001'
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -637,7 +643,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          organization_id: 'pho_org_00000000000000000000000001'
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -676,7 +682,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          organization_id: 'pho_org_00000000000000000000000001'
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -728,7 +734,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          organization_id: 'pho_org_00000000000000000000000001'
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -815,7 +821,7 @@ describe('org 10DLC campaign CLI', () => {
         },
         path: {
           campaignId,
-          organization_id: 'pho_org_00000000000000000000000001'
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
         }
       },
       undefined
@@ -1040,7 +1046,10 @@ describe('org 10DLC campaign CLI', () => {
     expect(requests[0]).toEqual({
       body: campaignInput,
       headers: { idempotencyKey: 'campaign-client-polling' },
-      path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+      path: {
+        brandId,
+        [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+      }
     })
     expect(requests[1]).toEqual(requests[0])
     expect(requests[2]).toEqual(requests[0])

@@ -1,10 +1,6 @@
-import {
-  ApiError,
-  type DeviceAuthorizeOutput,
-  type DeviceTokenOutput,
-  TransportError
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type { DeviceAuthorizeOutput, DeviceTokenOutput } from '#sdk-operations'
 import {
   MAX_DEVICE_AUTHORIZATION_LIFETIME_SECONDS,
   MAX_DEVICE_POLL_INTERVAL_SECONDS

@@ -1,12 +1,11 @@
-import {
-  ApiError,
-  type GetOperationOutput,
-  type GetResourceOutput,
-  type ListResourcesOutput,
-  type RawResponse,
-  type ReleaseResourceOutput
-} from '@photon-ai/api'
+import { ApiError, type RawResponse } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  GetOperationOutput,
+  GetResourceOutput,
+  ListResourcesOutput,
+  ReleaseResourceOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { ProjectService } from '../src/project/service.ts'
 import type { Declared } from './golden/support.ts'

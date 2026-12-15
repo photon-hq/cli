@@ -4,8 +4,8 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { DeviceTokenOutput, GetAccountOutput } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { DeviceTokenOutput, GetAccountOutput } from '#sdk-operations'
 import {
   REFRESH_ATTEMPT_TIMEOUT_MS,
   REFRESH_BACKOFF_BASE_MS

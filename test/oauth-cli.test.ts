@@ -1,13 +1,12 @@
-import {
-  ApiError,
-  type CreateOrganizationOauthClientOutput,
-  type GetOrganizationOauthClientOutput,
-  type ListOAuthGrantsOutput,
-  type ListOrganizationOauthClientsOutput,
-  type RotateOrganizationOauthClientSecretOutput,
-  TransportError
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  CreateOrganizationOauthClientOutput,
+  GetOrganizationOauthClientOutput,
+  ListOAuthGrantsOutput,
+  ListOrganizationOauthClientsOutput,
+  RotateOrganizationOauthClientSecretOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import {

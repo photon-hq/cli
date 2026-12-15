@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { API_TOKEN_VARIABLE } from '../src/auth/constants.ts'
 import { runCli } from '../src/main.ts'
+import { CLI_NAME } from '../src/meta.ts'
 import { photonKey } from './key-support.ts'
 import {
   collector,
@@ -117,8 +118,12 @@ const RECEIVED_ROW = /message\.received\s+agent\s+A message was received\./u
 const PAUSED_ROW = /platform\.sending\.paused\s+infrastructure/u
 const SIGN_IN_WORDS = /sign|login|log in/iu
 
-const LIST = 'GET /v1/event-types'
-const SCHEMA = 'GET /v1/event-types/message.received/schema'
+const VERSION = ['--api-version', catalog.apiVersion]
+const LIST = `GET /v1/event-types?apiVersion=${catalog.apiVersion}`
+const SCHEMA = `GET /v1/event-types/message.received/schema?apiVersion=${catalog.apiVersion}`
+const DISCOVERY = `${CLI_NAME} project webhook api-version list`
+const WEBHOOK_VERSION_DOCS =
+  'https://photon.codes/docs/beta/api-reference/versioning#webhook-and-websocket-events'
 const CATALOG_ANSWERS = {
   [LIST]: () => Response.json(catalog),
   [SCHEMA]: () =>
@@ -128,18 +133,180 @@ const CATALOG_ANSWERS = {
 }
 
 describe('event-type list and schema', () => {
+  test.each([
+    ['event-type list', WEBHOOK_VERSION_DOCS],
+    ['event-type schema --event-type message.received', WEBHOOK_VERSION_DOCS],
+    ['project webhook event-type list', DISCOVERY],
+    [
+      'project webhook event-type schema --event-type message.received',
+      DISCOVERY
+    ]
+  ])(
+    '%s requires a webhook date before sending a request',
+    async (command, discovery) => {
+      const args = command.split(' ')
+      const options = {
+        configDirectory: await emptyConfig(),
+        env: { PHOTON_API_VERSION: catalog.apiVersion }
+      }
+      const missing = await run(args, {}, options)
+      expect(missing.exitCodes).toEqual([2])
+      expect(missing.exchanges).toEqual([])
+      expect(missing.stderr).toContain("Option '--api-version' is required")
+      expect(missing.stderr).toContain(discovery)
+      if (discovery === WEBHOOK_VERSION_DOCS) {
+        expect(missing.stderr).toContain(
+          'use the date of the webhook destination whose events you read'
+        )
+        expect(missing.stderr).not.toContain(DISCOVERY)
+        expect(missing.stderr).not.toMatch(SIGN_IN_WORDS)
+      }
+      const empty = await run([...args, '--json', '--api-version'], {}, options)
+      expect(empty.exitCodes).toEqual([2])
+      expect(empty.exchanges).toEqual([])
+      const [step] = JSON.parse(empty.stdout).error.next
+      expect(step.description).toContain('--api-version')
+      if (discovery === WEBHOOK_VERSION_DOCS) {
+        expect(step.url).toBe(WEBHOOK_VERSION_DOCS)
+        expect(step).not.toHaveProperty('run')
+      } else {
+        expect(step.run).toBe(DISCOVERY)
+      }
+
+      const invalid = await run(
+        [...args, '--api-version', '2026-02-30'],
+        {},
+        options
+      )
+      expect(invalid.exitCodes).toEqual([2])
+      expect(invalid.exchanges).toEqual([])
+      expect(invalid.stderr).toContain('YYYY-MM-DD')
+    }
+  )
+
+  test('an unsupported webhook date lists the server dates, not the HTTP version', async () => {
+    const args = ['event-type', 'list', '--api-version', '2099-01-01']
+    const supportedVersions = ['2026-07-01', '2027-01-01']
+    const problem = {
+      code: 'WEBHOOK_API_VERSION_UNSUPPORTED',
+      detail:
+        'The apiVersion query parameter must match a supported webhook API version.',
+      status: 400,
+      supportedVersions
+    }
+    const answers = {
+      'GET /v1/event-types?apiVersion=2099-01-01': () =>
+        Response.json(problem, {
+          headers: { 'content-type': 'application/problem+json' },
+          status: 400
+        })
+    }
+    const options = {
+      configDirectory: await emptyConfig(),
+      env: { PHOTON_API_VERSION: '2026-06-01' }
+    }
+    const text = await run(args, answers, options)
+    expect(text.exitCodes).toEqual([1])
+    expect(text.stderr).toContain(`Error: ${problem.detail} (${problem.code})`)
+    expect(text.stderr).toContain('--api-version')
+    expect(text.stderr).toContain('Supported versions: 2026-07-01, 2027-01-01.')
+    expect(text.stderr).not.toContain('PHOTON_API_VERSION')
+
+    const json = await run([...args, '--json'], answers, options)
+    expect(json.exitCodes).toEqual([1])
+    const { error } = JSON.parse(json.stdout)
+    expect(error).toMatchObject({
+      code: problem.code,
+      message: problem.detail,
+      next: [
+        {
+          description: expect.stringContaining('--api-version'),
+          url: WEBHOOK_VERSION_DOCS
+        }
+      ],
+      problem
+    })
+    expect(error.next[0].description).toContain(supportedVersions.join(', '))
+    expect(error.next[0]).not.toHaveProperty('run')
+
+    const project = await run(
+      [
+        'project',
+        'webhook',
+        ...args,
+        '--project',
+        'pho_prj_00000000000000000000000001',
+        '--json'
+      ],
+      {
+        'GET /v1/projects/pho_prj_00000000000000000000000001/webhooks/event-types?apiVersion=2099-01-01':
+          () => Response.json(problem, { status: 400 })
+      },
+      await createAuthenticatedConfig('user_ada', BASE_URL)
+    )
+    expect(project.exitCodes).toEqual([1])
+    expect(JSON.parse(project.stdout).error).toMatchObject({
+      code: problem.code,
+      message: problem.detail,
+      next: [
+        {
+          description: expect.stringContaining(supportedVersions.join(', ')),
+          run: DISCOVERY
+        }
+      ],
+      problem
+    })
+  })
+
+  test('photon api preserves the webhook problem without suggesting a command flag', async () => {
+    const problem = {
+      code: 'WEBHOOK_API_VERSION_UNSUPPORTED',
+      detail:
+        'Specify the webhook API version in the required apiVersion query parameter.',
+      status: 400,
+      supportedVersions: ['2026-07-01']
+    }
+    const result = await run(
+      ['api', '/v1/event-types', '--json'],
+      {
+        'GET /v1/event-types': () =>
+          Response.json(problem, {
+            headers: { 'content-type': 'application/problem+json' },
+            status: 400
+          })
+      },
+      await createAuthenticatedConfig('user_ada', BASE_URL)
+    )
+    expect(result.exitCodes).toEqual([1])
+    const { error } = JSON.parse(result.stdout)
+    expect(error).toMatchObject({
+      code: problem.code,
+      message: problem.detail,
+      problem
+    })
+    expect(error).not.toHaveProperty('next')
+    expect(result.stdout + result.stderr).not.toContain('--api-version')
+  })
+
   test('run signed out, with no project, and print the responses unchanged with --json', async () => {
     const configDirectory = await emptyConfig()
 
     const listed = await run(
-      ['event-type', 'list', '--json'],
+      ['event-type', 'list', ...VERSION, '--json'],
       CATALOG_ANSWERS,
       {
         configDirectory
       }
     )
     const described = await run(
-      ['event-type', 'schema', '--event-type', 'message.received', '--json'],
+      [
+        'event-type',
+        'schema',
+        '--event-type',
+        'message.received',
+        ...VERSION,
+        '--json'
+      ],
       CATALOG_ANSWERS,
       { configDirectory }
     )
@@ -161,11 +328,18 @@ describe('event-type list and schema', () => {
 
     const stored = await run(
       ['event-type', 'list', '--api-version', '2026-07-01', '--json'],
-      { [`${LIST}?apiVersion=2026-07-01`]: CATALOG_ANSWERS[LIST] },
+      CATALOG_ANSWERS,
       { configDirectory: signedIn.configDirectory }
     )
     const environment = await run(
-      ['event-type', 'schema', '--event-type', 'message.received', '--json'],
+      [
+        'event-type',
+        'schema',
+        '--event-type',
+        'message.received',
+        ...VERSION,
+        '--json'
+      ],
       CATALOG_ANSWERS,
       {
         configDirectory: await emptyConfig(),
@@ -176,7 +350,7 @@ describe('event-type list and schema', () => {
     expect(stored.exitCodes).toEqual([])
     expect(environment.exitCodes).toEqual([])
     expect([...stored.exchanges, ...environment.exchanges]).toEqual([
-      { authorization: null, route: `${LIST}?apiVersion=2026-07-01` },
+      { authorization: null, route: LIST },
       { authorization: null, route: SCHEMA }
     ])
     expect(environment.stdout + environment.stderr).not.toContain(PROJECT_KEY)
@@ -184,7 +358,7 @@ describe('event-type list and schema', () => {
 
   test('list shows each type, audience and description in text', async () => {
     const result = await run(
-      ['event-type', 'list', '--no-color'],
+      ['event-type', 'list', ...VERSION, '--no-color'],
       CATALOG_ANSWERS,
       {
         configDirectory: await emptyConfig()
@@ -199,22 +373,31 @@ describe('event-type list and schema', () => {
 
   test("signed out, Photon's refusal says what it refused and nothing about signing in", async () => {
     const result = await run(
-      ['event-type', 'schema', '--event-type', 'message.nope', '--json'],
+      [
+        'event-type',
+        'schema',
+        '--event-type',
+        'message.nope',
+        ...VERSION,
+        '--json'
+      ],
       {
-        'GET /v1/event-types/message.nope/schema': () =>
-          Response.json(
-            {
-              code: 'EVENT_TYPE_NOT_FOUND',
-              detail: 'eventType is not available in the selected API version',
-              status: 404,
-              title: 'Event Type Not Found',
-              type: 'https://photon.codes/docs/problems/event-type-not-found'
-            },
-            {
-              headers: { 'content-type': 'application/problem+json' },
-              status: 404
-            }
-          )
+        [`GET /v1/event-types/message.nope/schema?apiVersion=${catalog.apiVersion}`]:
+          () =>
+            Response.json(
+              {
+                code: 'EVENT_TYPE_NOT_FOUND',
+                detail:
+                  'eventType is not available in the selected API version',
+                status: 404,
+                title: 'Event Type Not Found',
+                type: 'https://photon.codes/docs/problems/event-type-not-found'
+              },
+              {
+                headers: { 'content-type': 'application/problem+json' },
+                status: 404
+              }
+            )
       },
       { configDirectory: await emptyConfig() }
     )

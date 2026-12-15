@@ -1,10 +1,10 @@
-import {
-  ApiError,
-  type CreateAccountServiceKeyOutput,
-  type ListAccountServiceKeysOutput,
-  type RevokeAccountServiceKeyOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  CreateAccountServiceKeyOutput,
+  ListAccountServiceKeysOutput,
+  RevokeAccountServiceKeyOutput
+} from '#sdk-operations'
 import {
   type AccountScope,
   AccountService,

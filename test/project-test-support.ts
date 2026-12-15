@@ -2,12 +2,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
+import type { RawResponse } from '@photon-ai/api'
+import { afterEach, vi } from 'vitest'
 import type {
   GetOrganizationOutput,
-  ListOrganizationsOutput,
-  RawResponse
-} from '@photon-ai/api'
-import { afterEach, vi } from 'vitest'
+  ListOrganizationsOutput
+} from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'

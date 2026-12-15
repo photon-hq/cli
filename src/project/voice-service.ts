@@ -1,8 +1,5 @@
-import {
-  type PhotonNamespaces,
-  type RequestOptions,
-  TransportError
-} from '@photon-ai/api'
+import { type RequestOptions, TransportError } from '@photon-ai/api'
+import type { PhotonNamespaces } from '#sdk-operations'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { CliError } from '../core/errors.ts'
 import {

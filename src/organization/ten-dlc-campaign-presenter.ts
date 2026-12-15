@@ -2,7 +2,7 @@ import type {
   GetTenDlcCampaignOutput,
   ListTenDlcCampaignsOutput,
   ListTenDlcCampaignUseCasesOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
 import type { CliOutput } from '../core/output.ts'
 import { detail, inert, inertLine, table } from '../core/presenter.ts'
 

@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
-import type { RetryWebhookDeliveryOutput } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type { RetryWebhookDeliveryOutput } from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import type { ProjectScope } from '../src/project/service.ts'
 import type { Declared } from './golden/support.ts'

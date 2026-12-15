@@ -7,6 +7,7 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   CreateTenDlcCampaignOutput,
   GetTenDlcBrandOtpOutput,
@@ -15,8 +16,7 @@ import type {
   ListTenDlcBrandsOutput,
   ListTenDlcCampaignsOutput,
   ListTenDlcCampaignUseCasesOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import type { Declared } from './golden/support.ts'
@@ -26,6 +26,7 @@ import {
   TEST_NOW,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { otpVerification, tenDlcSegment } from './target-support.ts'
 
 interface CapturedRequest {
   body: unknown
@@ -39,6 +40,7 @@ const servers: ReturnType<typeof createServer>[] = []
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
 const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
+const tenDlcPath = `/v1/organizations/pho_org_00000000000000000000000001/${tenDlcSegment}`
 
 const profileInput = {
   address: {
@@ -232,17 +234,14 @@ describe('generated org 10DLC SDK integration', () => {
           search: url.search
         })
 
-        const collectionPath =
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands'
+        const collectionPath = `${tenDlcPath}/brands`
         const itemPath = `${collectionPath}/${brandId}`
         const otpPath = `${itemPath}/otp`
         const campaignCreatePath = `${itemPath}/campaigns`
-        const campaignCollectionPath =
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaigns'
+        const campaignCollectionPath = `${tenDlcPath}/campaigns`
         const campaignItemPath = `${campaignCollectionPath}/${campaignId}`
         const campaignCorrectionPath = `${campaignItemPath}/resubmit`
-        const campaignUseCasePath =
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaign-use-cases'
+        const campaignUseCasePath = `${tenDlcPath}/campaign-use-cases`
         if (url.pathname === collectionPath && method === 'GET') {
           writeJson(
             response,
@@ -286,7 +285,10 @@ describe('generated org 10DLC SDK integration', () => {
           writeJson(response, otpStatus('sent'), 202)
           return
         }
-        if (url.pathname === otpPath && method === 'PUT') {
+        if (
+          url.pathname === `${otpPath}${otpVerification.suffix}` &&
+          method === otpVerification.method
+        ) {
           writeJson(response, otpStatus('verified'), 200)
           return
         }
@@ -304,7 +306,7 @@ describe('generated org 10DLC SDK integration', () => {
             return
           }
           writeJson(response, campaignResponse(), 202, {
-            location: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaigns/${campaignId}`
+            location: `${tenDlcPath}/campaigns/${campaignId}`
           })
           return
         }
@@ -476,7 +478,8 @@ describe('generated org 10DLC SDK integration', () => {
       '--code',
       'AB1234',
       '--idempotency-key',
-      'sdk-otp-verify'
+      'sdk-otp-verify',
+      '--yes'
     ])
     await invoke([
       'org',
@@ -561,8 +564,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: undefined,
         ifMatch: undefined,
         method: 'GET',
-        pathname:
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands',
+        pathname: `${tenDlcPath}/brands`,
         search: '?pageSize=2&pageToken=cursor-1&status=draft'
       },
       {
@@ -578,8 +580,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-create',
         ifMatch: undefined,
         method: 'POST',
-        pathname:
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands',
+        pathname: `${tenDlcPath}/brands`,
         search: ''
       },
       {
@@ -588,7 +589,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: undefined,
         ifMatch: undefined,
         method: 'GET',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}`,
+        pathname: `${tenDlcPath}/brands/${brandId}`,
         search: ''
       },
       {
@@ -599,7 +600,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-edit',
         ifMatch: undefined,
         method: 'PATCH',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}`,
+        pathname: `${tenDlcPath}/brands/${brandId}`,
         search: ''
       },
       {
@@ -608,7 +609,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: undefined,
         ifMatch: undefined,
         method: 'GET',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}/otp`,
+        pathname: `${tenDlcPath}/brands/${brandId}/otp`,
         search: ''
       },
       {
@@ -617,7 +618,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-otp-send',
         ifMatch: undefined,
         method: 'POST',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}/otp`,
+        pathname: `${tenDlcPath}/brands/${brandId}/otp`,
         search: ''
       },
       {
@@ -625,8 +626,8 @@ describe('generated org 10DLC SDK integration', () => {
         body: { otpPin: 'AB1234' },
         idempotencyKey: 'sdk-otp-verify',
         ifMatch: undefined,
-        method: 'PUT',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}/otp`,
+        method: otpVerification.method,
+        pathname: `${tenDlcPath}/brands/${brandId}/otp${otpVerification.suffix}`,
         search: ''
       },
       {
@@ -635,8 +636,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: undefined,
         ifMatch: undefined,
         method: 'GET',
-        pathname:
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaigns',
+        pathname: `${tenDlcPath}/campaigns`,
         search: `?pageSize=5&brandId=${brandId}&pageToken=campaign-cursor&status=awaiting_brand_qualification&useCases=ACCOUNT_NOTIFICATION%2CMARKETING`
       },
       {
@@ -645,7 +645,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-campaign-create',
         ifMatch: undefined,
         method: 'POST',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}/campaigns`,
+        pathname: `${tenDlcPath}/brands/${brandId}/campaigns`,
         search: ''
       },
       {
@@ -654,7 +654,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-campaign-create',
         ifMatch: undefined,
         method: 'POST',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/brands/${brandId}/campaigns`,
+        pathname: `${tenDlcPath}/brands/${brandId}/campaigns`,
         search: ''
       },
       {
@@ -663,7 +663,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: undefined,
         ifMatch: undefined,
         method: 'GET',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaigns/${campaignId}`,
+        pathname: `${tenDlcPath}/campaigns/${campaignId}`,
         search: ''
       },
       {
@@ -675,7 +675,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-campaign-edit',
         ifMatch: '"campaign-v1"',
         method: 'PATCH',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaigns/${campaignId}`,
+        pathname: `${tenDlcPath}/campaigns/${campaignId}`,
         search: ''
       },
       {
@@ -684,7 +684,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: 'sdk-campaign-correct',
         ifMatch: '"campaign-v1"',
         method: 'POST',
-        pathname: `/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaigns/${campaignId}/resubmit`,
+        pathname: `${tenDlcPath}/campaigns/${campaignId}/resubmit`,
         search: ''
       },
       {
@@ -693,8 +693,7 @@ describe('generated org 10DLC SDK integration', () => {
         idempotencyKey: undefined,
         ifMatch: undefined,
         method: 'GET',
-        pathname:
-          '/v1/organizations/pho_org_00000000000000000000000001/10dlc/campaign-use-cases',
+        pathname: `${tenDlcPath}/campaign-use-cases`,
         search: ''
       }
     ])

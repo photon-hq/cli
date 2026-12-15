@@ -1,6 +1,7 @@
 import { deepStrictEqual } from 'node:assert/strict'
 import type { Server } from 'node:http'
 import { onTestFinished } from 'vitest'
+import { SDK_API_VERSION } from '#sdk-version'
 
 export const captureApiVersions = (server: Server) => {
   const captured: {
@@ -24,7 +25,7 @@ export const expectPinnedApiRequests = (server: Server): void => {
     for (const { method, url, versions } of captured) {
       deepStrictEqual(
         versions,
-        ['2026-07-01'],
+        [SDK_API_VERSION],
         `${method ?? '?'} ${url ?? '?'}`
       )
     }

@@ -5,14 +5,20 @@ import {
 } from '@gunshi/plugin-suggestion'
 import {
   ArgsValidationErrorKeys,
+  type Commandable,
   cli,
   defineWithTypes,
   isArgsValidationError,
   isCommandNotFoundError
 } from 'gunshi'
+import { commandAtPath } from './app/command-reference.ts'
 import { completionPlugin, requireCompletionShell } from './app/completion.ts'
 import { printUsage } from './app/help.ts'
-import { createPhotonPlugin, type PhotonPluginOptions } from './app/plugin.ts'
+import {
+  createPhotonPlugin,
+  type PhotonPluginOptions,
+  webhookApiVersionStep
+} from './app/plugin.ts'
 import type { PhotonExtensions } from './app/services.ts'
 import { helpCommandArguments } from './commands/help.ts'
 import { legacyCliError } from './commands/legacy.ts'
@@ -84,15 +90,28 @@ const suggestedNames = (error: unknown): string[] => {
   )
 }
 
-const invocationError = (error: unknown): CliError => {
+const invocationError = (
+  error: unknown,
+  command: Commandable | undefined
+): CliError => {
   const normalized = normalizeCliError(error)
-  const suggestions =
-    error instanceof AggregateError
-      ? [...new Set(error.errors.flatMap(suggestedNames))]
-      : []
-  return suggestions.length === 0
-    ? normalized
-    : copyCliError(normalized, { suggestions })
+  if (!(error instanceof AggregateError)) {
+    return normalized
+  }
+  const suggestions = [...new Set(error.errors.flatMap(suggestedNames))]
+  const missingVersion = error.errors.some(
+    (issue) =>
+      isArgsValidationError(issue) &&
+      (issue.values.name === 'api-version' ||
+        issue.values.name === 'apiVersion') &&
+      (issue.code === ArgsValidationErrorKeys.requiredOption ||
+        issue.code === ArgsValidationErrorKeys.missingValue)
+  )
+  const step = missingVersion ? webhookApiVersionStep(command) : undefined
+  return copyCliError(normalized, {
+    ...(step === undefined ? {} : { next: [step] }),
+    ...(suggestions.length === 0 ? {} : { suggestions })
+  })
 }
 
 const telemetryRun = (
@@ -146,6 +165,7 @@ export async function runCli(
     ...(options.stdout === undefined ? {} : { stdout: options.stdout })
   }
   await telemetry?.beforeCommand()
+  let failedCommand: Commandable | undefined
   try {
     const commandArgs = helpCommandArguments(args)
     const redirect =
@@ -158,6 +178,11 @@ export async function runCli(
       description: CLI_DESCRIPTION,
       name: CLI_NAME,
       onBeforeCommand: requireCompletionShell,
+      onErrorCommand: ({ commandPath, env }) => {
+        if (env.subCommands !== undefined) {
+          failedCommand = commandAtPath(env.subCommands, commandPath)
+        }
+      },
       plugins: [
         suggestion(),
         completionPlugin(),
@@ -176,7 +201,7 @@ export async function runCli(
     return usage
   } catch (error) {
     const output = new CliOutput(outputOptions)
-    const normalized = invocationError(error)
+    const normalized = invocationError(error, failedCommand)
     output.error(normalized)
     const setExitCode =
       options.setExitCode ??

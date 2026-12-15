@@ -1,10 +1,10 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   GetOperationOutput,
   GetResourceOutput,
   ListOperationsOutput,
   ListResourcesOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { Declared } from './golden/support.ts'

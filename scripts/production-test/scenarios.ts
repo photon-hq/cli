@@ -577,7 +577,8 @@ const agentProfile = async (
       '--first-name',
       'Photon',
       '--last-name',
-      'Test'
+      'Test',
+      '--yes'
     )
   )
   context.check(
@@ -587,7 +588,7 @@ const agentProfile = async (
   )
   const avatar = await context.file('avatar.png', avatarPng())
   const uploaded = await context.photon(
-    inProject('project', 'agent-profile', 'avatar', 'upload', avatar)
+    inProject('project', 'agent-profile', 'avatar', 'upload', avatar, '--yes')
   )
   context.defer(
     inProject('project', 'agent-profile', 'avatar', 'reset', '--yes')
@@ -756,7 +757,8 @@ const webhooks = async (
       apiVersion,
       '--all-events',
       '--status',
-      'disabled'
+      'disabled',
+      '--yes'
     )
   )
   const destinationId = context.value(created, 'destination.destinationId')
@@ -770,7 +772,7 @@ const webhooks = async (
   )
   const renamed = context.name('webhook-renamed')
   const edited = await context.photon(
-    webhook('edit', destinationId, '--name', renamed)
+    webhook('edit', destinationId, '--name', renamed, '--yes')
   )
   context.check(
     edited,
@@ -914,7 +916,9 @@ const billing = async (
   await context.photon(
     subscription('cancel', '--category', BILLING_CATEGORY, '--yes')
   )
-  await context.photon(subscription('resume', '--category', BILLING_CATEGORY))
+  await context.photon(
+    subscription('resume', '--category', BILLING_CATEGORY, '--yes')
+  )
 }
 
 const platformReads = async (
@@ -1016,7 +1020,8 @@ const purchases = async (
         'connect',
         EMAIL_DOMAIN,
         '--no-browser',
-        '--no-wait'
+        '--no-wait',
+        '--yes'
       )
     ],
     [

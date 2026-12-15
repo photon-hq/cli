@@ -1,36 +1,51 @@
-// Which request-body fields of the public requests that hand-written
-// commands send each command takes as a flag. Every write command takes each
-// top-level request-body field as a flag; the generator gives generated ones
-// a flag for every field, and `pnpm check:commands` reads this table to hold
-// the hand-written ones to the same rule.
+// The public requests hand-written commands send, other than GETs, and how
+// each meets the two rules the generator holds generated writes to: every
+// top-level request-body field takes a flag, and a write asks before it's
+// sent when its risk marks call for a question (questionReasons in
+// scripts/commands/model.ts: open-world, or destructive on anything but
+// PATCH or PUT). `pnpm check:commands` reads this table to hold the
+// hand-written commands to both.
 //
 // Keyed by the command's words, then by the operationId of each public
-// request with body fields it sends: any operation but a GET, so the
-// read-only POSTs a command sends with its write, such as an upload session
-// or a preview, count too.
+// request it sends: any operation but a GET, so the read-only POSTs a command
+// sends with its write, such as an upload session or a preview, count too. A
+// request without body fields needs an entry only when its marks call for a
+// question.
 // - flags: the flags or positional arguments that set a field whose
 //   kebab-case name isn't one of the command's, such as --permission for
 //   permissions. A nested field whose parts each have a flag names each of
 //   them.
 // - withoutFlag: a field the command takes no flag for, and why: the command
 //   sets it itself, or it can't apply to what the command does.
+// - withoutQuestion: why the command sends the request at once, although its
+//   marks call for a question.
 //
-// The check lists each field without a flag. It fails on a public request
-// with a body that a hand-written file calls and no command here sends; on a
-// field that has no flag and no reason here; and on an entry that no longer
-// holds: words that name no public hand-written command, a request it no
-// longer lists, a field the body doesn't have, a flag the command doesn't
-// take, or a reason for a field that has a flag now.
+// The flags check lists each field without a flag. It fails on a public
+// request with a body that a hand-written file calls and no command here
+// sends; on a field that has no flag and no reason here; and on an entry that
+// no longer holds: words that name no public hand-written command, a request
+// it no longer lists, a field the body doesn't have, a flag the command
+// doesn't take, or a reason for a field that has a flag now.
+//
+// The question check lists each request a command sends without asking, and
+// why. It fails on a public request whose marks call for a question that a
+// hand-written file calls and no command here sends; on one a command sends
+// without asking and without a reason here; and on a reason that no longer
+// holds: the request's marks don't call for a question, or the command asks
+// now.
 //
 // It reads the source for the requests it calls, not for which command
 // calls them, so it can't tell when a second command starts sending a
-// request another one lists: list it under each command that sends it. And
-// it matches a field to a flag by name, so the command's tests show that the
-// flag's value reaches the body.
+// request another one lists: list it under each command that sends it. It
+// matches a field to a flag by name, so the command's tests show that the
+// flag's value reaches the body. And it counts a command as asking when it
+// takes --yes, which confirmRiskyAction reads (src/commands/helpers.ts), so
+// the command's tests show that it asks before it sends the request.
 
 export interface HandWrittenWrite {
   readonly flags?: Readonly<Record<string, string | readonly string[]>>
   readonly withoutFlag?: Readonly<Record<string, string>>
+  readonly withoutQuestion?: string
 }
 
 export type HandWrittenWrites = Readonly<
@@ -74,14 +89,18 @@ const WHATSAPP_SMS_PURCHASE =
   'Only the interactive wizard buys a number, any US number at full price. To pick the area code or use a promotion code, buy it with project platform sms purchase and pass its resource ID with --voip-resource-id.'
 
 export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
+  'account avatar reset': { resetAccountProfilePicture: {} },
   'account avatar upload': {
     commitAccountProfilePicture: { withoutFlag: { uploadId: UPLOAD_ID } },
     createAccountProfilePictureUpload: {
       withoutFlag: { contentType: CONTENT_TYPE }
     }
   },
+  'account delete': { deleteAccount: {} },
   'account edit': { updateAccount: {} },
+  'account oauth connection revoke': { revokeOAuthGrant: {} },
   'account service-key create': { createAccountServiceKey: {} },
+  'account service-key revoke': { revokeAccountServiceKey: {} },
   login: {
     deviceToken: {
       withoutFlag: {
@@ -91,7 +110,9 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
           'Fixed by the step: the device code grant while signing in, the refresh token grant when a session renews.',
         refresh_token:
           "The stored session's refresh token, sent when the session renews."
-      }
+      },
+      withoutQuestion:
+        'It finishes the sign-in the person just approved in the browser, or renews the stored session. Approving in the browser is the question, and gh auth login and gcloud auth login ask nothing more. It is destructive only because it uses up the device code or the old refresh token.'
     }
   },
   'org 10dlc brand create': {
@@ -100,6 +121,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
   'org 10dlc brand edit': {
     updateTenDlcBrand: { flags: { profile: 'profile-file' } }
   },
+  'org 10dlc brand otp send': { triggerTenDlcBrandOtp: {} },
   'org 10dlc brand otp verify': {
     verifyTenDlcBrandOtp: { flags: { otpPin: 'code' } }
   },
@@ -166,11 +188,16 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       withoutFlag: {
         expectedVersion: readVersion('organization'),
         uploadId: UPLOAD_ID
-      }
+      },
+      withoutQuestion:
+        "It replaces the organization's avatar with the uploaded file and discards the previous one: an update that overwrites, which doesn't ask, as in gh, gcloud and Stripe's CLI, and as account avatar upload's PUT doesn't. The contract sends this one as a POST, so the method alone calls for a question."
     },
     createOrganizationAvatarUpload: {
       withoutFlag: { contentType: CONTENT_TYPE }
     }
+  },
+  'org billing payment-method setup': {
+    createOrganizationPaymentMethodSession: {}
   },
   'org delete': {
     closeOrganization: {
@@ -183,6 +210,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
   'org invitation preview': {
     previewOrganizationInvitation: { flags: { token: 'token-file' } }
   },
+  'org invitation revoke': { revokeOrganizationInvitation: {} },
   'org leave': {
     leaveOrganization: {
       withoutFlag: { expectedVersion: readVersion('membership') }
@@ -204,6 +232,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       flags: { redirectUris: 'redirect-uri', scopes: 'scope' }
     }
   },
+  'org oauth-client delete': { deleteOrganizationOauthClient: {} },
   'org oauth-client secret rotate': {
     rotateOrganizationOauthClientSecret: {}
   },
@@ -234,12 +263,14 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       }
     }
   },
+  'org sso unsubscribe': { cancelSsoSubscription: {} },
   'org transfer-ownership': {
     transferOrganizationOwnership: {
       flags: { newOwnerAccountId: 'account-id' },
       withoutFlag: { expectedVersion: readVersion('organization') }
     }
   },
+  'project agent-profile avatar reset': { resetAgentProfileAvatar: {} },
   'project agent-profile avatar upload': {
     commitAgentProfileAvatar: { withoutFlag: { uploadId: UPLOAD_ID } },
     createAgentProfileAvatarUpload: {
@@ -253,6 +284,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
   'project api-key edit': {
     updateProjectApiKey: { flags: { permissions: 'permission' } }
   },
+  'project api-key revoke': { revokeProjectApiKey: {} },
   'project billing plan purchase': {
     changeProjectSubscriptionPlan: { flags: { planId: 'plan-code' } },
     previewProjectBillingChange: {
@@ -293,6 +325,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
     }
   },
   'project create': { createProject: {} },
+  'project delete': { deleteProject: {} },
   'project edit': { updateProject: {} },
   'project events query': {
     queryEvents: { flags: { parameters: 'param' } }
@@ -310,19 +343,28 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
     }
   },
   'project platform email connect': { connectEmailDomain: {} },
+  'project platform email disconnect': { releaseResource: {} },
   'project platform imessage assignment create': {
     createSharedLineAssignment: { flags: { handle: 'phone-number' } }
+  },
+  'project platform imessage assignment release': {
+    releaseSharedLineAssignment: {}
   },
   'project platform imessage purchase': {
     provisionImessageDedicatedLine: {}
   },
+  'project platform operation cancel': { cancelOperation: {} },
+  'project platform sms delete': { releaseResource: {} },
   'project platform sms purchase': {
     purchaseSmsNumber: { flags: { countryCode: 'country' } }
   },
+  'project platform telegram connect': { connectTelegramBot: {} },
+  'project platform telegram disconnect': { releaseResource: {} },
   'project platform voice assignment clear': {
     batchUpdateVoiceLineProfileAssignments: {
       flags: { updates: 'resource-id' }
-    }
+    },
+    unassignVoiceLineProfile: {}
   },
   'project platform voice assignment set': {
     assignVoiceLineProfile: {
@@ -336,6 +378,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
     createDefaultVoiceProfile: { withoutFlag: { protocol: PROTOCOL } },
     createVoiceProfile: { withoutFlag: { protocol: PROTOCOL } }
   },
+  'project platform voice profile delete': { deleteVoiceProfile: {} },
   'project platform voice profile edit': {
     updateDefaultVoiceProfile: {
       withoutFlag: {
@@ -349,6 +392,9 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
         protocol: PROTOCOL
       }
     }
+  },
+  'project platform voice profile inbound clear': {
+    deleteVoiceProfileInbound: {}
   },
   'project platform voice profile inbound edit': {
     updateVoiceProfileInbound: {
@@ -388,6 +434,9 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       withoutFlag: { expectedVersion: readVersion('Voice profile') }
     }
   },
+  'project platform voice profile outbound revoke': {
+    deleteVoiceProfileOutbound: {}
+  },
   'project platform voice profile outbound rotate': {
     rotateVoiceProfileOutboundCredential: {
       withoutFlag: { expectedVersion: readVersion('Voice profile') }
@@ -403,6 +452,9 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       }
     }
   },
+  'project platform whatsapp-business number delete': {
+    releaseResource: {}
+  },
   'project telemetry query': {
     queryDeveloperOtel: { flags: { parameters: 'param' } }
   },
@@ -411,6 +463,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       flags: { enabledEvents: ['event', 'all-events'] }
     }
   },
+  'project webhook delete': { deleteWebhookDestination: {} },
   'project webhook edit': {
     updateWebhookDestination: {
       flags: { enabledEvents: ['event', 'all-events'] }

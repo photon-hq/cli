@@ -1,5 +1,5 @@
-import type { PhotonNamespaces } from '@photon-ai/api'
 import { z } from 'zod'
+import type { PhotonNamespaces } from '#sdk-operations'
 import type { NextStep } from '../core/errors.ts'
 import {
   isAccountServiceKeyId,

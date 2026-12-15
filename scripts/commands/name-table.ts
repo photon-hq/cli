@@ -76,6 +76,10 @@ export interface NameTableEntry {
     readonly command?: readonly string[]
     readonly flags?: Readonly<Record<string, string>>
   }
+  readonly requireQuery?: {
+    readonly field: string
+    readonly obsoleteDefault: string
+  }
 }
 
 export interface NameTable {
@@ -84,6 +88,13 @@ export interface NameTable {
   readonly removed?: Readonly<Record<string, string>>
   readonly withoutCommand: Readonly<Record<string, string>>
 }
+
+// The pinned public SDK contract still makes apiVersion optional. Remove
+// each exception when the SDK carries webhooks#115's required parameter.
+const EVENT_DATE_QUERY = {
+  field: 'apiVersion',
+  obsoleteDefault: " When omitted, the catalog's default date is used."
+} as const
 
 export const NAME_TABLE: NameTable = {
   groups: {
@@ -129,12 +140,21 @@ export const NAME_TABLE: NameTable = {
       'Manage WhatsApp shared-line assignments',
     'project platform whatsapp-business account phone-number':
       'List the phone numbers on the connected WhatsApp Business account',
-    'project space': 'Find, create and inspect spaces',
+    'project space': 'Find, create, edit and inspect spaces',
+    'project space participant':
+      "Add, remove and inspect a space's participants",
     'project user': 'Find, create and inspect users',
     'project webhook egress-address':
       'List the addresses webhooks are sent from'
   },
   operations: {
+    // Adding and removing a participant change who is in a Space and leave
+    // the User as it is, so they take membership's verbs, add and remove, as
+    // org member remove does, in place of the rule's create and delete.
+    addSpaceParticipant: {
+      command: ['project', 'space', 'participant', 'add'],
+      kind: 'generated'
+    },
     // A line's campaign is set and cleared, as a line's Voice profile is.
     // The question names the number, since the argument is the line's.
     assignSmsLineCampaign: {
@@ -203,6 +223,7 @@ export const NAME_TABLE: NameTable = {
     createWhatsappSharedLineAssignment: { kind: 'generated' },
     // account delete names the account and asks for its email.
     deleteAccount: { kind: 'hand-written' },
+    deleteMessage: { kind: 'generated' },
     deleteServiceIdentityCredential: {
       kind: 'generated',
       needs:
@@ -253,7 +274,8 @@ export const NAME_TABLE: NameTable = {
     },
     getEventTypeSchema: {
       command: ['event-type', 'schema'],
-      kind: 'generated'
+      kind: 'generated',
+      requireQuery: EVENT_DATE_QUERY
     },
     getMessage: {
       kind: 'generated',
@@ -338,6 +360,11 @@ export const NAME_TABLE: NameTable = {
       kind: 'generated',
       needs: 'a Space, and project space create asks before it runs'
     },
+    getSpaceParticipant: {
+      kind: 'generated',
+      needs:
+        'a Space and one of its participants, and project space create asks before it runs'
+    },
     getSsoSubscription: {
       command: ['org', 'sso', 'subscription'],
       kind: 'generated'
@@ -379,7 +406,8 @@ export const NAME_TABLE: NameTable = {
     listEmailRecommendations: { kind: 'hand-written' },
     listEventTypes: {
       columns: ['type', 'audience', 'description'],
-      kind: 'generated'
+      kind: 'generated',
+      requireQuery: EVENT_DATE_QUERY
     },
     listFilteredVerificationCodes: { kind: 'generated' },
     listMessages: {
@@ -504,6 +532,10 @@ export const NAME_TABLE: NameTable = {
     },
     // org avatar reset reads the organization's version first, as upload does.
     removeOrganizationAvatar: { kind: 'hand-written' },
+    removeSpaceParticipant: {
+      command: ['project', 'space', 'participant', 'remove'],
+      kind: 'generated'
+    },
     resendOrganizationInvitation: { kind: 'generated' },
     resubmitTenDlcCampaign: { kind: 'hand-written' },
     retryOrganizationConnectionSync: {
@@ -591,6 +623,21 @@ export const NAME_TABLE: NameTable = {
       needs:
         'a Service Identity, and the API has no way to remove one the test creates'
     },
+    // --name null would name the Space "null", so the help shows the flag
+    // that sends the null that clears the name.
+    updateSpace: {
+      examples: [
+        '$ project space edit <space-id> --name "Order 1042"',
+        '$ project space edit <space-id> --avatar \'{"attachmentId":"<attachment-id>"}\'',
+        '# --background takes {"type":"preset","preset":"<preset>"}, or an image:',
+        '$ project space edit <space-id> --background \'{"type":"image","attachmentId":"<attachment-id>"}\'',
+        '# null clears the avatar or the background:',
+        '$ project space edit <space-id> --background null',
+        '# --clear-name sends null, which clears the name:',
+        '$ project space edit <space-id> --clear-name'
+      ],
+      kind: 'generated'
+    },
     updateTenDlcBrand: { kind: 'hand-written' },
     updateTenDlcCampaign: { kind: 'hand-written' },
     uploadAttachment: { kind: 'hand-written' },
@@ -620,16 +667,5 @@ export const NAME_TABLE: NameTable = {
     shareSpaceProfile:
       'The Messages API replaced it with profile content on sendMessage. `project space profile share` goes: share the line\'s profile with `project message create --content \'{"type":"profile"}\'`. The old words say so and exit 2.'
   },
-  withoutCommand: {
-    addSpaceParticipant:
-      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
-    deleteMessage:
-      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
-    getSpaceParticipant:
-      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
-    removeSpaceParticipant:
-      'New in public SDK 0.12.0. No CLI issue covers its command yet.',
-    updateSpace:
-      'New in public SDK 0.12.0. No CLI issue covers its command yet.'
-  }
+  withoutCommand: {}
 }

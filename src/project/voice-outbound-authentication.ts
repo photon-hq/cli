@@ -1,4 +1,4 @@
-import type { PhotonNamespaces } from '@photon-ai/api'
+import type { PhotonNamespaces } from '#sdk-operations'
 import type { KnownEnumValue } from '../core/validation.ts'
 
 type ConfigureVoiceProfileOutboundBody = Parameters<

@@ -5,6 +5,7 @@ import {
   GetAccountOutputSchema
 } from '@photon-ai/api-public'
 import { z } from 'zod'
+import { SDK_API_VERSION } from '#sdk-version'
 import { accountEmailSchema } from '../../src/auth/types.ts'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { CLI_VERSION } from '../../src/meta.ts'
@@ -153,6 +154,7 @@ const WhoamiSchema = z.strictObject({
 const AuthStatusSchema = z.strictObject({
   accountId: ACCOUNT_ID.optional(),
   apiOrigin: z.string(),
+  apiVersion: z.iso.date(),
   credentialKind: z
     .enum([
       'account_service_key',
@@ -277,6 +279,7 @@ export const SESSION_GOLDENS: readonly GoldenCase[] = [
     build: (response: typeof account) => ({
       accountId: response.accountId,
       apiOrigin: API,
+      apiVersion: SDK_API_VERSION,
       credentialKind: 'device',
       email: response.email,
       expiresAt: new Date(TEST_NOW + HOUR_MS).toISOString(),

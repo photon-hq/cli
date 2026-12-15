@@ -83,12 +83,18 @@ export const printed = async (
 // Commands whose own help says what they cost, or which command to use
 // instead, so the snapshot shows it.
 const LEAF_HELP = [
+  ['api'],
+  ['auth', 'status'],
+  ['event-type', 'list'],
+  ['event-type', 'schema'],
   ['project', 'message', 'create'],
   ['project', 'message', 'send'],
   ['project', 'platform', 'filtered-otp', 'count'],
   ['project', 'platform', 'filtered-otp', 'list'],
   ['project', 'platform', 'resource', 'filtered-otp', 'count'],
-  ['project', 'platform', 'resource', 'filtered-otp', 'list']
+  ['project', 'platform', 'resource', 'filtered-otp', 'list'],
+  ['project', 'webhook', 'event-type', 'list'],
+  ['project', 'webhook', 'event-type', 'schema']
 ]
 
 // The help of the CLI, of every group, and of the commands in LEAF_HELP, one

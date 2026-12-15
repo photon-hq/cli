@@ -14,7 +14,8 @@ import type {
   UpdateTenDlcBrandOutput,
   UpdateTenDlcCampaignInput,
   UpdateTenDlcCampaignOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
+import { TEN_DLC_ORGANIZATION_FIELD } from '#sdk-version'
 import type { AccountService } from '../account/service.ts'
 import { type PollClock, systemPollClock } from '../auth/device-flow.ts'
 import { CliError } from '../core/errors.ts'
@@ -119,7 +120,7 @@ export class TenDlcService {
         (requestOptions) =>
           list(
             {
-              path: { organization_id: organizationId },
+              path: { [TEN_DLC_ORGANIZATION_FIELD]: organizationId },
               query: {
                 pageSize: options.limit,
                 ...(options.pageToken === undefined
@@ -152,7 +153,7 @@ export class TenDlcService {
           {
             body: { profile },
             headers: { idempotencyKey },
-            path: { organization_id: organizationId }
+            path: { [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
           },
           options
         ),
@@ -173,7 +174,7 @@ export class TenDlcService {
         (requestOptions) =>
           list(
             {
-              path: { organization_id: organizationId },
+              path: { [TEN_DLC_ORGANIZATION_FIELD]: organizationId },
               query: {
                 pageSize: options.limit,
                 ...(options.brandId === undefined
@@ -209,7 +210,9 @@ export class TenDlcService {
       await this.#account.run(
         (options) =>
           get(
-            { path: { campaignId, organization_id: organizationId } },
+            {
+              path: { campaignId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
+            },
             options
           ),
         { sensitive: true }
@@ -236,7 +239,7 @@ export class TenDlcService {
             {
               body: campaign as CreateTenDlcCampaignInput['body'],
               headers: { idempotencyKey },
-              path: { brandId, organization_id: organizationId }
+              path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
             },
             options
           ),
@@ -275,7 +278,7 @@ export class TenDlcService {
             {
               body: body as ResubmitTenDlcCampaignInput['body'],
               headers: { 'If-Match': campaignIfMatch(etag), idempotencyKey },
-              path: { campaignId, organization_id: organizationId }
+              path: { campaignId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
             },
             options
           ),
@@ -311,7 +314,7 @@ export class TenDlcService {
           {
             body: patch as UpdateTenDlcCampaignInput['body'],
             headers: { 'If-Match': campaignIfMatch(etag), idempotencyKey },
-            path: { campaignId, organization_id: organizationId }
+            path: { campaignId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
           },
           options
         ),
@@ -329,7 +332,10 @@ export class TenDlcService {
     return responseBody(
       await this.#account.run(
         (options) =>
-          list({ path: { organization_id: organizationId } }, options),
+          list(
+            { path: { [TEN_DLC_ORGANIZATION_FIELD]: organizationId } },
+            options
+          ),
         { sensitive: true }
       )
     )
@@ -346,7 +352,10 @@ export class TenDlcService {
     return responseBody(
       await this.#account.run(
         (options) =>
-          get({ path: { brandId, organization_id: organizationId } }, options),
+          get(
+            { path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId } },
+            options
+          ),
         { sensitive: true }
       )
     )
@@ -368,7 +377,7 @@ export class TenDlcService {
           {
             body: update,
             headers: { idempotencyKey },
-            path: { brandId, organization_id: organizationId }
+            path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
           },
           options
         ),

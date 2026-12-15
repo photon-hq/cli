@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { GetTenDlcBrandOutput } from '@photon-ai/api'
 import type { CommandRunner } from 'gunshi'
+import type { GetTenDlcBrandOutput } from '#sdk-operations'
 import { inert, inertLine, presentList } from '../../../core/presenter.ts'
 import { invalidInput, validateFilePath } from '../../../core/validation.ts'
 import { validateIdempotencyKey } from '../../../operation/types.ts'

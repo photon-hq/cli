@@ -5,14 +5,14 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   GetOperationOutput,
   GetResourceOutput,
   ListOperationsOutput,
   ListResourcesOutput,
   ReleaseResourceOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import type { Declared } from './golden/support.ts'
@@ -251,7 +251,8 @@ describe('generated Telegram SDK integration', () => {
       'connect',
       '--idempotency-key',
       'key-1',
-      '--no-wait'
+      '--no-wait',
+      '--yes'
     ])
     expect(started.stderr).toBe('')
     expect(JSON.parse(started.stdout)).toEqual({
@@ -267,7 +268,7 @@ describe('generated Telegram SDK integration', () => {
     // A second key is refused while the first setup is unfinished. The CLI
     // reads the setup the refusal names and waits for it.
     const continued = await invoke(
-      ['connect', '--idempotency-key', 'key-2', '--no-browser'],
+      ['connect', '--idempotency-key', 'key-2', '--no-browser', '--yes'],
       false
     )
     expect(continued.stderr).toBe('')

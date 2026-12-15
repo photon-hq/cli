@@ -21,10 +21,12 @@ code base builds two targets, set in `config/cli.production.json` and
 public repository `photon-hq/cli`, which each release exports this repository
 to (`scripts/export/README.md`).
 
-Source always imports the SDK as `@photon-ai/api`. `package.json` installs
-that name as the internal SDK (an npm alias), and the public SDK as
-`@photon-ai/api-public`. Production builds and `pnpm cli` swap in the public
-one (`scripts/build-config.mjs`, `scripts/public-sdk.mjs`). `pnpm test` and
+Import the client, operation types and schemas from `#sdk-operations`.
+`package.json` selects the internal SDK's dated entry point for staging and
+the public SDK's root for production. Import only shared errors, options and
+transport types from `@photon-ai/api`. That name is an npm alias for the
+internal SDK. Production builds and `pnpm cli` swap in `@photon-ai/api-public`
+(`scripts/build-config.mjs`, `scripts/public-sdk.mjs`). `pnpm test` and
 `pnpm cli:staging` run the staging target, and `pnpm test:production` runs
 the tests on the production target.
 
@@ -68,7 +70,11 @@ the tests on the production target.
   command's guide in photon-hq/docs-v2 (see `docs/README.md`).
 - Options several commands share are in `src/commands/args.ts`. The global
   options (`--json`, `--debug`, `--no-color`, `--org`, `--project`) are in
-  `src/app/global-options.ts`.
+  `src/app/global-options.ts`. Only `photon api` declares `--photon-version`:
+  `-H Photon-Version` wins over the flag, then `PHOTON_API_VERSION`, then
+  the build date. Typed commands ignore the environment override.
+  `auth status --json` reports the build date as an `apiVersion` string.
+  Only the human output also shows the raw request environment override.
 - `src/app/plugin.ts` and `src/app/services.ts` build the services each
   command gets as `context.extensions.photon`, normalize errors and set the
   exit code.
@@ -76,8 +82,9 @@ the tests on the production target.
   codes (`errors.ts`, `api-problem.ts`, `sdk-error.ts`), polling
   (`poll.ts`), input checks (`validation.ts`, `input.ts`) and HTTP debug
   output (`http-debug.ts`).
-- There is one service per API area, wrapping the SDK: `@photon-ai/api` in
-  production builds, the internal SDK in staging builds. They are
+- Each API area has a service wrapping the client from `#sdk-operations`.
+  Use that import for operation types and schemas too, and `@photon-ai/api`
+  only for shared errors, options and transport types. The services are
   `service.ts` in `src/account/`, `src/oauth/`, `src/organization/` and
   `src/project/` (with `src/project/voice-service.ts`), with `presenter.ts`
   and, where an area needs one, `validation.ts` beside them. Sign-in and

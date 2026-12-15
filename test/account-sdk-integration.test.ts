@@ -6,13 +6,13 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   CreateAccountProfilePictureUploadOutput,
   CreateOrganizationPaymentMethodSessionOutput,
   GetAccountOutput,
   GetOrganizationPaymentMethodOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import { type Declared, withNewField } from './golden/support.ts'
@@ -239,7 +239,8 @@ describe('generated account SDK integration', () => {
       'setup',
       '--org',
       'pho_org_00000000000000000000000001',
-      '--no-browser'
+      '--no-browser',
+      '--yes'
     ])
 
     expect(paymentStatus).toEqual({

@@ -206,6 +206,16 @@ export const runTelegramConnect: CommandRunner<TelegramConnectParams> = async (
 ) => {
   const { photon } = context.extensions
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `connect a Telegram bot to project ${projectId}`,
+    consequence:
+      'Photon starts a bot setup that you finish in Telegram, or continues the one in progress.',
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const connection = (
     await photon.operations.execute(
       { kind: 'telegram-bot.connect', projectId },

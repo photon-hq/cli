@@ -12,7 +12,8 @@ export type OrgInvitationListParams = PhotonCommandParams<typeof paginationArgs>
 const previewArgs = { tokenFile: tokenFileArg } as const
 const acceptArgs = {
   idempotencyKey: idempotencyKeyArg,
-  tokenFile: tokenFileArg
+  tokenFile: tokenFileArg,
+  yes: yesArg
 } as const
 const revokeArgs = {
   idempotencyKey: idempotencyKeyArg,

@@ -11,14 +11,10 @@ import {
   GetWebhookEventSchemaOutputSchema,
   type ListEventTypesOutput,
   ListEventTypesOutputSchema,
-  type ListWebhookApiVersionsOutput,
-  ListWebhookApiVersionsOutputSchema,
   type ListWebhookDestinationsOutput,
   ListWebhookDestinationsOutputSchema,
   type ListWebhookEgressAddressesOutput,
   ListWebhookEgressAddressesOutputSchema,
-  type ListWebhookEventTypesOutput,
-  ListWebhookEventTypesOutputSchema,
   type RetryWebhookDeliveryOutput,
   RetryWebhookDeliveryOutputSchema,
   type RotateWebhookSigningSecretOutput,
@@ -26,6 +22,14 @@ import {
   type UpdateWebhookDestinationOutput,
   UpdateWebhookDestinationOutputSchema
 } from '@photon-ai/api-public'
+import {
+  type ListWebhookApiVersionsOutput,
+  ListWebhookApiVersionsOutputSchema,
+  type ListWebhookEventTypesOutput,
+  ListWebhookEventTypesOutputSchema
+} from '#sdk-operations'
+import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
+import { catalogMetadata, retiredStatus } from '../webhook-catalog.ts'
 import {
   type Declared,
   type GoldenCase,
@@ -117,28 +121,27 @@ const latestApiVersion = {
   selectable: true,
   status: 'latest',
   successor: null,
-  version: '2026-07-01'
+  [WEBHOOK_VERSION_FIELD]: '2026-07-01'
 } satisfies Declared<
   NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
 >
 
-const deprecatedApiVersion = {
+const retiredApiVersion = {
   retirement: {
     migrationGuide: 'https://photon.codes/docs/webhooks/2026-07-01',
     reason: 'Replaced by 2026-07-01.'
   },
   selectable: false,
-  status: 'deprecated',
+  status: retiredStatus,
   successor: '2026-07-01',
-  version: '2026-01-01'
+  [WEBHOOK_VERSION_FIELD]: '2026-01-01'
 } satisfies Declared<
   NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
 >
 
 const apiVersions = {
-  apiVersions: [withNewField(latestApiVersion), deprecatedApiVersion],
-  contractNamespace: '@photon-hq/contracts',
-  packageVersion: '1.0.0'
+  ...catalogMetadata,
+  apiVersions: [withNewField(latestApiVersion), retiredApiVersion]
 } satisfies Declared<ListWebhookApiVersionsOutput>
 
 const eventType = {
@@ -150,10 +153,9 @@ const eventType = {
 } satisfies Declared<NonNullable<ListWebhookEventTypesOutput>['events'][number]>
 
 const eventCatalog = {
+  ...catalogMetadata,
   apiVersion: '2026-07-01',
-  contractNamespace: '@photon-hq/contracts',
   events: [withNewField(eventType)],
-  packageVersion: '1.0.0',
   retirement: null,
   selectable: true,
   status: 'latest',
@@ -213,7 +215,8 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
       '--event',
       'message.created',
       '--idempotency-key',
-      'golden-webhook-create'
+      'golden-webhook-create',
+      '--yes'
     ],
     checkedSecret: 'signingSecret',
     command: 'project webhook create',
@@ -235,7 +238,7 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
     shows: SIGNING_SECRET
   }),
   printsResponse({
-    args: [DESTINATION_ID, ...PROJECT, '--status', 'disabled'],
+    args: [DESTINATION_ID, ...PROJECT, '--status', 'disabled', '--yes'],
     command: 'project webhook edit',
     route: {
       body: withNewField(updated),
@@ -283,7 +286,7 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
       path: `${WEBHOOKS}/api-versions`
     },
     schema: ListWebhookApiVersionsOutputSchema,
-    shows: deprecatedApiVersion.version
+    shows: retiredApiVersion[WEBHOOK_VERSION_FIELD]
   }),
   printsResponse({
     args: [...PROJECT, '--api-version', '2026-07-01'],
@@ -350,12 +353,12 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
     shows: 'message.received'
   }),
   printsResponse({
-    args: ['--event-type', 'message.received'],
+    args: ['--event-type', 'message.received', '--api-version', '2026-07-01'],
     command: 'event-type schema',
     route: {
       body: withNewField(publicEventSchema),
       method: 'GET',
-      path: '/v1/event-types/message.received/schema'
+      path: '/v1/event-types/message.received/schema?apiVersion=2026-07-01'
     },
     schema: GetEventTypeSchemaOutputSchema,
     shows: 'message.received'

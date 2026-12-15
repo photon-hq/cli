@@ -10,6 +10,7 @@ import {
 } from '../auth/storage/atomic-file.ts'
 import type { AuthRepository } from '../auth/storage/repository.ts'
 import { authIdentityDescriptor, type CredentialKind } from '../auth/types.ts'
+import { apiHeaderName, BUILD_API_VERSION } from '../core/api-version.ts'
 import { argumentValidationError, CliError } from '../core/errors.ts'
 import { CLI_NAME } from '../meta.ts'
 import { withOperationLock } from './lock.ts'
@@ -17,7 +18,8 @@ import {
   OPERATION_ID_PATTERN,
   OPERATION_RETENTION_MS,
   type OperationRecord,
-  operationRecordSchema
+  operationRecordSchema,
+  requestFingerprint
 } from './types.ts'
 
 interface OperationScope {
@@ -113,7 +115,21 @@ const parseRecord = (serialized: string, fileName: string): OperationRecord => {
   if (!result.success) {
     throw journalCorrupt(fileName, result.error)
   }
-  return result.data
+  const record = result.data
+  if (
+    record.intent.kind !== 'api' ||
+    record.intent.headers?.['Photon-Version'] !== undefined
+  ) {
+    return record
+  }
+  const headers: Record<string, string> = {
+    'Photon-Version': BUILD_API_VERSION.date
+  }
+  for (const [name, value] of Object.entries(record.intent.headers ?? {})) {
+    headers[apiHeaderName(name)] = value
+  }
+  const intent = { ...record.intent, headers }
+  return { ...record, intent, requestFingerprint: requestFingerprint(intent) }
 }
 
 const scopeDigest = (

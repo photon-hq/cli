@@ -3,7 +3,7 @@ import type {
   CreateServiceIdentityM2MClientOutput,
   GetOrganizationOutput,
   RotateServiceIdentityCredentialSecretOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
 import { CliError } from '../core/errors.ts'
 import type { CliOutput } from '../core/output.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'

@@ -1,4 +1,5 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
+import { yesArg } from '../../args.ts'
 import { runs, skip, tested } from '../../production-test.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
@@ -11,7 +12,8 @@ const setupArgs = {
     description: 'Print the checkout URL instead of opening a browser',
     toKebab: true,
     type: 'boolean'
-  }
+  },
+  yes: yesArg
 } as const
 
 export type PaymentSetupParams = PhotonCommandParams<typeof setupArgs>

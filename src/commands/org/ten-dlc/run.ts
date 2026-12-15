@@ -53,12 +53,14 @@ export const runOtpSend: CommandRunner<TenDlcOtpSendParams> = async (
 
 // The code is a one-time secret: it's read without echo when --code isn't
 // given, and it stays out of the operation journal, since a replay would
-// spend an attempt on a code that has expired.
+// spend an attempt on a code that has expired. Verifying submits the code to
+// the brand's registration, so it asks first, before it reads the code.
 export const runOtpVerify: CommandRunner<TenDlcOtpVerifyParams> = async (
   context
 ) => {
   const { photon } = context.extensions
   const { code: given, idempotencyKey } = context.values
+  const brandId = context.values['brand-id']
   const { blocker } = photon.input
   if (given === undefined && blocker !== undefined) {
     throw invalidInput(
@@ -66,16 +68,28 @@ export const runOtpVerify: CommandRunner<TenDlcOtpVerifyParams> = async (
     )
   }
   const organizationId = await resolveOrganizationId(photon)
-  const code = validateTenDlcOtpCode(
-    given ??
-      (await photon.input.promptSecret(
+  const givenCode =
+    given === undefined ? undefined : validateTenDlcOtpCode(given)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `verify 10DLC brand ${brandId} in organization ${organizationId} with its one-time code`,
+    consequence: "A wrong code uses up one of the brand's attempts.",
+    scope: { org: organizationId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
+  const code =
+    givenCode ??
+    validateTenDlcOtpCode(
+      await photon.input.promptSecret(
         'OTP verification code',
         MAXIMUM_TEN_DLC_OTP_CODE_BYTES
-      ))
-  )
+      )
+    )
   const result = await photon.organizations.verifyTenDlcBrandOtp(
     organizationId,
-    context.values['brand-id'],
+    brandId,
     code,
     idempotencyKey === undefined
       ? undefined

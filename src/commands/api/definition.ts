@@ -1,4 +1,6 @@
 import { lazyWithTypes } from 'gunshi'
+import { apiDate } from '../../core/api-version.ts'
+import { invalidInput } from '../../core/validation.ts'
 import { idempotencyKeyArg, yesArg } from '../args.ts'
 import { runs, tested } from '../production-test.ts'
 import type { PhotonCommandParams } from '../types.ts'
@@ -12,7 +14,8 @@ const apiArgs = {
     type: 'string'
   },
   header: {
-    description: 'Add a request header as "Name: value" (repeatable)',
+    description:
+      'Add a request header as "Name: value" (repeatable). Photon-Version overrides --photon-version and PHOTON_API_VERSION',
     multiple: true,
     short: 'H',
     type: 'string'
@@ -40,6 +43,19 @@ const apiArgs = {
     description:
       'The API path, starting with /v1/, with any query string, such as /v1/organizations',
     type: 'positional'
+  },
+  'photon-version': {
+    description:
+      'Set the API date for this request (YYYY-MM-DD), overriding PHOTON_API_VERSION and the build date',
+    parse: (value: string) => {
+      if (!apiDate.safeParse(value).success) {
+        throw invalidInput(
+          '--photon-version must be a valid date in YYYY-MM-DD format.'
+        )
+      }
+      return value
+    },
+    type: 'string'
   },
   rawField: {
     description:

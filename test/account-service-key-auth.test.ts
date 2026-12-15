@@ -2,14 +2,13 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type DeviceAuthorizeOutput,
-  type DeviceTokenOutput,
-  type GetAccountOutput,
-  ResponseValidationError
-} from '@photon-ai/api'
+import { ApiError, ResponseValidationError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  DeviceAuthorizeOutput,
+  DeviceTokenOutput,
+  GetAccountOutput
+} from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import { createPhotonCommandServices } from '../src/app/services.ts'
 import {

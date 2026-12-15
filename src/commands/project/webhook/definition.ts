@@ -1,5 +1,7 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
+import { INTERNAL_WEBHOOK_EDIT_ARGS, internalCommands } from '#internal'
 import { idArgument, validateOpaqueId } from '../../../core/photon-id.ts'
+import { validateCalendarDate } from '../../../core/validation.ts'
 import {
   idempotencyKeyArg,
   ignoredIdempotencyKeyArg,
@@ -66,9 +68,11 @@ const createArgs = {
     description: 'HTTPS delivery URL',
     required: true,
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 const editArgs = {
+  ...INTERNAL_WEBHOOK_EDIT_ARGS,
   clearDescription: {
     conflicts: 'description',
     default: false,
@@ -96,7 +100,8 @@ const editArgs = {
   url: {
     description: 'New HTTPS delivery URL',
     type: 'string'
-  }
+  },
+  yes: yesArg
 } as const
 const deleteArgs = {
   'destination-id': destinationIdArg,
@@ -114,10 +119,10 @@ const rotateSecretArgs = {
   yes: yesArg
 } as const
 const eventTypeListArgs = {
-  apiVersion: {
+  'api-version': {
     description: 'Webhook payload API version (YYYY-MM-DD)',
+    parse: (value: string) => validateCalendarDate(value, '--api-version'),
     required: true,
-    toKebab: true,
     type: 'string'
   }
 } as const
@@ -236,6 +241,7 @@ export const webhookCommand = defineWithTypes<WebhookParams>()({
   description: 'Manage project webhook destinations',
   name: 'webhook',
   subCommands: {
+    ...internalCommands['project webhook'],
     'api-version': apiVersionCommand,
     create: tested(
       runs,

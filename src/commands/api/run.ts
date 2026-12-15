@@ -3,6 +3,7 @@ import type { CommandRunner } from 'gunshi'
 import type { ApiResponse, ApiService } from '../../api/service.ts'
 import type { PhotonCommandServices } from '../../app/services.ts'
 import { BUILD_CONFIG } from '../../build-config.ts'
+import { apiHeaderName } from '../../core/api-version.ts'
 import type { CliError } from '../../core/errors.ts'
 import { invalidInput } from '../../core/validation.ts'
 import { CLI_NAME } from '../../meta.ts'
@@ -156,7 +157,7 @@ const headersOf = (
     if (reason !== undefined) {
       throw invalidInput(`--header can't set ${name}. ${reason}`)
     }
-    headers[name] = value
+    headers[apiHeaderName(name)] = value
   }
   return headers
 }
@@ -522,7 +523,10 @@ export const run: CommandRunner<ApiParams> = async (context) => {
     ...(request.body === undefined
       ? {}
       : { body: request.body as ApiIntent['body'] }),
-    ...(request.headers === undefined ? {} : { headers: request.headers }),
+    headers: {
+      'Photon-Version': photon.rawApiVersion.date,
+      ...request.headers
+    },
     kind: 'api',
     method,
     path: request.path,
@@ -544,7 +548,7 @@ export const run: CommandRunner<ApiParams> = async (context) => {
     async ({ idempotencyKey }) =>
       await photon.api.send(
         request.path,
-        initOf(intent, keyed ? idempotencyKey : ownKey),
+        initOf(request, keyed ? idempotencyKey : ownKey),
         route?.operationId
       )
   )

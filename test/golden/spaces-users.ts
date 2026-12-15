@@ -7,6 +7,7 @@ import {
   GetAttachmentOutputSchema,
   type GetSpaceOutput,
   GetSpaceOutputSchema,
+  GetSpaceParticipantOutputSchema,
   type GetUserOutput,
   GetUserOutputSchema,
   ListAttachmentsOutputSchema,
@@ -26,8 +27,10 @@ const ATTACHMENT_ID = 'pho_att_00000000000000000000000001'
 const HANDLE = '+14155550123'
 const createdAt = '2026-07-31T18:00:00.000Z'
 const READ = `${PROJECT_PATH}/spaces/${SPACE_ID}/read`
+const PARTICIPANTS = `${PROJECT_PATH}/spaces/${SPACE_ID}/participants`
 
-// markSpaceRead answers an empty 202 or 204, which --json prints as {}.
+// markSpaceRead, updateSpace and the participant writes answer an empty 202
+// or 204, which --json prints as {}.
 const NoContentSchema = z.strictObject({})
 
 const space = {
@@ -149,6 +152,75 @@ export const SPACE_USER_GOLDENS: readonly GoldenCase[] = [
     routes: [{ method: 'POST', path: READ, status: 204 }],
     schema: NoContentSchema,
     shows: 'Mark a Space as read',
+    showsNoApiText: true
+  },
+  {
+    args: [SPACE_ID, '--name', 'Order 1042', '--yes', ...PROJECT],
+    command: 'project space edit',
+    document: {},
+    routes: [
+      {
+        method: 'PATCH',
+        path: `${PROJECT_PATH}/spaces/${SPACE_ID}`,
+        requestBody: { name: 'Order 1042' },
+        status: 202
+      }
+    ],
+    schema: NoContentSchema,
+    shows:
+      'Photon accepted the request and finishes it in the background. A space.updated or space.update.failed event reports the outcome.',
+    showsNoApiText: true
+  },
+  printsResponse({
+    args: [SPACE_ID, USER_ID, ...PROJECT],
+    command: 'project space participant view',
+    route: {
+      body: withNewField(user),
+      method: 'GET',
+      path: `${PARTICIPANTS}/${USER_ID}`
+    },
+    schema: GetSpaceParticipantOutputSchema,
+    shows: 'Ada Lovelace'
+  }),
+  {
+    args: [
+      SPACE_ID,
+      '--user-id',
+      OTHER_USER_ID,
+      '--actor-id',
+      USER_ID,
+      '--yes',
+      ...PROJECT
+    ],
+    command: 'project space participant add',
+    document: {},
+    routes: [
+      {
+        method: 'POST',
+        path: `${PARTICIPANTS}?actorId=${USER_ID}`,
+        requestBody: { userId: OTHER_USER_ID },
+        status: 202
+      }
+    ],
+    schema: NoContentSchema,
+    shows:
+      'Photon accepted the request and finishes it in the background. A space.updated or space.participants.add.failed event reports the outcome.',
+    showsNoApiText: true
+  },
+  // A 204: the User was already gone, so nothing goes on.
+  {
+    args: [SPACE_ID, OTHER_USER_ID, '--yes', ...PROJECT],
+    command: 'project space participant remove',
+    document: {},
+    routes: [
+      {
+        method: 'DELETE',
+        path: `${PARTICIPANTS}/${OTHER_USER_ID}`,
+        status: 204
+      }
+    ],
+    schema: NoContentSchema,
+    shows: 'Remove a Space participant',
     showsNoApiText: true
   },
   printsResponse({

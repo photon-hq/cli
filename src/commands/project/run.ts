@@ -1,5 +1,5 @@
-import type { GetProjectOutput } from '@photon-ai/api'
 import type { CommandRunner } from 'gunshi'
+import type { GetProjectOutput } from '#sdk-operations'
 import { detail, inert, presentList, table } from '../../core/presenter.ts'
 import { CLI_NAME } from '../../meta.ts'
 import { resolveOrganizationId } from '../../organization/command-helpers.ts'

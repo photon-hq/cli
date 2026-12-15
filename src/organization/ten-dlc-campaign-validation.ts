@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
+import { z } from 'zod'
 import type {
   CreateTenDlcCampaignInput,
   ListTenDlcCampaignsInput,
   UpdateTenDlcCampaignInput
-} from '@photon-ai/api'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { argumentValidationError } from '../core/errors.ts'
 import { validateId } from '../core/photon-id.ts'
 import {

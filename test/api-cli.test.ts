@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { SDK_API_VERSION } from '#sdk-version'
 import type { ReadableInput } from '../src/core/input.ts'
 import { photonUserAgent } from '../src/core/user-agent.ts'
 import { runCli } from '../src/main.ts'
@@ -178,7 +179,7 @@ const fakeApi = async (routes: Readonly<Record<string, readonly Answer[]>>) => {
   const versions = captureApiVersions(server)
   onTestFinished(() => {
     for (const { method, url, versions: sent } of versions) {
-      deepStrictEqual(sent, ['2026-07-01'], `${method ?? '?'} ${url ?? '?'}`)
+      deepStrictEqual(sent, [SDK_API_VERSION], `${method ?? '?'} ${url ?? '?'}`)
     }
   })
   await new Promise<void>((resolve) => {
@@ -273,12 +274,11 @@ describe('photon api, a read', () => {
     expect(result.stdout).toBe(ORGANIZATIONS_BODY)
     expect(result.stderr).toBe('')
     expect(api.received).toHaveLength(1)
-    expect(api.received[0]?.headers.authorization).toBe(
-      'Bearer project-access-token'
-    )
-    expect(api.received[0]?.headers['photon-version']).toBe('2026-07-01')
-    expect(api.received[0]?.headers['user-agent']).toBe(photonUserAgent({}))
-    expect(api.received[0]?.headers['idempotency-key']).toBeUndefined()
+    const headers = api.received.at(0)?.headers
+    expect(headers?.authorization).toBe('Bearer project-access-token')
+    expect(headers?.['photon-version']).toBe(SDK_API_VERSION)
+    expect(headers?.['user-agent']).toBe(photonUserAgent({}))
+    expect(headers?.['idempotency-key']).toBeUndefined()
 
     const json = await api.run(['api', ORGANIZATIONS, '--json'])
     expect(json.exitCodes).toEqual([])

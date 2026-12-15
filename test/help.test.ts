@@ -8,6 +8,11 @@ import { build } from 'esbuild'
 import type { Commandable } from 'gunshi'
 import { afterAll, describe, expect, test, vi } from 'vitest'
 import { resolveTarget } from '../scripts/build-config.mjs'
+import { generatedCommands } from '../src/commands/generated/index.gen.ts'
+import {
+  clearFlagOf,
+  generatedArgs
+} from '../src/commands/generated-command.ts'
 import { photonCommands } from '../src/commands/registry.ts'
 import { CLI_DESCRIPTION, CLI_NAME, CLI_VERSION } from '../src/meta.ts'
 import { allCommands, groupPaths, printed } from './help-support.ts'
@@ -115,6 +120,9 @@ const COMPLETION_SHELL_ROW =
 const OPTION_WITH_BRACKETED_VALUE = /^ +(?:-\S, )?--\S+ \[/u
 
 const NAMED_OPTION = /(?:^| )--\S+/gu
+
+// The word null in a flag's help, which only a --clear- flag or JSON sends.
+const NULL_WORD = /\bnull\b/iu
 
 const LINK_PROJECT_ROW =
   /^ {2}--project <project> +Project ID to save for this folder$/mu
@@ -348,6 +356,54 @@ describe('help', () => {
       const help = (await runSignedOut([...path, '--help'])).printed
       expect(help, path.join(' ')).toContain('--idempotency-key')
     }
+  })
+
+  test('names the --clear- flag that sends null in the help of each generated nullable field, and mentions null on no other generated body flag', () => {
+    const nullable: string[] = []
+    const promisingNull: string[] = []
+    for (const { generated } of generatedCommands) {
+      const args = generatedArgs(generated)
+      const at = generated.command.join(' ')
+      for (const option of generated.options) {
+        const help = args[option.name]?.description ?? ''
+        const clear = clearFlagOf(option)
+        if (clear === undefined) {
+          if (
+            option.in === 'body' &&
+            option.type !== 'json' &&
+            NULL_WORD.test(help)
+          ) {
+            promisingNull.push(`${at} --${option.name}: ${help}`)
+          }
+          continue
+        }
+        nullable.push(`${at} --${option.name}`)
+        expect(help, `${at} --${option.name}`).toContain(
+          `To send null, use --${clear}, since --${option.name} null sends the text "null".`
+        )
+        expect(args[clear], `${at} --${clear}`).toMatchObject({
+          conflicts: option.name,
+          type: 'boolean'
+        })
+      }
+    }
+
+    expect(nullable).toEqual(
+      expect.arrayContaining([
+        'org billing details edit --address-line1',
+        'org billing details edit --address-line2',
+        'org billing details edit --city',
+        'org billing details edit --contact-name',
+        'org billing details edit --country',
+        'org billing details edit --legal-name',
+        'org billing details edit --legal-number',
+        'org billing details edit --state',
+        'org billing details edit --tax-identification-number',
+        'org billing details edit --zipcode',
+        'project space edit --name'
+      ])
+    )
+    expect(promisingNull).toEqual([])
   })
 
   test('writes [OPTIONS], never <OPTIONS>, on the usage line of every command, and names only its required options', async () => {

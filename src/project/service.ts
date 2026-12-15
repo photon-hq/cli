@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import type { RawResponse, RequestOptions } from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import type {
   CancelOperationOutput,
   ChangeProjectSubscriptionPlanOutput,
@@ -7,6 +9,7 @@ import type {
   CreateProjectApiKeyOutput,
   CreateProjectOutput,
   CreateSharedLineAssignmentOutput,
+  CreateWebhookDestinationInput,
   CreateWebhookDestinationOutput,
   DeleteProjectOutput,
   DeleteWebhookDestinationOutput,
@@ -39,8 +42,6 @@ import type {
   PreviewProjectBillingChangeOutput,
   QueryEventsInput,
   QueryEventsOutput,
-  RawResponse,
-  RequestOptions,
   ResetAgentProfileAvatarOutput,
   RetryWebhookDeliveryOutput,
   RevokeProjectApiKeyOutput,
@@ -48,10 +49,11 @@ import type {
   UpdateAgentProfileOutput,
   UpdateProjectApiKeyOutput,
   UpdateProjectOutput,
+  UpdateWebhookDestinationInput,
   UpdateWebhookDestinationOutput,
   UploadAttachmentOutput
-} from '@photon-ai/api'
-import { ApiError, ListEmailRecommendationsOutputSchema } from '@photon-ai/api'
+} from '#sdk-operations'
+import { ListEmailRecommendationsOutputSchema } from '#sdk-operations'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { type PollClock, systemPollClock } from '../auth/device-flow.ts'
 import {
@@ -168,25 +170,7 @@ export interface ProjectApiKeyInput {
   permissions: ApiKeyPermission[]
 }
 
-export type WebhookDestinationStatus = 'disabled' | 'enabled'
-export type WebhookEnabledEvents = ['*'] | string[]
-
-export interface WebhookDestinationCreateInput {
-  apiVersion: string
-  description?: string
-  enabledEvents: WebhookEnabledEvents
-  name: string
-  status: WebhookDestinationStatus
-  url: string
-}
-
-export interface WebhookDestinationChanges {
-  description?: null | string
-  enabledEvents?: WebhookEnabledEvents
-  name?: string
-  status?: WebhookDestinationStatus
-  url?: string
-}
+export type WebhookDestinationChanges = UpdateWebhookDestinationInput['body']
 
 interface ProjectServiceOptions {
   clock?: PollClock
@@ -1082,23 +1066,14 @@ export class ProjectService {
 
   async createWebhookDestination(
     projectId: string,
-    input: WebhookDestinationCreateInput,
+    input: CreateWebhookDestinationInput['body'],
     idempotencyKey: string = randomUUID()
   ): Promise<CreateWebhookDestinationOutput> {
     return await this.#execute(
       (options) =>
         this.#scope.createWebhookDestination(
           {
-            body: {
-              apiVersion: input.apiVersion,
-              ...(input.description === undefined
-                ? {}
-                : { description: input.description }),
-              enabledEvents: input.enabledEvents,
-              name: input.name,
-              status: input.status,
-              url: input.url
-            },
+            body: input,
             headers: { idempotencyKey },
             path: { projectId }
           },

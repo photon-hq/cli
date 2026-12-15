@@ -80,10 +80,10 @@ const sendDefinition = defineWithTypes<MessageSendParams>()({
   toKebab: true
 })
 
-// The list, view, count and create commands are generated from the API
-// contract and join this group.
+// The list, view, count, create and delete commands are generated from the
+// API contract and join this group.
 export const messageCommand = defineWithTypes<MessageParams>()({
-  description: 'List, read and send messages',
+  description: 'List, read, send and delete messages',
   name: 'message',
   subCommands: {
     send: tested(

@@ -89,10 +89,15 @@ describe('actionable CLI error output', () => {
     const error = new CliError(
       'INVALID_API_VERSION',
       'The version must match a catalog entry exactly.',
-      { httpStatus: 400 }
+      {
+        httpStatus: 400,
+        problem: { supportedVersions: ['2030-05-01', '2030-06-01'] }
+      }
     )
     const expectedMessage =
-      'The version must match a catalog entry exactly. The request sent PHOTON_API_VERSION="1999-01-01". Unset PHOTON_API_VERSION to use the CLI default, or set it to a supported catalog version.'
+      'The version must match a catalog entry exactly. Requested API version: 1999-01-01 (env). Supported versions: 2030-05-01, 2030-06-01.'
+    const advice =
+      'Choose a supported date for PHOTON_API_VERSION or unset it to use the CLI default.'
     const stderr = collector()
     new CliOutput({
       env: { PHOTON_API_VERSION: ' 1999-01-01 ' },
@@ -102,6 +107,7 @@ describe('actionable CLI error output', () => {
     expect(stderr.value()).toContain(
       `Error: ${expectedMessage} (INVALID_API_VERSION)`
     )
+    expect(stderr.value()).toContain(`Next: ${advice}`)
 
     const stdout = collector()
     new CliOutput({
@@ -110,7 +116,11 @@ describe('actionable CLI error output', () => {
       stdout
     }).error(error)
     expect(JSON.parse(stdout.value())).toMatchObject({
-      error: { code: 'INVALID_API_VERSION', message: expectedMessage }
+      error: {
+        code: 'INVALID_API_VERSION',
+        message: expectedMessage,
+        next: [{ description: advice }]
+      }
     })
   })
 

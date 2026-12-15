@@ -1,6 +1,6 @@
 {
   "name": "@photon-ai/cli",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Command-line client for Photon: sign in, manage organizations and projects, and call the Photon API from a terminal, a script or an agent.",
   "keywords": [
     "photon",
@@ -30,6 +30,10 @@
     "#internal": {
       "photon-internal": "./src/internal/index.ts",
       "default": "./src/app/no-internal.ts"
+    },
+    "#sdk-operations": {
+      "photon-internal": "@photon-ai/api/2026-07-01",
+      "default": "@photon-ai/api-public"
     },
     "#sdk-version": {
       "photon-internal": "./src/internal/sdk-version.ts",

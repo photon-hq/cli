@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ListOrganizationsOutput } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type { ListOrganizationsOutput } from '#sdk-operations'
 import { createPhotonCommandServices } from '../src/app/services.ts'
 import {
   detectAgent,

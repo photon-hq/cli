@@ -1,4 +1,5 @@
 import type { ApiError } from '@photon-ai/api'
+import { apiDate, isApiVersionProblem } from './api-version.ts'
 import type {
   CliErrorOptions,
   CliIssue,
@@ -218,8 +219,20 @@ const problemDetails = (
   problem: ApiProblemBody,
   sensitive: boolean
 ): ProblemDetails => {
+  const { body } = error
   if (sensitive) {
+    const supportedVersions =
+      isApiVersionProblem(error.status, problem.code) &&
+      typeof body === 'object' &&
+      body !== null &&
+      'supportedVersions' in body &&
+      Array.isArray(body.supportedVersions)
+        ? body.supportedVersions.filter(
+            (value) => apiDate.safeParse(value).success
+          )
+        : undefined
     return {
+      ...(supportedVersions === undefined ? {} : { supportedVersions }),
       ...(problem.problemType === undefined
         ? {}
         : { type: problem.problemType }),
@@ -228,7 +241,6 @@ const problemDetails = (
       status: error.status
     }
   }
-  const { body } = error
   const sanitized =
     typeof body === 'object' && body !== null && !Array.isArray(body)
       ? sanitizeJsonValue(body)

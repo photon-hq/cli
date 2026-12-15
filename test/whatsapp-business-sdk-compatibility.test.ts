@@ -1,5 +1,5 @@
-import { Photon } from '@photon-ai/api'
 import { describe, expect, test } from 'vitest'
+import { Photon } from '#sdk-operations'
 import { BUILD_CONFIG } from '../src/build-config.ts'
 import type { ProjectRawScope, ProjectScope } from '../src/project/service.ts'
 

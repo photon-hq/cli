@@ -1,9 +1,9 @@
+import { describe, expect, test, vi } from 'vitest'
 import type {
   Photon,
   UploadAttachmentInput,
   UploadAttachmentOutput
-} from '@photon-ai/api'
-import { describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import type { ApiService } from '../src/api/service.ts'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { generatedCommands } from '../src/commands/generated/index.gen.ts'
@@ -34,9 +34,7 @@ interface InputSchema {
 
 const KEY_HEADER = /^idempotency[-_]?key$/i
 
-const sdkSchemas: Record<string, unknown> = await import(
-  '@photon-ai/api/schemas'
-)
+const sdkSchemas: Record<string, unknown> = await import('#sdk-operations')
 
 // An input without headers takes no key, and no headers parse against it.
 const NO_HEADERS: HeadersSchema = {

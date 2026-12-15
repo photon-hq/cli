@@ -1,14 +1,26 @@
 import type { CommandRunner } from 'gunshi'
+import {
+  BUILD_API_VERSION,
+  describeApiVersion
+} from '../../../core/api-version.ts'
 import { nextStepLines } from '../../../core/output.ts'
 import { inert } from '../../../core/presenter.ts'
+import { CLI_NAME } from '../../../meta.ts'
 import type { AuthStatusParams } from './definition.ts'
 
 export const run: CommandRunner<AuthStatusParams> = async (context) => {
   const { output } = context.extensions.photon
   const { next, ...status } = await context.extensions.photon.auth.status()
+  const override = output.apiVersionFromEnv
   const human = [
     `Status: ${status.state}`,
     `API: ${status.apiOrigin}`,
+    `API version: ${describeApiVersion(BUILD_API_VERSION)}`,
+    ...(override === undefined
+      ? []
+      : [
+          `API version for ${CLI_NAME} api only: ${describeApiVersion(override)}`
+        ]),
     ...(status.source === undefined
       ? []
       : [
@@ -36,7 +48,10 @@ export const run: CommandRunner<AuthStatusParams> = async (context) => {
       output.progress(inert(line))
     }
   }
-  output.success(status, [...human, ...steps].map(inert))
+  output.success(
+    { ...status, apiVersion: BUILD_API_VERSION.date },
+    [...human, ...steps].map(inert)
+  )
   if (status.state === 'not_authenticated' || status.state === 'unavailable') {
     context.extensions.photon.setExitCode(1)
   }

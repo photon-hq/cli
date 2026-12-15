@@ -1,15 +1,14 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  ApiError,
-  type CreateAccountProfilePictureUploadOutput,
-  type DeviceTokenOutput,
-  type GetAccountOutput,
-  TransportError,
-  type UpdateAccountOutput
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  CreateAccountProfilePictureUploadOutput,
+  DeviceTokenOutput,
+  GetAccountOutput,
+  UpdateAccountOutput
+} from '#sdk-operations'
 import { type AccountScope, AccountService } from '../src/account/service.ts'
 import {
   ACCESS_TOKEN_REFRESH_SKEW_MS,

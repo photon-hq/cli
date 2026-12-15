@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   DeviceAuthorizeOutput,
   DeviceTokenOutput,
   GetAccountOutput,
   ListOrganizationsOutput,
   ListProjectsOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
 import { recordWriteFailure } from '../src/core/output.ts'

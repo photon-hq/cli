@@ -7,20 +7,24 @@ import {
 import { getCommandSubCommands } from 'gunshi/utils'
 import { environmentKey } from '../auth/environment-key.ts'
 import { environmentKeyRefused } from '../auth/errors.ts'
+import { BUILD_API_VERSION, resolveApiVersion } from '../core/api-version.ts'
 import {
   argumentValidationError,
   type CliError,
   copyCliError,
   hasOwnNextSteps,
+  type NextStep,
   normalizeCliError,
   validOptionsStep
 } from '../core/errors.ts'
 import { shellArgument } from '../core/presenter.ts'
+import { CALENDAR_DATE } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { TelemetryRun } from '../telemetry/run.ts'
 import {
   commandAtPath,
   commandReference,
+  isAnonymous,
   shownOptions
 } from './command-reference.ts'
 import { PHOTON_GLOBAL_OPTIONS } from './global-options.ts'
@@ -33,6 +37,7 @@ import {
 
 export type PhotonPluginOptions = Omit<
   PhotonServiceOptions,
+  | 'apiVersion'
   | 'color'
   | 'colorExplicit'
   | 'debug'
@@ -121,10 +126,53 @@ const unexpectedArgumentsError = (
     : argumentValidationError(first.message, { issues })
 }
 
+export const webhookApiVersionStep = (
+  command: Commandable | undefined,
+  supportedVersions?: unknown
+): NextStep | undefined => {
+  if (
+    command === undefined ||
+    (command.args?.['api-version'] === undefined &&
+      command.args?.apiVersion?.toKebab !== true)
+  ) {
+    return
+  }
+  const dates = Array.isArray(supportedVersions)
+    ? supportedVersions.filter(
+        (value) => CALENDAR_DATE.safeParse(value).success
+      )
+    : []
+  const supported =
+    dates.length === 0 ? '' : `Supported versions: ${dates.join(', ')}. `
+  if (isAnonymous(command)) {
+    return {
+      description: `${supported}For --api-version (YYYY-MM-DD), use the date of the webhook destination whose events you read. See webhook API versions`,
+      url: 'https://photon.codes/docs/beta/api-reference/versioning#webhook-and-websocket-events'
+    }
+  }
+  return {
+    description: `${supported}List the available dates for --api-version (YYYY-MM-DD)`,
+    run: `${CLI_NAME} project webhook api-version list`
+  }
+}
+
 const withCommandRemediation = (
   error: CliError,
-  commandPath: readonly string[]
+  commandPath: readonly string[],
+  definition: Commandable | undefined
 ): CliError => {
+  if (
+    error.httpStatus === 400 &&
+    error.code === 'WEBHOOK_API_VERSION_UNSUPPORTED'
+  ) {
+    const step = webhookApiVersionStep(
+      definition,
+      error.problem?.supportedVersions
+    )
+    return step === undefined
+      ? error
+      : copyCliError(error, { next: [step, ...error.next] })
+  }
   if (error.code !== 'ARGUMENT_VALIDATION' || hasOwnNextSteps(error)) {
     return error
   }
@@ -159,10 +207,18 @@ export const createPhotonPlugin = (
     getCommandSubCommands({ subCommands: commands }) ?? new Map()
   return plugin({
     extension: (context) => {
+      const flag = context.values['photon-version']
       const organizationId = selectedOrganization(context.values)
       const projectId = selectedProject(context.values)
       return createPhotonCommandServices({
         ...options,
+        apiVersion:
+          context.args['photon-version'] === undefined
+            ? BUILD_API_VERSION
+            : resolveApiVersion(
+                options.env ?? process.env,
+                typeof flag === 'string' ? flag : undefined
+              ),
         color: isColorRequested(context.values),
         colorExplicit:
           context.explicit?.color === true && isColorRequested(context.values),
@@ -208,7 +264,11 @@ export const createPhotonPlugin = (
         } catch (error) {
           await command.extensions.photon.output.settleDebug()
           const normalized = withEnvironmentKey(
-            withCommandRemediation(commandError(error), command.commandPath),
+            withCommandRemediation(
+              commandError(error),
+              command.commandPath,
+              definition
+            ),
             options.env ?? process.env
           )
           command.extensions.photon.output.error(normalized)

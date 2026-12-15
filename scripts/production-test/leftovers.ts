@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { SDK_API_VERSION } from '#sdk-version'
 import productionConfig from '../../config/cli.production.json' with {
   type: 'json'
 }
@@ -21,9 +22,6 @@ const TEST_NAME_SEARCH = 'photon-cli-test-'
 // run-wide sweep never reaches what a running job made.
 export const SWEEP_AGE_MS = 2 * 60 * 60 * 1000
 
-// The API version whose list and delete answers this reads, pinned as the
-// CLI's SDK pins it.
-const PHOTON_VERSION = '2026-07-01'
 const USER_AGENT = 'photon-cli-production-test'
 const PAGE_SIZE = 100
 // A test organization with more projects than this is a problem of its own.
@@ -134,7 +132,7 @@ export class PhotonApi {
     const headers: Record<string, string> = {
       accept: 'application/json',
       authorization: `Bearer ${this.#serviceKey}`,
-      'photon-version': PHOTON_VERSION,
+      'photon-version': SDK_API_VERSION,
       'user-agent': USER_AGENT
     }
     if (method === 'DELETE') {
