@@ -1,4 +1,9 @@
 import type { CommandRunner } from 'gunshi'
+import {
+  internalWebhookEditChanges,
+  internalWebhookEditRefusal
+} from '#internal'
+import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import { inert, presentList, table } from '../../../core/presenter.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
@@ -10,7 +15,6 @@ import {
 } from '../../../project/presenter.ts'
 import {
   validatePagination,
-  validateWebhookApiVersion,
   validateWebhookDestinationChanges,
   validateWebhookDestinationCreateInput,
   validateWebhookOverlapSeconds
@@ -94,6 +98,19 @@ export const runCreate: CommandRunner<WebhookCreateParams> = async (
     url: context.values.url
   })
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `create webhook destination ${input.name} for ${input.url} in project ${projectId}`,
+    ...(input.status === 'enabled'
+      ? {
+          consequence: 'Photon starts sending the selected events to that URL.'
+        }
+      : {}),
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { operationId, result } = await photon.operations.executeAwaitingOutput(
     {
       apiVersion: input.apiVersion,
@@ -132,22 +149,43 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
   const { photon } = context.extensions
   warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const destinationId = context.values['destination-id']
-  const changes = validateWebhookDestinationChanges({
-    allEvents: context.values.allEvents ?? false,
-    clearDescription: context.values.clearDescription ?? false,
-    ...(context.values.description === undefined
-      ? {}
-      : { description: context.values.description }),
-    ...(context.values.event === undefined
-      ? {}
-      : { events: context.values.event }),
-    ...(context.values.name === undefined ? {} : { name: context.values.name }),
-    ...(context.values.status === undefined
-      ? {}
-      : { status: context.values.status }),
-    ...(context.values.url === undefined ? {} : { url: context.values.url })
-  })
+  const changes = validateWebhookDestinationChanges(
+    {
+      allEvents: context.values.allEvents ?? false,
+      clearDescription: context.values.clearDescription ?? false,
+      ...(context.values.description === undefined
+        ? {}
+        : { description: context.values.description }),
+      ...(context.values.event === undefined
+        ? {}
+        : { events: context.values.event }),
+      ...(context.values.name === undefined
+        ? {}
+        : { name: context.values.name }),
+      ...(context.values.status === undefined
+        ? {}
+        : { status: context.values.status }),
+      ...(context.values.url === undefined ? {} : { url: context.values.url })
+    },
+    internalWebhookEditChanges(context.values)
+  )
   const projectId = await resolveProjectId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `update webhook destination ${destinationId} in project ${projectId}`,
+    ...(changes.url === undefined || changes.status === 'disabled'
+      ? {}
+      : {
+          consequence:
+            changes.status === 'enabled'
+              ? `Photon sends its events to ${changes.url} from now on.`
+              : `While the destination is enabled, Photon sends its events to ${changes.url} from now on.`
+        }),
+    scope: { project: projectId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
   const { result } = await photon.operations.execute(
     {
       changes,
@@ -156,12 +194,20 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
       projectId
     },
     undefined,
-    async () =>
-      await photon.projects.updateWebhookDestination(
-        projectId,
-        destinationId,
-        changes
-      )
+    async () => {
+      try {
+        return await photon.projects.updateWebhookDestination(
+          projectId,
+          destinationId,
+          changes
+        )
+      } catch (error) {
+        throw internalWebhookEditRefusal(
+          { changes, destinationId, projectId },
+          error
+        )
+      }
+    }
   )
   photon.output.success(
     result,
@@ -270,7 +316,7 @@ export const runApiVersionList: CommandRunner<
       photon.output,
       ['VERSION', 'STATUS', 'SELECTABLE'],
       catalog.apiVersions.map((apiVersion) => [
-        { style: 'cyan', text: apiVersion.version },
+        { style: 'cyan', text: apiVersion[WEBHOOK_VERSION_FIELD] },
         apiVersion.status,
         apiVersion.selectable ? 'yes' : 'no'
       ])
@@ -284,7 +330,7 @@ export const runEventTypeList: CommandRunner<
   const { photon } = context.extensions
   const catalog = await photon.projects.listWebhookEventTypes(
     await resolveProjectId(photon),
-    validateWebhookApiVersion(context.values.apiVersion)
+    context.values['api-version']
   )
   presentList(photon.output, {
     document: catalog,

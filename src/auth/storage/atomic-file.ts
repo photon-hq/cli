@@ -34,12 +34,44 @@ const storageError = (
   cause?: unknown
 ): CliError => new CliError(code, message, { cause })
 
+const UNWRITABLE_CODES = new Set(['EACCES', 'EPERM', 'EROFS'])
+
+// A sandbox that allows writes only in the folder a command runs in, such as
+// Claude Code's (EPERM on macOS, EROFS on Linux), or a folder owned by
+// another user. Left as a raw fs error, it would end as UNEXPECTED_ERROR.
+const configDirectoryError = (directory: string, cause: unknown): CliError => {
+  const unwritable = UNWRITABLE_CODES.has(errorCode(cause) ?? '')
+  return new CliError(
+    'CONFIG_DIRECTORY_UNAVAILABLE',
+    unwritable
+      ? `Photon is not allowed to write to its configuration folder, ${directory}.`
+      : `Photon could not prepare its configuration folder, ${directory}.`,
+    {
+      cause,
+      next: [
+        {
+          description: unwritable
+            ? 'Allow writes to that folder, or run the command outside the sandbox that blocks them, then run it again.'
+            : 'Check that folder and its permissions, then run the command again.'
+        }
+      ]
+    }
+  )
+}
+
+const preparedDirectoryStats = async (directory: string): Promise<Stats> => {
+  try {
+    await mkdir(directory, { mode: PRIVATE_DIRECTORY_MODE, recursive: true })
+    return await lstat(directory)
+  } catch (error) {
+    throw configDirectoryError(directory, error)
+  }
+}
+
 export const ensurePrivateDirectory = async (
   directory: string
 ): Promise<void> => {
-  await mkdir(directory, { mode: PRIVATE_DIRECTORY_MODE, recursive: true })
-
-  const stats = await lstat(directory)
+  const stats = await preparedDirectoryStats(directory)
   if (stats.isSymbolicLink() || !stats.isDirectory()) {
     throw storageError(
       'AUTH_STORAGE_UNSAFE',
@@ -48,7 +80,11 @@ export const ensurePrivateDirectory = async (
   }
 
   if (process.platform !== 'win32') {
-    await chmod(directory, PRIVATE_DIRECTORY_MODE)
+    try {
+      await chmod(directory, PRIVATE_DIRECTORY_MODE)
+    } catch (error) {
+      throw configDirectoryError(directory, error)
+    }
   }
 }
 

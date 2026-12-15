@@ -2,15 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type GetAccountOutput,
-  type GetTenDlcBrandOtpOutput,
-  type ListTenDlcBrandsOutput,
-  TransportError,
-  type UpdateTenDlcBrandOutput
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  GetAccountOutput,
+  GetTenDlcBrandOtpOutput,
+  ListTenDlcBrandsOutput,
+  UpdateTenDlcBrandOutput
+} from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
@@ -37,6 +36,7 @@ import {
   terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { tenDlcOrganizationField } from './target-support.ts'
 
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
@@ -346,7 +346,9 @@ describe('org 10DLC CLI', () => {
     expect(listed.stdout).not.toContain('must-not-leak')
     expect(spies.listTenDlcBrands).toHaveBeenCalledWith(
       {
-        path: { organization_id: 'pho_org_00000000000000000000000001' },
+        path: {
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        },
         query: {
           pageSize: 10,
           pageToken: 'cursor-1',
@@ -573,7 +575,9 @@ describe('org 10DLC CLI', () => {
           }
         },
         headers: { idempotencyKey: 'brand-create-1' },
-        path: { organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -603,7 +607,10 @@ describe('org 10DLC CLI', () => {
           }
         },
         headers: { idempotencyKey: 'brand-edit-1' },
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -728,7 +735,10 @@ describe('org 10DLC CLI', () => {
     expect(result.stderr).not.toContain('Fields to update')
     expect(spies.getTenDlcBrand).toHaveBeenCalledWith(
       {
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -748,7 +758,10 @@ describe('org 10DLC CLI', () => {
           }
         },
         headers: { idempotencyKey: expect.any(String) },
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -812,7 +825,10 @@ describe('org 10DLC CLI', () => {
           }
         },
         headers: { idempotencyKey: 'sole-edit-guided' },
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -859,7 +875,10 @@ describe('org 10DLC CLI', () => {
     expect(result.exitCodes).toEqual([1])
     expect(spies.getTenDlcBrand).toHaveBeenCalledWith(
       {
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -921,7 +940,8 @@ describe('org 10DLC CLI', () => {
       'verify',
       brandId,
       '--idempotency-key',
-      'interactive-otp'
+      'interactive-otp',
+      '--yes'
     ])
 
     expect(result.exitCodes).toEqual([])
@@ -931,7 +951,10 @@ describe('org 10DLC CLI', () => {
       {
         body: { otpPin: 'AB1234' },
         headers: { idempotencyKey: 'interactive-otp' },
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -995,7 +1018,9 @@ describe('org 10DLC CLI', () => {
           }
         },
         headers: { idempotencyKey: 'interactive-create' },
-        path: { organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )
@@ -1125,7 +1150,10 @@ describe('org 10DLC CLI', () => {
     expect(spies.triggerTenDlcBrandOtp).toHaveBeenLastCalledWith(
       {
         headers: { idempotencyKey: 'otp-replay-1' },
-        path: { brandId, organization_id: 'pho_org_00000000000000000000000001' }
+        path: {
+          brandId,
+          [tenDlcOrganizationField]: 'pho_org_00000000000000000000000001'
+        }
       },
       undefined
     )

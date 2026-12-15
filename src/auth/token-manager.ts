@@ -1,9 +1,9 @@
 import {
   ApiError,
-  type DeviceTokenOutput,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
+import type { DeviceTokenOutput } from '#sdk-operations'
 import { apiErrorOptions, transportCode } from '../core/api-problem.ts'
 import { CliError, SIGN_IN_EXIT_CODE } from '../core/errors.ts'
 import { NetworkError } from '../core/network.ts'

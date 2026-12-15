@@ -7,6 +7,7 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   CreateAgentProfileAvatarUploadOutput,
   DeleteProjectOutput,
@@ -26,8 +27,7 @@ import type {
   ListResourcesOutput,
   PreviewProjectBillingChangeOutput,
   ReleaseResourceOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
@@ -842,7 +842,8 @@ describe('generated project SDK integration', () => {
         '--category',
         'platforms',
         '--project',
-        'pho_prj_00000000000000000000000001'
+        'pho_prj_00000000000000000000000001',
+        '--yes'
       ])
     ).resolves.toMatchObject({ subscription: { resumed: true } })
     await expect(
@@ -977,7 +978,8 @@ describe('generated project SDK integration', () => {
       'upload',
       avatarFile,
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(avatarOutput).toEqual(
       project('pho_prj_00000000000000000000000001').agentProfile

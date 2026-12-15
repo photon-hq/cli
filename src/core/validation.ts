@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { argumentValidationError, type CliError } from './errors.ts'
 
 // SDK enums are open (`"a" | "b" | (string & {})`) so a value added to the API
@@ -42,6 +43,18 @@ export const boundedText = (
     throw invalidInput(`${label} cannot contain control or format characters.`)
   }
   return normalized
+}
+
+export const CALENDAR_DATE = z.iso.date()
+
+export const validateCalendarDate = (value: string, label: string): string => {
+  const date = boundedText(value, label, 10)
+  if (!CALENDAR_DATE.safeParse(date).success) {
+    throw invalidInput(
+      `${label} must be a valid calendar date in YYYY-MM-DD format.`
+    )
+  }
+  return date
 }
 
 // A page token or cursor is opaque, but it can't be "." or "..".

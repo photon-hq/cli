@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { describe, expect, test } from 'vitest'
 import type {
   CreateOrganizationInvitationOutput,
   CreateWebhookDestinationOutput,
@@ -6,8 +7,7 @@ import type {
   GetProjectOutput,
   ListOrganizationsOutput,
   RevokeProjectApiKeyOutput
-} from '@photon-ai/api'
-import { describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { Declared } from './golden/support.ts'
@@ -209,7 +209,8 @@ const webhookCreate = [
   '--api-version',
   '2026-07-01',
   '--event',
-  'message.created'
+  'message.created',
+  '--yes'
 ]
 const createRequest =
   'request POST /v1/projects/pho_prj_00000000000000000000000001/webhooks/destinations'
@@ -369,7 +370,8 @@ describe('the project and organization a command acts on', () => {
       '--email',
       'member@example.test',
       '--role',
-      'member'
+      'member',
+      '--yes'
     ]
     const onlyLine =
       'Organization: pho_org_00000000000000000000000001, from your only organization\n'
@@ -416,7 +418,8 @@ describe('the project and organization a command acts on', () => {
       '--email',
       'member@example.test',
       '--role',
-      'member'
+      'member',
+      '--yes'
     ]
     const folderOrganizationLine = `Organization: pho_org_00000000000000000000000001, from ${join(folder, '.photon', 'project.json')}\n`
 

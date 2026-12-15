@@ -19,11 +19,12 @@ export const listEventTypes = generatedCommand({
   "operationId": "listEventTypes",
   "options": [
     {
-      "description": "Webhook payload API version to read, as a date such as `2026-07-01`. When omitted, the catalog's default date is used.",
+      "description": "Webhook payload API version to read, as a date such as `2026-07-01`.",
       "field": "apiVersion",
       "in": "query",
       "name": "api-version",
-      "type": "string"
+      "required": true,
+      "type": "date"
     }
   ],
   call: async (api, input, options) =>

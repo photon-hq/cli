@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import {
   INTERNAL_OPERATION_DEFINITIONS,
+  INTERNAL_WEBHOOK_DESTINATION_CHANGES,
   internalIntentSchemas
 } from '#internal'
 import { MAXIMUM_AVATAR_BYTES } from '../core/avatar.ts'
@@ -207,11 +208,12 @@ const webhookDestinationCreateIntentSchema = z.strictObject({
 
 const webhookDestinationChangesSchema = z
   .strictObject({
-    description: safeText(1000).nullable().optional(),
-    enabledEvents: webhookEnabledEventsSchema.optional(),
-    name: safeText(256).optional(),
-    status: webhookStatusSchema.optional(),
-    url: webhookUrlSchema.optional()
+    ...INTERNAL_WEBHOOK_DESTINATION_CHANGES,
+    description: safeText(1000).nullable().exactOptional(),
+    enabledEvents: webhookEnabledEventsSchema.exactOptional(),
+    name: safeText(256).exactOptional(),
+    status: webhookStatusSchema.exactOptional(),
+    url: webhookUrlSchema.exactOptional()
   })
   .refine((changes) => Object.keys(changes).length > 0, {
     message: 'Webhook destination changes cannot be empty.'

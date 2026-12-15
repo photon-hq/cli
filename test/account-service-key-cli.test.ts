@@ -1,14 +1,14 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  ApiError,
-  type CreateAccountServiceKeyOutput,
-  type DeviceTokenOutput,
-  type GetAccountOutput,
-  type ListAccountServiceKeysOutput,
-  type RevokeAccountServiceKeyOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  CreateAccountServiceKeyOutput,
+  DeviceTokenOutput,
+  GetAccountOutput,
+  ListAccountServiceKeysOutput,
+  RevokeAccountServiceKeyOutput
+} from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import { parseAccountServiceKey } from '../src/auth/account-service-key.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'

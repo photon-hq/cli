@@ -5,6 +5,7 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   CreateWebhookDestinationOutput,
   DeviceTokenOutput,
@@ -13,8 +14,8 @@ import type {
   ListWebhookDestinationsOutput,
   ListWebhookEventTypesOutput,
   RotateWebhookSigningSecretOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
+import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'
@@ -25,6 +26,7 @@ import {
   createAuthenticatedConfig,
   TEST_NOW
 } from './project-test-support.ts'
+import { catalogMetadata } from './webhook-catalog.ts'
 
 interface CapturedRequest {
   body: string
@@ -205,17 +207,16 @@ describe('generated project webhook SDK integration', () => {
           method === 'GET'
         ) {
           writeJson(response, {
+            ...catalogMetadata,
             apiVersions: [
               {
                 retirement: null,
                 selectable: true,
                 status: 'latest',
                 successor: null,
-                version: '2026-07-01'
+                [WEBHOOK_VERSION_FIELD]: '2026-07-01'
               }
-            ],
-            contractNamespace: '@photon-hq/contracts',
-            packageVersion: '1.0.0'
+            ]
           } satisfies Declared<ListWebhookApiVersionsOutput>)
           return
         }
@@ -225,8 +226,8 @@ describe('generated project webhook SDK integration', () => {
           method === 'GET'
         ) {
           writeJson(response, {
+            ...catalogMetadata,
             apiVersion: '2026-07-01',
-            contractNamespace: '@photon-hq/contracts',
             events: [
               {
                 audience: 'agent',
@@ -237,7 +238,6 @@ describe('generated project webhook SDK integration', () => {
                 type: 'message.created'
               }
             ],
-            packageVersion: '1.0.0',
             retirement: null,
             selectable: true,
             status: 'latest',
@@ -311,7 +311,8 @@ describe('generated project webhook SDK integration', () => {
       '--all-events',
       '--idempotency-key',
       'sdk-webhook-create',
-      '--debug'
+      '--debug',
+      '--yes'
     ])
     expect(created.output).toMatchObject({
       destination: { destinationId, enabledEvents: ['*'] },
@@ -344,7 +345,8 @@ describe('generated project webhook SDK integration', () => {
       '--status',
       'disabled',
       '--idempotency-key',
-      'sdk-webhook-edit'
+      'sdk-webhook-edit',
+      '--yes'
     ])
     expect(edited.output).toMatchObject({ destinationId, status: 'disabled' })
     expect(edited.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
@@ -377,9 +379,8 @@ describe('generated project webhook SDK integration', () => {
       'pho_prj_01h455vb4pex5vsknk084sn02q'
     ])
     expect(versions.output).toMatchObject({
-      apiVersions: [{ version: '2026-07-01' }],
-      contractNamespace: '@photon-hq/contracts',
-      packageVersion: '1.0.0'
+      ...catalogMetadata,
+      apiVersions: [{ [WEBHOOK_VERSION_FIELD]: '2026-07-01' }]
     })
 
     const events = await invoke([

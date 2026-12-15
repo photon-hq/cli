@@ -1,11 +1,10 @@
 import {
   ApiError,
-  type GetOperationOutput,
-  type GetResourceOutput,
   type RawResponse,
   ResponseValidationError
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { GetOperationOutput, GetResourceOutput } from '#sdk-operations'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { Declared } from './golden/support.ts'
@@ -128,7 +127,8 @@ describe('recoverable Telegram operations', () => {
       'telegram',
       'connect',
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     const operationId = failedOperationId(failed.stdout)
     const viewed = await invoke(['operation', 'view', operationId])

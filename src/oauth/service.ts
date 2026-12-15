@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { RequestOptions } from '@photon-ai/api'
 import type {
   CreateOrganizationOauthClientInput,
   CreateOrganizationOauthClientOutput,
@@ -9,11 +10,10 @@ import type {
   ListOrganizationOauthClientsOutput,
   PhotonNamespaces,
   PhotonRawNamespaces,
-  RequestOptions,
   RotateOrganizationOauthClientSecretOutput,
   UpdateOrganizationOauthClientInput,
   UpdateOrganizationOauthClientOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { CliError, copyCliError } from '../core/errors.ts'
 import { normalizeSdkError, responseBody } from '../core/sdk-error.ts'

@@ -1,14 +1,14 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type CreateProjectApiKeyOutput,
-  type GetProjectApiKeyOutput,
-  type ListProjectApiKeysOutput,
-  type RevokeProjectApiKeyOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  CreateProjectApiKeyOutput,
+  GetProjectApiKeyOutput,
+  ListProjectApiKeysOutput,
+  RevokeProjectApiKeyOutput
+} from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'

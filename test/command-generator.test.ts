@@ -468,6 +468,33 @@ describe('the check', () => {
     ).toEqual(['undescribed flags: color'])
   })
 
+  test('a temporary query requirement preserves the contract help and expires when the field is required', () => {
+    const table = generated({
+      listWidgets: {
+        kind: 'generated',
+        requireQuery: {
+          field: 'firstName',
+          obsoleteDefault: ' Defaults to Ada.'
+        }
+      }
+    })
+    const paths = (required: boolean) => ({
+      '/v1/projects/{id}/widgets': get(
+        'listWidgets',
+        [projectScope, ...paging, { ...described('firstName'), required }],
+        widgetPage
+      )
+    })
+    const optional = planFor(paths(false), table)
+    expect(optional.errors).toEqual([])
+    expect(optional.generated[0]?.options).toMatchObject([
+      { description: 'The firstName', field: 'firstName', required: true }
+    ])
+    expect(planFor(paths(true), table).errors).toContain(
+      'listWidgets: Remove requireQuery for firstName from scripts/commands/name-table.ts: the contract already requires it.'
+    )
+  })
+
   test('reports paging other than pageToken and pageSize', () => {
     expect(
       gapOf([described('cursor'), described('limit', { type: 'integer' })])
@@ -1920,12 +1947,38 @@ describe('generated writes', () => {
       ['city', 'string'],
       ['settings', 'json']
     ])
-    // --input can still send the scalar null, which a JSON flag takes anyway.
+    // --clear-city sends the scalar null, as --input can; a JSON flag takes
+    // null as its value.
     expect(
       result.generated[0]?.options.map(({ name, nullable }) => [name, nullable])
     ).toEqual([
       ['city', true],
       ['settings', undefined]
+    ])
+    expect(lockOf(result.generated)).toMatchObject({
+      createWidget: {
+        flags: ['city', 'clear-city', 'input', 'settings', 'yes']
+      }
+    })
+  })
+
+  test("fails when a nullable field's --clear- flag would take another field's flag", () => {
+    expect(
+      planFor(
+        createWidget({
+          properties: {
+            city: {
+              anyOf: [text, { type: 'null' }],
+              description: 'Its city'
+            },
+            clearCity: { description: 'Whether to clear it', type: 'boolean' }
+          },
+          type: 'object'
+        }),
+        createTable
+      ).errors
+    ).toEqual([
+      'createWidget: --clear-city is taken twice; give the field another flag name in the name table.'
     ])
   })
 

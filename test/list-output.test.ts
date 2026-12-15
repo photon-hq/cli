@@ -4,21 +4,21 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-  ApiError,
-  type GetProjectOutput,
-  type GetResourceOutput,
-  type ListOperationsOutput,
-  type ListOrganizationsOutput,
-  type ListProjectApiKeysOutput,
-  type ListProjectPlatformsOutput,
-  type ListProjectsOutput,
-  type ListResourcesOutput,
-  type ListSharedLineAssignmentsOutput,
-  type ListVoiceProfilesOutput,
-  type ListWebhookDestinationsOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
+import type {
+  GetProjectOutput,
+  GetResourceOutput,
+  ListOperationsOutput,
+  ListOrganizationsOutput,
+  ListProjectApiKeysOutput,
+  ListProjectPlatformsOutput,
+  ListProjectsOutput,
+  ListResourcesOutput,
+  ListSharedLineAssignmentsOutput,
+  ListVoiceProfilesOutput,
+  ListWebhookDestinationsOutput
+} from '#sdk-operations'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'

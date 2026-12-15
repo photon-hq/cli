@@ -2,22 +2,21 @@ import { randomUUID } from 'node:crypto'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type CancelSsoSubscriptionOutput,
-  type CheckOrganizationDeletionOutput,
-  type CreateOrganizationAvatarUploadOutput,
-  type CreateServiceIdentityApiKeyOutput,
-  type CreateServiceIdentityM2MClientOutput,
-  type GetServiceIdentityOutput,
-  type GetSsoSubscriptionOutput,
-  type ListOrganizationMembersOutput,
-  type RotateServiceIdentityCredentialSecretOutput,
-  type SubscribeSsoOutput,
-  type TransferOrganizationOwnershipOutput,
-  TransportError
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  CancelSsoSubscriptionOutput,
+  CheckOrganizationDeletionOutput,
+  CreateOrganizationAvatarUploadOutput,
+  CreateServiceIdentityApiKeyOutput,
+  CreateServiceIdentityM2MClientOutput,
+  GetServiceIdentityOutput,
+  GetSsoSubscriptionOutput,
+  ListOrganizationMembersOutput,
+  RotateServiceIdentityCredentialSecretOutput,
+  SubscribeSsoOutput,
+  TransferOrganizationOwnershipOutput
+} from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'

@@ -2173,23 +2173,7 @@ export class OperationService {
         return await this.#projects.updateWebhookDestination(
           intent.projectId,
           intent.destinationId,
-          {
-            ...(intent.changes.description === undefined
-              ? {}
-              : { description: intent.changes.description }),
-            ...(intent.changes.enabledEvents === undefined
-              ? {}
-              : { enabledEvents: intent.changes.enabledEvents }),
-            ...(intent.changes.name === undefined
-              ? {}
-              : { name: intent.changes.name }),
-            ...(intent.changes.status === undefined
-              ? {}
-              : { status: intent.changes.status }),
-            ...(intent.changes.url === undefined
-              ? {}
-              : { url: intent.changes.url })
-          }
+          intent.changes
         )
       case 'webhook-delivery.retry':
         return await this.#projects.retryWebhookDelivery(

@@ -1,15 +1,15 @@
-import {
-  ApiError,
-  type CreateWhatsappVoipSenderOutput,
-  type GetOperationOutput,
-  type GetResourceOutput,
-  type GetWhatsappBusinessAccountOutput,
-  type GetWhatsappBusinessVerificationCodeOutput,
-  type ListOperationsOutput,
-  type ListResourcesOutput,
-  type ReleaseResourceOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  CreateWhatsappVoipSenderOutput,
+  GetOperationOutput,
+  GetResourceOutput,
+  GetWhatsappBusinessAccountOutput,
+  GetWhatsappBusinessVerificationCodeOutput,
+  ListOperationsOutput,
+  ListResourcesOutput,
+  ReleaseResourceOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { ProjectService } from '../src/project/service.ts'
 import type { Declared } from './golden/support.ts'

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
+import { SDK_API_VERSION } from '#sdk-version'
 import { publicCommands } from '../scripts/production-test/commands.ts'
 import {
   cleanupStep,
@@ -492,7 +493,7 @@ describe("production test job's last step", () => {
     )
     for (const { headers } of photon.requests) {
       expect(headers.get('authorization')).toBe(`Bearer ${SERVICE_KEY}`)
-      expect(headers.get('photon-version')).toBe('2026-07-01')
+      expect(headers.get('photon-version')).toBe(SDK_API_VERSION)
     }
     const deleted = photon.requests.filter(({ method }) => method === 'DELETE')
     expect(deleted.map(({ url }) => url.pathname)).toEqual([

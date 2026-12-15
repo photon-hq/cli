@@ -1,14 +1,14 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  ApiError,
-  type DeviceAuthorizeOutput,
-  type DeviceTokenOutput,
-  type GetAccountOutput,
-  TransportError
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  DeviceAuthorizeOutput,
+  DeviceTokenOutput,
+  GetAccountOutput
+} from '#sdk-operations'
+import { SDK_API_VERSION } from '#sdk-version'
 import type { AccountScope } from '../src/account/service.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import type { SecureBackendFactory } from '../src/auth/storage/repository.ts'
@@ -255,6 +255,7 @@ describe('authentication CLI contract', () => {
     })
     expect(JSON.parse(missingStdout.value())).toEqual({
       apiOrigin: BUILD_CONFIG.apiOrigin,
+      apiVersion: SDK_API_VERSION,
       state: 'not_authenticated'
     })
     expect(exitCodes).toEqual([1])

@@ -1,12 +1,12 @@
 import { Readable } from 'node:stream'
 import { stripVTControlCharacters } from 'node:util'
-import {
-  ApiError,
-  type GetProjectBillingOperationOutput,
-  type ListProjectSubscriptionsOutput,
-  type ListResourcesOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  GetProjectBillingOperationOutput,
+  ListProjectSubscriptionsOutput,
+  ListResourcesOutput
+} from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'

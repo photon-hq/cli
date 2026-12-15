@@ -7,22 +7,25 @@ import {
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
 import {
-  DEFAULT_API_VERSION,
   type DeviceAuthorizeOutput,
   type DeviceTokenOutput,
   type GetAccountOutput,
   type GetProjectOutput,
   Photon
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
+import { SDK_API_VERSION } from '#sdk-version'
 import type { PollClock } from '../src/auth/device-flow.ts'
-import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_VERSION, SDK_VERSION } from '../src/meta.ts'
 import { captureApiVersions } from './api-version-test-support.ts'
 import type { Declared } from './golden/support.ts'
-import { createAuthenticatedConfig, TEST_NOW } from './project-test-support.ts'
+import {
+  collector,
+  createAuthenticatedConfig,
+  TEST_NOW
+} from './project-test-support.ts'
 
 interface CapturedRequest {
   authorization?: string
@@ -32,7 +35,7 @@ interface CapturedRequest {
   versions: string[]
 }
 
-const sdkDefaultVersion: string = DEFAULT_API_VERSION
+const sdkDefaultVersion: string = SDK_API_VERSION
 const SDK_DEFAULT_VERSIONS = sdkDefaultVersion === '' ? [] : [sdkDefaultVersion]
 const servers: ReturnType<typeof createServer>[] = []
 const temporaryDirectories: string[] = []
@@ -50,16 +53,6 @@ const account = {
   pictureUrl: 'https://images.example.test/ada.png',
   updatedAt: null
 } satisfies Declared<GetAccountOutput>
-
-const collector = (): WritableOutput & { value: () => string } => {
-  let contents = ''
-  return {
-    value: () => contents,
-    write: (chunk) => {
-      contents += chunk
-    }
-  }
-}
 
 const clock = (): PollClock => {
   let monotonicNow = 0
@@ -340,7 +333,7 @@ describe('generated Photon SDK integration', () => {
         body: undefined,
         method: 'POST',
         url: '/v1/auth/device/code',
-        versions: SDK_DEFAULT_VERSIONS
+        versions: [SDK_API_VERSION]
       },
       {
         body: {
@@ -349,21 +342,21 @@ describe('generated Photon SDK integration', () => {
         },
         method: 'POST',
         url: '/v1/auth/device/token',
-        versions: SDK_DEFAULT_VERSIONS
+        versions: [SDK_API_VERSION]
       },
       {
         authorization: 'Bearer initial-access',
         body: undefined,
         method: 'GET',
         url: '/v1/account',
-        versions: ['2026-07-01']
+        versions: [SDK_API_VERSION]
       },
       {
         authorization: 'Bearer initial-access',
         body: undefined,
         method: 'GET',
         url: '/v1/account',
-        versions: ['2026-07-01']
+        versions: [SDK_API_VERSION]
       },
       {
         body: {
@@ -372,20 +365,20 @@ describe('generated Photon SDK integration', () => {
         },
         method: 'POST',
         url: '/v1/auth/device/token',
-        versions: SDK_DEFAULT_VERSIONS
+        versions: [SDK_API_VERSION]
       },
       {
         authorization: 'Bearer rotated-access',
         body: undefined,
         method: 'GET',
         url: '/v1/account',
-        versions: ['2026-07-01']
+        versions: [SDK_API_VERSION]
       },
       {
         body: undefined,
         method: 'POST',
         url: '/v1/auth/device/code',
-        versions: SDK_DEFAULT_VERSIONS
+        versions: [SDK_API_VERSION]
       },
       {
         body: {
@@ -394,7 +387,7 @@ describe('generated Photon SDK integration', () => {
         },
         method: 'POST',
         url: '/v1/auth/device/token',
-        versions: SDK_DEFAULT_VERSIONS
+        versions: [SDK_API_VERSION]
       }
     ])
   })
@@ -409,9 +402,18 @@ describe('generated Photon SDK integration', () => {
         { body: { code: 'UPSTREAM_UNAVAILABLE' }, status: 503 },
         { body: account, status: 200 }
       ],
-      versions: [['2026-07-01'], ['2026-07-01']]
+      versions: [[SDK_API_VERSION], [SDK_API_VERSION]]
     },
     {
+      env: { PHOTON_API_VERSION: '1999-01-01' },
+      exitCodes: [],
+      expectedOutput: { accountId: account.accountId },
+      name: 'whoami ignores the raw API environment override and sends the SDK date',
+      responses: [{ body: account, status: 200 }],
+      versions: [[SDK_API_VERSION]]
+    },
+    {
+      command: ['api', '/v1/account'],
       env: { PHOTON_API_VERSION: '2026-10-28' },
       exitCodes: [],
       expectedOutput: { accountId: account.accountId },
@@ -420,6 +422,7 @@ describe('generated Photon SDK integration', () => {
       versions: [['2026-10-28']]
     },
     {
+      command: ['api', '/v1/account'],
       env: { PHOTON_API_VERSION: '1999-01-01' },
       exitCodes: [1],
       expectedOutput: { error: { code: 'INVALID_API_VERSION' } },
@@ -433,9 +436,10 @@ describe('generated Photon SDK integration', () => {
       expectedOutput: { accountId: account.accountId },
       name: 'uses the default when the environment override is empty',
       responses: [{ body: account, status: 200 }],
-      versions: [['2026-07-01']]
+      versions: [[SDK_API_VERSION]]
     },
     {
+      command: ['api', '/v1/account'],
       env: { PHOTON_API_VERSION: ' 2026-07-01 ' },
       exitCodes: [],
       expectedOutput: { accountId: account.accountId },
@@ -445,7 +449,14 @@ describe('generated Photon SDK integration', () => {
     }
   ])(
     '$name',
-    async ({ env, exitCodes, expectedOutput, responses, versions }) => {
+    async ({
+      command = ['whoami'],
+      env,
+      exitCodes,
+      expectedOutput,
+      responses,
+      versions
+    }) => {
       let attempts = 0
       const server = createServer((request, response) => {
         if (request.method !== 'GET' || request.url !== '/v1/account') {
@@ -467,7 +478,7 @@ describe('generated Photon SDK integration', () => {
       )
       const stdout = collector()
       const actualExitCodes: number[] = []
-      await runCli(['whoami', '--json'], {
+      await runCli([...command, '--json'], {
         baseUrl,
         configDirectory,
         env,

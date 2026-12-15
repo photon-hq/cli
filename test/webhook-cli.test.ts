@@ -1,16 +1,16 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  ApiError,
-  type CreateWebhookDestinationOutput,
-  type GetWebhookDestinationOutput,
-  type ListWebhookApiVersionsOutput,
-  type ListWebhookDestinationsOutput,
-  type ListWebhookEventTypesOutput,
-  ResponseValidationError,
-  type RotateWebhookSigningSecretOutput
-} from '@photon-ai/api'
+import { ApiError, ResponseValidationError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  CreateWebhookDestinationOutput,
+  GetWebhookDestinationOutput,
+  ListWebhookApiVersionsOutput,
+  ListWebhookDestinationsOutput,
+  ListWebhookEventTypesOutput,
+  RotateWebhookSigningSecretOutput
+} from '#sdk-operations'
+import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
@@ -28,6 +28,8 @@ import {
   TEST_NOW,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { stagingTarget } from './target-support.ts'
+import { catalogMetadata } from './webhook-catalog.ts'
 
 const timestamp = '2026-07-31T18:00:00.000Z'
 const destinationId = 'pho_whd_01h455vb4pex5vsknk084sn02q'
@@ -60,7 +62,7 @@ const apiVersion = {
     selectable: true,
     status: 'latest',
     successor: null,
-    version: '2026-07-01'
+    [WEBHOOK_VERSION_FIELD]: '2026-07-01'
   } satisfies Declared<
     NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
   >),
@@ -136,18 +138,16 @@ const webhookScope = () => {
   const listWebhookApiVersions = vi.fn<ProjectScope['listWebhookApiVersions']>(
     () =>
       Promise.resolve({
-        apiVersions: [apiVersion],
-        contractNamespace: '@photon-hq/contracts',
-        packageVersion: '1.0.0'
+        ...catalogMetadata,
+        apiVersions: [apiVersion]
       } satisfies Declared<ListWebhookApiVersionsOutput>)
   )
   const listWebhookEventTypes = vi.fn<ProjectScope['listWebhookEventTypes']>(
     () =>
       Promise.resolve({
+        ...catalogMetadata,
         apiVersion: '2026-07-01',
-        contractNamespace: '@photon-hq/contracts',
         events: [eventType],
-        packageVersion: '1.0.0',
         retirement: null,
         selectable: true,
         status: 'latest',
@@ -284,6 +284,7 @@ describe('project webhook CLI', () => {
       'pho_prj_00000000000000000000000001'
     ])
     expect(JSON.parse(versions.stdout)).toEqual({
+      ...catalogMetadata,
       apiVersions: [
         {
           futureField: 'from-a-newer-api',
@@ -291,11 +292,9 @@ describe('project webhook CLI', () => {
           selectable: true,
           status: 'latest',
           successor: null,
-          version: '2026-07-01'
+          [WEBHOOK_VERSION_FIELD]: '2026-07-01'
         }
-      ],
-      contractNamespace: '@photon-hq/contracts',
-      packageVersion: '1.0.0'
+      ]
     })
 
     const events = await invoke([
@@ -309,8 +308,8 @@ describe('project webhook CLI', () => {
       '2026-07-01'
     ])
     expect(JSON.parse(events.stdout)).toEqual({
+      ...catalogMetadata,
       apiVersion: '2026-07-01',
-      contractNamespace: '@photon-hq/contracts',
       events: [
         {
           audience: 'agent',
@@ -321,7 +320,6 @@ describe('project webhook CLI', () => {
           type: 'message.created'
         }
       ],
-      packageVersion: '1.0.0',
       retirement: null,
       selectable: true,
       status: 'latest',
@@ -360,7 +358,8 @@ describe('project webhook CLI', () => {
       '--event',
       'message.created',
       '--idempotency-key',
-      'webhook-create'
+      'webhook-create',
+      '--yes'
     ])
 
     expect(result.exitCodes).toEqual([])
@@ -432,7 +431,8 @@ describe('project webhook CLI', () => {
       '--api-version',
       '2026-07-01',
       '--all-events',
-      '--debug'
+      '--debug',
+      '--yes'
     ])
     expect(result.stderr).toBe('')
     expect(result.stderr).not.toContain(unsafeSecret)
@@ -475,7 +475,8 @@ describe('project webhook CLI', () => {
       '--api-version',
       '2026-07-01',
       '--event',
-      'message.created'
+      'message.created',
+      '--yes'
     ]
 
     const invalidUrls = await Promise.all(
@@ -525,7 +526,8 @@ describe('project webhook CLI', () => {
       '--api-version',
       '2026-07-01',
       '--url',
-      'https://hooks.example.test/deliver'
+      'https://hooks.example.test/deliver',
+      '--yes'
     ])
     expect(JSON.parse(missingEvents.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
@@ -559,7 +561,8 @@ describe('project webhook CLI', () => {
       'edit',
       destinationId,
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(JSON.parse(emptyEdit.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
@@ -595,7 +598,8 @@ describe('project webhook CLI', () => {
       '--event',
       'message.updated',
       '--status',
-      'disabled'
+      'disabled',
+      '--yes'
     ])
     expect(JSON.parse(edited.stdout)).toMatchObject({
       description: null,
@@ -772,7 +776,8 @@ describe('project webhook CLI', () => {
         '--all-events',
         '--idempotency-key',
         'webhook-output-recovery',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         configDirectory: authenticated.configDirectory,
@@ -970,7 +975,8 @@ describe('project webhook CLI', () => {
         '--all-events',
         '--idempotency-key',
         'webhook-late-output-failure',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         configDirectory: authenticated.configDirectory,
@@ -1198,5 +1204,35 @@ describe('project webhook CLI', () => {
     expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
       operations: []
     })
+  })
+
+  test('has no --api-version on edit in a build whose SDK cannot send it', async ({
+    skip
+  }) => {
+    skip(stagingTarget)
+    const authenticated = await createAuthenticatedConfig()
+    const updateWebhookDestination =
+      vi.fn<ProjectScope['updateWebhookDestination']>()
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({ updateWebhookDestination })
+    )
+
+    const result = await invoke([
+      'project',
+      'webhook',
+      'edit',
+      destinationId,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--api-version',
+      '2026-09-01',
+      '--status',
+      'disabled'
+    ])
+
+    expect(result.exitCodes).toEqual([2])
+    expect(result.stdout).toContain('Unknown option: --api-version')
+    expect(updateWebhookDestination).not.toHaveBeenCalled()
   })
 })

@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import type { Photon, RetryContext } from '@photon-ai/api'
+import type { RetryContext } from '@photon-ai/api'
 import {
   createInternalServices,
   type InternalCommandServices,
   type InternalServiceOptions
 } from '#internal'
+import type { Photon } from '#sdk-operations'
 import { type AccountScope, AccountService } from '../account/service.ts'
 import { ApiService } from '../api/service.ts'
 import { AccountServiceKeyInput } from '../auth/account-service-key.ts'
@@ -27,6 +28,7 @@ import {
 } from '../auth/storage/repository.ts'
 import { TokenManager } from '../auth/token-manager.ts'
 import type { DeviceAuthScope } from '../auth/types.ts'
+import type { ApiVersion } from '../core/api-version.ts'
 import {
   type BrowserLauncher,
   browserCountdown,
@@ -151,7 +153,9 @@ export interface PhotonCommandServices {
   projectContext: ProjectContextService
   projects: ProjectService
   randomBytes: (size: number) => Buffer
+  rawApiVersion: ApiVersion
   setExitCode: (exitCode: number) => void
+  targetNotice: Pick<TargetNotice, 'beforeWrite'>
   telemetry: TelemetryControl
   tenDlc: TenDlcService
   update: UpdateService
@@ -175,9 +179,11 @@ export interface PhotonExtensions {
 
 const createOutput = (
   options: PhotonServiceOptions,
+  apiVersion: ApiVersion,
   httpTrace: HttpTraceSource | undefined
 ): CliOutput =>
   new CliOutput({
+    apiVersion,
     color: options.color,
     ...(options.colorExplicit === undefined
       ? {}
@@ -501,9 +507,15 @@ const createTelemetryControl = (
 export const createPhotonCommandServices = (
   options: PhotonServiceOptions
 ): PhotonCommandServices => {
-  const { apiOrigin, createApiClient, createApiFetch, fetch, httpTrace } =
-    createPhotonTransport(options)
-  const output = createOutput(options, httpTrace)
+  const {
+    apiOrigin,
+    apiVersion,
+    createApiClient,
+    createApiFetch,
+    fetch,
+    httpTrace
+  } = createPhotonTransport(options)
+  const output = createOutput(options, apiVersion, httpTrace)
   const warning = (message: string): void => output.warning(message)
   const repository = createRepository(options, apiOrigin)
   const device =
@@ -722,11 +734,13 @@ export const createPhotonCommandServices = (
     projectContext,
     projects,
     randomBytes: options.randomBytes ?? randomBytes,
+    rawApiVersion: apiVersion,
     setExitCode:
       options.setExitCode ??
       ((exitCode) => {
         process.exitCode = exitCode
       }),
+    targetNotice,
     telemetry: createTelemetryControl(options),
     tenDlc,
     update: createUpdateService(options, fetch, output),

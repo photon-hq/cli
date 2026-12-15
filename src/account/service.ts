@@ -1,18 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import {
-  ApiError,
-  type CommitAccountProfilePictureOutput,
-  type CreateAccountProfilePictureUploadOutput,
-  type DeleteAccountOutput,
-  type GetAccountOutput,
-  type ListAccountServiceKeysOutput,
-  type PhotonNamespaces,
-  type RequestOptions,
-  type ResetAccountProfilePictureOutput,
-  type RevokeAccountServiceKeyOutput,
-  type UpdateAccountOutput
-} from '@photon-ai/api'
+import { ApiError, type RequestOptions } from '@photon-ai/api'
 import { z } from 'zod'
+import type {
+  CommitAccountProfilePictureOutput,
+  CreateAccountProfilePictureUploadOutput,
+  DeleteAccountOutput,
+  GetAccountOutput,
+  ListAccountServiceKeysOutput,
+  PhotonNamespaces,
+  ResetAccountProfilePictureOutput,
+  RevokeAccountServiceKeyOutput,
+  UpdateAccountOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { ACCOUNT_ID_PATTERN, API_ORIGIN } from '../auth/constants.ts'
 import type { EnvironmentKey } from '../auth/environment-key.ts'

@@ -1,11 +1,13 @@
 import { styleText } from 'node:util'
 import ora from 'ora'
-import { photonApiVersionOverride } from './api-version.ts'
+import {
+  type ApiVersion,
+  apiVersionError,
+  resolveApiVersion
+} from './api-version.ts'
 import {
   CliError,
   type CliIssue,
-  copyCliError,
-  joinSentences,
   type NextStep,
   type ProblemDetails
 } from './errors.ts'
@@ -41,6 +43,7 @@ export interface WritableOutput {
 }
 
 export interface OutputOptions {
+  apiVersion?: ApiVersion
   color?: boolean
   /** `--color` was given, which beats `NO_COLOR` and its kin. */
   colorExplicit?: boolean
@@ -101,29 +104,6 @@ const SERVER_ERROR_HINT =
 export const WRITE_FAILURE_CODE = 'OUTPUT_WRITE_FAILED'
 const WRITE_FAILURE_MESSAGE =
   'Photon could not write the result to standard output.'
-
-const apiVersionOverrideError = (
-  error: CliError,
-  env: NodeJS.ProcessEnv
-): CliError => {
-  if (error.code !== 'INVALID_API_VERSION' || error.httpStatus !== 400) {
-    return error
-  }
-  const value = photonApiVersionOverride(env)
-  if (value === undefined) {
-    return error
-  }
-  return copyCliError(
-    error,
-    {},
-    joinSentences(
-      error.message,
-      'The request sent PHOTON_API_VERSION=' +
-        JSON.stringify(value) +
-        '. Unset PHOTON_API_VERSION to use the CLI default, or set it to a supported catalog version.'
-    )
-  )
-}
 
 // The streams a command waited on when one of its writes failed. That command
 // reports the failure itself, so the stream's error event adds nothing.
@@ -294,6 +274,7 @@ const bodyText = (body: HttpBodyDiagnostic): string => {
 }
 
 export class CliOutput {
+  readonly #apiVersion: ApiVersion
   readonly #colorStderr: boolean
   readonly #colorStdout: boolean
   readonly #debug: boolean
@@ -311,6 +292,7 @@ export class CliOutput {
     this.#stderr = options.stderr ?? process.stderr
     this.#stdout = options.stdout ?? process.stdout
     this.#env = options.env ?? process.env
+    this.#apiVersion = options.apiVersion ?? resolveApiVersion(this.#env)
     const color = {
       color: options.color,
       colorExplicit: options.colorExplicit,
@@ -319,6 +301,11 @@ export class CliOutput {
     }
     this.#colorStderr = canUseColor(this.#stderr, color)
     this.#colorStdout = canUseColor(this.#stdout, color)
+  }
+
+  get apiVersionFromEnv(): ApiVersion | undefined {
+    const version = resolveApiVersion(this.#env)
+    return version.source === 'env' ? version : undefined
   }
 
   get json(): boolean {
@@ -538,7 +525,7 @@ export class CliOutput {
       this.writeFailure(error.cause)
       return
     }
-    const reportedError = apiVersionOverrideError(error, this.#env)
+    const reportedError = apiVersionError(error, this.#apiVersion)
     if (this.#json) {
       this.#write(
         // biome-ignore lint/suspicious/noUnnecessaryConditions: Biome types #wroteDocument as its initializer, false, though other methods set it to true (the same bug as biomejs/biome#11174, on a class field).

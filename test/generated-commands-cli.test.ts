@@ -1,6 +1,7 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { SDK_API_VERSION } from '#sdk-version'
 import { commandMetadata } from '../scripts/export-docs.ts'
 import { generatedArgs } from '../src/commands/generated-command.ts'
 import { productionTestOf, runs } from '../src/commands/production-test.ts'
@@ -86,6 +87,7 @@ const retired = {
     documentation: 'https://docs.photon.codes/api/versions'
   },
   status: 410,
+  supportedVersions: ['2030-02-01', '2030-03-01'],
   title: 'Retired API Version',
   type: 'https://docs.photon.codes/errors/retired-api-version'
 }
@@ -338,6 +340,8 @@ describe('a generated view', () => {
   test("maps a 410 RETIRED_API_VERSION with the API's reason and remediation", async () => {
     const api = await fakeApi(1, { body: retired, status: 410 })
     const args = [...VIEW, spaceId(0)]
+    const message = `${retired.detail} Requested API version: ${SDK_API_VERSION} (default). Supported versions: 2030-02-01, 2030-03-01.`
+    const upgrade = 'Upgrade the CLI to use a supported API version.'
 
     const json = await api.run([...args, '--json'])
     expect(json.exitCodes).toEqual([1])
@@ -345,8 +349,9 @@ describe('a generated view', () => {
       error: {
         code: 'RETIRED_API_VERSION',
         docsUrl: retired.type,
-        message: retired.detail,
+        message,
         next: [
+          { description: upgrade },
           {
             description: retired.remediation.action,
             url: retired.remediation.documentation
@@ -360,8 +365,10 @@ describe('a generated view', () => {
     expect(text.exitCodes).toEqual([1])
     expect(text.stderr).toBe(
       [
-        `Error: ${retired.detail} (RETIRED_API_VERSION)`,
-        `Next: Update the CLI to a version that sends a supported Photon-Version: ${retired.remediation.documentation}`,
+        `Error: ${message} (RETIRED_API_VERSION)`,
+        'Next:',
+        `  1. ${upgrade}`,
+        `  2. Update the CLI to a version that sends a supported Photon-Version: ${retired.remediation.documentation}`,
         `Docs: ${retired.type}`,
         ''
       ].join('\n')

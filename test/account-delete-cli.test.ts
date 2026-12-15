@@ -1,10 +1,7 @@
 import { Readable } from 'node:stream'
-import {
-  type DeleteAccountOutput,
-  type GetAccountOutput,
-  TransportError
-} from '@photon-ai/api'
+import { TransportError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type { DeleteAccountOutput, GetAccountOutput } from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import type { ReadableInput } from '../src/core/input.ts'
 import type { Declared } from './golden/support.ts'

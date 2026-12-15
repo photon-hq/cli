@@ -2,20 +2,22 @@ import { truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   ApiError,
-  type ConnectEmailDomainOutput,
-  type CreateAgentProfileAvatarUploadOutput,
-  type GetOperationOutput,
-  type GetProjectBillingOperationOutput,
-  type GetProjectOutput,
-  type GetResourceOutput,
-  type ListOperationsOutput,
-  type ListProjectPlatformsOutput,
-  type ListProjectsOutput,
-  type ListResourcesOutput,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  ConnectEmailDomainOutput,
+  CreateAgentProfileAvatarUploadOutput,
+  GetOperationOutput,
+  GetProjectBillingOperationOutput,
+  GetProjectOutput,
+  GetResourceOutput,
+  ListOperationsOutput,
+  ListProjectPlatformsOutput,
+  ListProjectsOutput,
+  ListResourcesOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { MAXIMUM_AVATAR_BYTES } from '../src/core/avatar.ts'
 import type { CliError } from '../src/core/errors.ts'

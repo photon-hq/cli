@@ -368,7 +368,8 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
       invitation.role,
       ...ORGANIZATION,
       '--idempotency-key',
-      'golden-member-invite'
+      'golden-member-invite',
+      '--yes'
     ],
     command: 'org member invite',
     route: {
@@ -447,7 +448,12 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
     showsNoApiText: true
   },
   printsResponse({
-    args: [...TOKEN_FILE, '--idempotency-key', 'golden-invitation-accept'],
+    args: [
+      ...TOKEN_FILE,
+      '--idempotency-key',
+      'golden-invitation-accept',
+      '--yes'
+    ],
     command: 'org invitation accept',
     files: TOKEN_FILES,
     route: {
@@ -502,7 +508,7 @@ export const ORG_GOLDENS: readonly GoldenCase[] = [
     showsNoApiText: true
   }),
   {
-    args: [...ORGANIZATION, '--no-browser'],
+    args: [...ORGANIZATION, '--no-browser', '--yes'],
     command: 'org billing payment-method setup',
     document: { checkout, opened: false },
     embeds: 'checkout',

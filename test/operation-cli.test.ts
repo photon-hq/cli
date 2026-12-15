@@ -3,38 +3,40 @@ import { EventEmitter } from 'node:events'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  type AcceptOrganizationInvitationOutput,
   ApiError,
-  type ChangeProjectSubscriptionPlanOutput,
-  type CheckOrganizationDeletionOutput,
-  type CreateAccountProfilePictureUploadOutput,
-  type CreateAccountServiceKeyOutput,
-  type CreateAgentProfileAvatarUploadOutput,
-  type CreateOrganizationInvitationOutput,
-  type CreateProjectApiKeyOutput,
-  type CreateSharedLineAssignmentOutput,
-  type DeleteProjectOutput,
-  type GetAccountOutput,
-  type GetAgentProfileOutput,
-  type GetOperationOutput,
-  type GetProjectBillingOperationOutput,
-  type GetProjectOutput,
-  type GetResourceOutput,
-  type LeaveOrganizationOutput,
-  type ListBillingPlansOutput,
-  type ListOrganizationMembersOutput,
-  type ListProjectSubscriptionsOutput,
   type RawResponse,
-  type ReleaseSharedLineAssignmentOutput,
-  type RemoveOrganizationMemberOutput,
   ResponseValidationError,
-  type RevokeAccountServiceKeyOutput,
-  type RevokeOrganizationInvitationOutput,
-  type RevokeProjectApiKeyOutput,
-  TransportError,
-  type UpdateOrganizationMemberRoleOutput
+  TransportError
 } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  AcceptOrganizationInvitationOutput,
+  ChangeProjectSubscriptionPlanOutput,
+  CheckOrganizationDeletionOutput,
+  CreateAccountProfilePictureUploadOutput,
+  CreateAccountServiceKeyOutput,
+  CreateAgentProfileAvatarUploadOutput,
+  CreateOrganizationInvitationOutput,
+  CreateProjectApiKeyOutput,
+  CreateSharedLineAssignmentOutput,
+  DeleteProjectOutput,
+  GetAccountOutput,
+  GetAgentProfileOutput,
+  GetOperationOutput,
+  GetProjectBillingOperationOutput,
+  GetProjectOutput,
+  GetResourceOutput,
+  LeaveOrganizationOutput,
+  ListBillingPlansOutput,
+  ListOrganizationMembersOutput,
+  ListProjectSubscriptionsOutput,
+  ReleaseSharedLineAssignmentOutput,
+  RemoveOrganizationMemberOutput,
+  RevokeAccountServiceKeyOutput,
+  RevokeOrganizationInvitationOutput,
+  RevokeProjectApiKeyOutput,
+  UpdateOrganizationMemberRoleOutput
+} from '#sdk-operations'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
@@ -1054,7 +1056,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'email-interrupted'
+      'email-interrupted',
+      '--yes'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string; remoteOperationId: string }
@@ -1589,7 +1592,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'deployment-member-invite'
+      'deployment-member-invite',
+      '--yes'
     ])
     expect(failed.stderr).toBe(ONLY_ORGANIZATION_LINE)
     const failure = JSON.parse(failed.stdout) as {
@@ -1698,7 +1702,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'upstream-member-invite'
+      'upstream-member-invite',
+      '--yes'
     ])
     expect(failed.stderr).toBe(ONLY_ORGANIZATION_LINE)
     const failure = JSON.parse(failed.stdout) as {
@@ -1754,7 +1759,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'first-invitation'
+      'first-invitation',
+      '--yes'
     ])
     const operationsRoot = join(authenticated.configDirectory, 'operations')
     const [scopeName] = await readdir(operationsRoot)
@@ -1782,7 +1788,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'second-invitation'
+      'second-invitation',
+      '--yes'
     ])
     expect(JSON.parse(continued.stdout)).toEqual(invitation)
     expect(continued.stderr).toContain(
@@ -1798,7 +1805,8 @@ describe('recoverable operation CLI', () => {
       '--role',
       'member',
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(JSON.parse(automatic.stdout)).toEqual(invitation)
     expect(automatic.stderr).toContain(
@@ -1917,7 +1925,8 @@ describe('recoverable operation CLI', () => {
       'invitation',
       'accept',
       '--token-file',
-      tokenFile
+      tokenFile,
+      '--yes'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string }
@@ -2060,7 +2069,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      key
+      key,
+      '--yes'
     ]
 
     const invalid = await invoke(invite('member@example.test', 'has spaces'))
@@ -2149,7 +2159,8 @@ describe('recoverable operation CLI', () => {
       '--role',
       invitation.role,
       '--idempotency-key',
-      'resume-member-invite'
+      'resume-member-invite',
+      '--yes'
     ]
 
     const interrupted = await invoke(command)
@@ -2236,7 +2247,8 @@ describe('recoverable operation CLI', () => {
       'upload',
       avatarFile,
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string; replayable: boolean }
@@ -2308,7 +2320,8 @@ describe('recoverable operation CLI', () => {
       'upload',
       avatarFile,
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string }
@@ -2379,7 +2392,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      key
+      key,
+      '--yes'
     ]
 
     const lost = await invoke(upload('avatar-rerun-key'))
@@ -2460,7 +2474,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'avatar-upload-rerun-key'
+      'avatar-upload-rerun-key',
+      '--yes'
     ]
 
     const failed = await invoke(upload)
@@ -2520,7 +2535,8 @@ describe('recoverable operation CLI', () => {
       '--project',
       'pho_prj_00000000000000000000000001',
       '--idempotency-key',
-      'avatar-conflict-key'
+      'avatar-conflict-key',
+      '--yes'
     ]
     const lost = await invoke(upload)
     const { operationId } = (
@@ -2744,7 +2760,8 @@ describe('recoverable operation CLI', () => {
       '--role',
       'member',
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(failed.stderr).toBe(ONLY_ORGANIZATION_LINE)
     const failure = JSON.parse(failed.stdout) as {
@@ -2822,7 +2839,8 @@ describe('recoverable operation CLI', () => {
         '--role',
         'member',
         '--project',
-        'pho_prj_00000000000000000000000001'
+        'pho_prj_00000000000000000000000001',
+        '--yes'
       ])
       const { operationId } = (
         JSON.parse(failed.stdout) as { error: { operationId: string } }
@@ -2955,7 +2973,8 @@ describe('recoverable operation CLI', () => {
       '--role',
       'member',
       '--project',
-      'pho_prj_00000000000000000000000001'
+      'pho_prj_00000000000000000000000001',
+      '--yes'
     ])
     expect(JSON.parse(invited.stdout)).toMatchObject({
       error: {
@@ -3452,7 +3471,7 @@ describe('recoverable operation CLI', () => {
       }
     },
     {
-      args: ['--category', 'platforms'],
+      args: ['--category', 'platforms', '--yes'],
       command: 'resume',
       subscription: { category: 'platforms', resumed: true }
     }
@@ -3748,7 +3767,8 @@ describe('recoverable operation CLI', () => {
       '+14155550123',
       ...project,
       '--idempotency-key',
-      'assignment-create-replay'
+      'assignment-create-replay',
+      '--yes'
     ]
     const releaseArgs = [
       ...assignments,
@@ -3853,7 +3873,8 @@ describe('recoverable operation CLI', () => {
         'edit',
         '--first-name',
         'Photon',
-        ...REPLAY_PROJECT
+        ...REPLAY_PROJECT,
+        '--yes'
       ],
       kind: 'agent-profile.update',
       response: newerAgentProfile,
@@ -3924,7 +3945,8 @@ describe('recoverable operation CLI', () => {
         'avatar',
         'upload',
         join(folder, 'agent.png'),
-        ...REPLAY_PROJECT
+        ...REPLAY_PROJECT,
+        '--yes'
       ],
       kind: 'agent-avatar.upload',
       response: newerAgentProfile,
@@ -4034,7 +4056,8 @@ describe('recoverable operation CLI', () => {
         '--token-file',
         join(folder, 'invitation-token'),
         '--idempotency-key',
-        'replay-invitation-accept'
+        'replay-invitation-accept',
+        '--yes'
       ],
       kind: 'organization-invitation.accept',
       response: { ...acceptedInvitation, futureField: 'from-a-newer-api' },
@@ -4218,7 +4241,8 @@ describe('recoverable operation CLI', () => {
         'edit',
         '--first-name',
         'Photon',
-        ...REPLAY_PROJECT
+        ...REPLAY_PROJECT,
+        '--yes'
       ],
       command: 'project agent-profile edit',
       request: {
@@ -4253,7 +4277,8 @@ describe('recoverable operation CLI', () => {
         'avatar',
         'upload',
         join(folder, 'agent.png'),
-        ...REPLAY_PROJECT
+        ...REPLAY_PROJECT,
+        '--yes'
       ],
       command: 'project agent-profile avatar upload',
       request: {

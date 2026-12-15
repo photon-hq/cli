@@ -1,13 +1,15 @@
 import {
   ApiError,
-  type GetDeveloperTraceOutput,
-  type ListDeveloperOtelLogsOutput,
-  type ListDeveloperTracesOutput,
-  type QueryDeveloperOtelOutput,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  GetDeveloperTraceOutput,
+  ListDeveloperOtelLogsOutput,
+  ListDeveloperTracesOutput,
+  QueryDeveloperOtelOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import {
   type TelemetryScope,

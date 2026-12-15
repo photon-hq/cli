@@ -1,19 +1,18 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type CreateWhatsappVoipSenderOutput,
-  type GetOperationOutput,
-  type GetResourceOutput,
-  type GetWhatsappBusinessAccountOutput,
-  type GetWhatsappBusinessVerificationCodeOutput,
-  type ListOperationsOutput,
-  type ListResourcesOutput,
-  type ReleaseResourceOutput,
-  ResponseValidationError
-} from '@photon-ai/api'
+import { ApiError, ResponseValidationError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  CreateWhatsappVoipSenderOutput,
+  GetOperationOutput,
+  GetResourceOutput,
+  GetWhatsappBusinessAccountOutput,
+  GetWhatsappBusinessVerificationCodeOutput,
+  ListOperationsOutput,
+  ListResourcesOutput,
+  ReleaseResourceOutput
+} from '#sdk-operations'
 import { API_TOKEN_VARIABLE } from '../src/auth/constants.ts'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
@@ -413,7 +412,8 @@ describe('WhatsApp Business CLI', () => {
           'add',
           '--project',
           'pho_prj_00000000000000000000000001',
-          ...args
+          ...args,
+          '--yes'
         ],
         {
           browserLauncher,
@@ -677,7 +677,8 @@ describe('WhatsApp Business CLI', () => {
       '--display-name',
       'Acme Support',
       '--idempotency-key',
-      'customer-123-photon-wa-1'
+      'customer-123-photon-wa-1',
+      '--yes'
     ])
 
     expect(JSON.parse(result.stdout)).toEqual({
@@ -766,7 +767,8 @@ describe('WhatsApp Business CLI', () => {
       '--voip-resource-id',
       'pho_res_00000000000000000000000123',
       '--idempotency-key',
-      'stable-whatsapp-provision'
+      'stable-whatsapp-provision',
+      '--yes'
     ])
     const failure = JSON.parse(failed.stdout) as {
       error: { operationId: string }
@@ -1206,7 +1208,8 @@ describe('WhatsApp Business CLI', () => {
         'add',
         '--project',
         'pho_prj_00000000000000000000000001',
-        '--no-color'
+        '--no-color',
+        '--yes'
       ],
       {
         clock: instantPollClock(),
@@ -1248,6 +1251,75 @@ describe('WhatsApp Business CLI', () => {
         })
       ])
     )
+    await authenticated.remove()
+  })
+
+  test('the human wizard asks before it registers the chosen number with Meta, and sends nothing when the answer is no', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const selections = [
+      'photon',
+      'pho_res_00000000000000000000000123',
+      `waba:${account.wabaId}`
+    ]
+    const select: SelectionHandler = <Value extends string>(): Promise<Value> =>
+      Promise.resolve(selections.shift() as Value)
+    const questions: string[] = []
+    const exitCodes: number[] = []
+    const createWhatsappVoipSender = vi.fn()
+    const stderr = collector(true)
+    await runCli(
+      [
+        'project',
+        'platform',
+        'whatsapp-business',
+        'number',
+        'add',
+        '--project',
+        'pho_prj_00000000000000000000000001',
+        '--no-color'
+      ],
+      {
+        clock: instantPollClock(),
+        configDirectory: authenticated.configDirectory,
+        confirm: (question) => {
+          questions.push(question)
+          return Promise.resolve(false)
+        },
+        deviceScope: unusedDeviceScope(),
+        now: () => TEST_NOW,
+        platform: 'linux',
+        projectRawScope: asProjectRawScope({
+          platforms: { createWhatsappVoipSender }
+        }),
+        projectScope: asProjectScope({
+          platforms: {
+            getWhatsappBusinessAccount: () => Promise.resolve(account),
+            listOperations: () =>
+              Promise.resolve({
+                operations: []
+              } satisfies Declared<ListOperationsOutput>),
+            listResources: (input: {
+              query?: { ability?: string | undefined } | undefined
+            }) =>
+              Promise.resolve({
+                resources: input.query?.ability === 'sms' ? [voipNumber()] : []
+              } satisfies Declared<ListResourcesOutput>)
+          }
+        }),
+        select,
+        setExitCode: (exitCode) => exitCodes.push(exitCode),
+        stderr,
+        stdin: inputStream('', true),
+        stdout: collector(true)
+      }
+    )
+
+    expect(questions).toEqual([
+      `Connect ${voipNumber().detail.phoneNumber} (pho_res_00000000000000000000000123) to WhatsApp Business account ${account.wabaId} in project pho_prj_00000000000000000000000001? Photon registers the number with Meta as a WhatsApp sender.`
+    ])
+    expect(createWhatsappVoipSender).not.toHaveBeenCalled()
+    expect(stderr.value()).toContain('Cancelled.')
+    expect(exitCodes).toEqual([1])
     await authenticated.remove()
   })
 

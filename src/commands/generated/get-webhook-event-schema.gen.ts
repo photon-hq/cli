@@ -28,7 +28,7 @@ export const getWebhookEventSchema = generatedCommand({
       "in": "query",
       "name": "api-version",
       "required": true,
-      "type": "string"
+      "type": "date"
     }
   ],
   "scope": {

@@ -1,10 +1,6 @@
-import {
-  ApiError,
-  type GetOperationOutput,
-  type GetResourceOutput,
-  type RawResponse
-} from '@photon-ai/api'
+import { ApiError, type RawResponse } from '@photon-ai/api'
 import { afterEach, describe, expect, type Mock, test, vi } from 'vitest'
+import type { GetOperationOutput, GetResourceOutput } from '#sdk-operations'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import type { Declared } from './golden/support.ts'
 import {
@@ -697,7 +693,8 @@ describe('the first read of a platform operation wait', () => {
         'example.com',
         ...PROJECT,
         '--idempotency-key',
-        'email-key'
+        'email-key',
+        '--yes'
       ]),
       invokeWith
     }

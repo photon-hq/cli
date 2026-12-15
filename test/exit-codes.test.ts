@@ -2,12 +2,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type ListProjectApiKeysOutput,
-  type RevokeProjectApiKeyOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  ListProjectApiKeysOutput,
+  RevokeProjectApiKeyOutput
+} from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'

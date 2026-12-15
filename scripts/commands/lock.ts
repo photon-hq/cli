@@ -1,3 +1,4 @@
+import { optionFlags } from '../../src/commands/generated-command.ts'
 import type { PlannedOperation } from './model.ts'
 import type { NameTable } from './name-table.ts'
 
@@ -35,12 +36,11 @@ const BACKTICK = '`'
 const quoted = (words: readonly string[]) =>
   `${BACKTICK}${words.join(' ')}${BACKTICK}`
 
-// A boolean option's --no- form is a flag of its own, so it's locked too.
+// A boolean option's --no- form and a nullable field's --clear- flag are
+// flags of their own, so they're locked too.
 const flagsOf = (operation: PlannedOperation): string[] =>
   [
-    ...operation.options.flatMap(({ name, type }) =>
-      type === 'boolean' ? [name, `no-${name}`] : [name]
-    ),
+    ...operation.options.flatMap(optionFlags),
     ...(operation.paging === undefined ? [] : PAGING_FLAGS),
     ...writeFlagsOf(operation)
   ].sort()

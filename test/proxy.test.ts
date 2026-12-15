@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import type { GetAccountOutput, ListOrganizationsOutput } from '@photon-ai/api'
 import {
   afterAll,
   afterEach,
@@ -21,6 +20,7 @@ import {
   expect,
   test
 } from 'vitest'
+import type { GetAccountOutput, ListOrganizationsOutput } from '#sdk-operations'
 import { hostArchive, readBuildConfig } from '../scripts/build-config.mjs'
 import { buildJavaScript } from '../scripts/build-javascript.mjs'
 import { BUILD_CONFIG } from '../src/build-config.ts'

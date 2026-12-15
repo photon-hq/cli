@@ -1,11 +1,11 @@
-import {
-  ApiError,
-  type GetWhatsappBusinessVerificationCodeOutput,
-  type QueryDeveloperOtelOutput,
-  type ReplaceVoiceProfileInboundOutput,
-  type RotateVoiceProfileOutboundCredentialOutput
-} from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { describe, expect, test } from 'vitest'
+import type {
+  GetWhatsappBusinessVerificationCodeOutput,
+  QueryDeveloperOtelOutput,
+  ReplaceVoiceProfileInboundOutput,
+  RotateVoiceProfileOutboundCredentialOutput
+} from '#sdk-operations'
 import { apiErrorOptions } from '../src/core/api-problem.ts'
 import {
   errorDiagnostic,

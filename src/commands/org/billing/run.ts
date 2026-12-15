@@ -4,6 +4,7 @@ import type { OutputTarget } from '../../../core/output.ts'
 import { inert } from '../../../core/presenter.ts'
 import { resolveOrganizationId } from '../../../organization/command-helpers.ts'
 import { paymentDetails } from '../../../organization/presenter.ts'
+import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 import type { PaymentSetupParams } from './definition.ts'
 
@@ -43,9 +44,19 @@ const openCheckout = async (
 // JSON mode writes the rest of it to stderr.
 export const runSetup: CommandRunner<PaymentSetupParams> = async (context) => {
   const { photon } = context.extensions
-  const checkout = await photon.organizations.createPaymentCheckout(
-    await resolveOrganizationId(photon)
-  )
+  const organizationId = await resolveOrganizationId(photon)
+  const confirmed = await confirmRiskyAction(context, {
+    action: `start payment setup for organization ${organizationId}`,
+    consequence:
+      'Its checkout page adds or replaces the card Photon charges for the organization.',
+    scope: { org: organizationId }
+  })
+  if (!confirmed) {
+    cancelled(photon)
+    return
+  }
+  const checkout =
+    await photon.organizations.createPaymentCheckout(organizationId)
   const opened =
     !(context.values.noBrowser ?? false) &&
     (await openCheckout(photon, checkout.url))

@@ -1,4 +1,5 @@
-import type { ApiError, DeviceTokenOutput } from '@photon-ai/api'
+import type { ApiError } from '@photon-ai/api'
+import type { DeviceTokenOutput } from '#sdk-operations'
 import { CliError } from '../core/errors.ts'
 import { accountEmailSchema } from './types.ts'
 

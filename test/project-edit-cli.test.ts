@@ -1,5 +1,6 @@
-import { ApiError, type UpdateProjectOutput } from '@photon-ai/api'
+import { ApiError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { UpdateProjectOutput } from '#sdk-operations'
 import type { ProjectScope } from '../src/project/service.ts'
 import type { Declared } from './golden/support.ts'
 import {

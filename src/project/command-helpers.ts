@@ -1,4 +1,4 @@
-import type { GetResourceOutput } from '@photon-ai/api'
+import type { GetResourceOutput } from '#sdk-operations'
 import type { PhotonCommandServices } from '../app/services.ts'
 import type { ConfirmingCommand } from '../commands/helpers.ts'
 import {

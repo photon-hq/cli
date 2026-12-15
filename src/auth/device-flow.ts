@@ -1,10 +1,9 @@
 import {
   ApiError,
-  type DeviceAuthorizeOutput,
-  type DeviceTokenOutput,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
+import type { DeviceAuthorizeOutput, DeviceTokenOutput } from '#sdk-operations'
 import { CliError, SIGN_IN_EXIT_CODE } from '../core/errors.ts'
 import { CLI_NAME } from '../meta.ts'
 import {

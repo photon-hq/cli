@@ -1,9 +1,9 @@
 import { Readable } from 'node:stream'
+import { describe, expect, test } from 'vitest'
 import type {
   ListOrganizationsOutput,
   ListProjectsOutput
-} from '@photon-ai/api'
-import { describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { CliError } from '../src/core/errors.ts'
 import { CliInput, type ReadableInput } from '../src/core/input.ts'
 import { CliOutput } from '../src/core/output.ts'

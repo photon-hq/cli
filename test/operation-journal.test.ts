@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { SDK_API_VERSION } from '#sdk-version'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
 import { CLI_NAME } from '../src/meta.ts'
@@ -11,7 +12,12 @@ import {
   type OperationRecord,
   requestFingerprint
 } from '../src/operation/types.ts'
-import { createAuthenticatedConfig, TEST_NOW } from './project-test-support.ts'
+import {
+  asProjectScope,
+  cliInvoker,
+  createAuthenticatedConfig,
+  TEST_NOW
+} from './project-test-support.ts'
 
 const intent: OperationIntent = {
   activate: false,
@@ -50,6 +56,71 @@ const recordFor = async (
 }
 
 describe('operation journal', () => {
+  test.each([
+    { date: SDK_API_VERSION, headers: undefined },
+    { date: '2028-02-01', headers: { 'photon-version': '2028-02-01' } }
+  ])(
+    'a legacy raw write can retry with the same key at $date',
+    async ({ date, headers }) => {
+      const { configDirectory } = await createAuthenticatedConfig()
+      const repository = new OperationRepository({
+        apiOrigin: API_ORIGIN,
+        authRepository: new AuthRepository({
+          configDirectory,
+          platform: 'linux'
+        }),
+        now: () => TEST_NOW
+      })
+      const legacy: OperationIntent = {
+        apiOperation: 'createOrGetSpace',
+        body: { platform: 'whatsapp' },
+        headers,
+        kind: 'api',
+        method: 'POST',
+        path: '/v1/projects/pho_prj_00000000000000000000000001/spaces',
+        replayPolicy: 'keyed'
+      }
+      const record = await recordFor(repository, {
+        intent: legacy,
+        requestFingerprint: requestFingerprint(legacy)
+      })
+      await repository.create(record)
+
+      const sent: Request[] = []
+      const run = cliInvoker(configDirectory, asProjectScope({}), {
+        env: { PHOTON_API_VERSION: date },
+        fetch: (input, init) => {
+          sent.push(new Request(input, init))
+          return Promise.resolve(
+            Response.json({ created: true }, { status: 201 })
+          )
+        }
+      })
+      const args = [
+        'api',
+        legacy.path,
+        '-F',
+        'platform=whatsapp',
+        '--yes',
+        '--idempotency-key',
+        'journal-test-key'
+      ]
+      const different = await run([...args, '--photon-version', '2099-01-01'])
+      expect(JSON.parse(different.stdout).error.code).toBe(
+        'IDEMPOTENCY_KEY_REUSED'
+      )
+      expect(sent).toHaveLength(0)
+      const retried = await run(args)
+      expect(retried.exitCodes, retried.stdout).toEqual([])
+      expect(JSON.parse(retried.stdout)).toEqual({ created: true })
+      expect(sent).toHaveLength(1)
+      expect(sent[0]?.headers.get('Photon-Version')).toBe(date)
+      expect(sent[0]?.headers.get('Idempotency-Key')).toBe(
+        record.idempotencyKey
+      )
+    }
+  )
+
   test('uses private scoped directories and atomic private files', async () => {
     const authenticated = await createAuthenticatedConfig()
     const authRepository = new AuthRepository({

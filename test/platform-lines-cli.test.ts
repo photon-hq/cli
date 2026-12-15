@@ -7,12 +7,12 @@ import {
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   GetOperationOutput,
   GetResourceOutput,
   GetWhatsappSharedLineAssignmentOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'

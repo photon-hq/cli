@@ -8,7 +8,7 @@ import type {
   RevokeProjectApiKeyOutput,
   RotateWebhookSigningSecretOutput,
   UpdateWebhookDestinationOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
 import { CliError } from '../core/errors.ts'
 import type { CliOutput } from '../core/output.ts'
 import { detail } from '../core/presenter.ts'

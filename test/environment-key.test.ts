@@ -11,14 +11,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { build } from 'esbuild'
+import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   CreateAccountProfilePictureUploadOutput,
   GetAccountOutput,
   ListWebhookDestinationsOutput,
   RotateWebhookSigningSecretOutput
-} from '@photon-ai/api'
-import { build } from 'esbuild'
-import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import { resolveTarget } from '../scripts/build-config.mjs'
 import type { PhotonPluginOptions } from '../src/app/plugin.ts'
 import { API_TOKEN_VARIABLE } from '../src/auth/constants.ts'
@@ -774,7 +774,8 @@ describe('the API token variable', () => {
         '--api-version',
         '2026-07-01',
         '--all-events',
-        '--json'
+        '--json',
+        '--yes'
       ],
       {
         baseUrl: api.origin,

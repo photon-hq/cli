@@ -1,10 +1,6 @@
-import {
-  type GetOperationOutput,
-  type GetResourceOutput,
-  type RawResponse,
-  ResponseValidationError
-} from '@photon-ai/api'
+import { type RawResponse, ResponseValidationError } from '@photon-ai/api'
 import { afterEach, describe, expect, type Mock, test, vi } from 'vitest'
+import type { GetOperationOutput, GetResourceOutput } from '#sdk-operations'
 import type { PollClock } from '../src/auth/device-flow.ts'
 import type { Declared } from './golden/support.ts'
 import {

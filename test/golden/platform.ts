@@ -293,7 +293,8 @@ export const PLATFORM_GOLDENS: readonly GoldenCase[] = [
       assignment.lastName,
       ...PROJECT,
       '--idempotency-key',
-      'golden-assignment-create'
+      'golden-assignment-create',
+      '--yes'
     ],
     command: 'project platform imessage assignment create',
     route: {

@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
+import { SDK_API_VERSION } from '#sdk-version'
 import { BUILD_CONFIG } from '../src/build-config.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
@@ -160,6 +161,7 @@ describe('unreadable sign-in', () => {
     const after = await invoke(['auth', 'status'])
     expect(JSON.parse(after.stdout)).toEqual({
       apiOrigin: BUILD_CONFIG.apiOrigin,
+      apiVersion: SDK_API_VERSION,
       state: 'not_authenticated'
     })
   })

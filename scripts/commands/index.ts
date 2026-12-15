@@ -30,16 +30,19 @@ import {
 } from './render.ts'
 import { publicSdkFunctions } from './sdk.ts'
 import { type WriteFlags, writeFlags } from './write-flags.ts'
+import { writeQuestions } from './write-questions.ts'
 
 // pnpm generate:commands writes the generated commands from the contract
 // copy, then the list of SDK methods the CLI calls from the source, which
 // those commands are part of; pnpm check:commands fails when the committed
 // files differ from a fresh run, when a public operation has no command
 // and the name table gives no reason, or when a hand-written write's body
-// field has no flag and scripts/commands/hand-written-writes.ts gives no
-// reason. Both print the parity report, which counts the generated commands
-// and the operations the source's list calls, and lists the hand-written
-// writes' fields without a flag.
+// field has no flag, or a hand-written write whose marks call for a question
+// is sent without asking, and scripts/commands/hand-written-writes.ts gives
+// no reason. Both print the parity report, which counts the generated
+// commands and the operations the source's list calls, and lists the
+// hand-written writes' fields without a flag and the writes sent without
+// asking.
 
 const ROOT = new URL('../../', import.meta.url)
 export const CONTRACT_FILE = 'openapi/openapi.json'
@@ -265,10 +268,11 @@ const releaseNoteLines = ({ removals, renames }: LockChanges) => [
   ...renames.map((rename) => `renamed: ${rename}`)
 ]
 
-// The flags of the public requests with a body that the hand-written source
-// sends: the source outside the generated commands, which take every field
-// as a flag, through an SDK method or a generated command's definition.
-const handWrittenWriteFlags = async (
+// The flags and the questions of the public requests other than a GET that
+// the hand-written source sends: the source outside the generated commands,
+// which take every field as a flag and ask as their marks say, through an
+// SDK method or a generated command's definition.
+const handWrittenWriteChecks = async (
   contract: Contract,
   result: Plan,
   sdk: ReadonlyMap<string, readonly string[]>
@@ -280,15 +284,28 @@ const handWrittenWriteFlags = async (
   const generated = new Set(
     result.generated.map(({ operationId }) => operationId)
   )
-  return writeFlags({
-    called: new Set([
-      ...calledOperations(methods, sdk).operations,
-      ...generatedImports.filter((name) => generated.has(name))
-    ]),
+  const called = new Set([
+    ...calledOperations(methods, sdk).operations,
+    ...generatedImports.filter((name) => generated.has(name))
+  ])
+  const inputs = handWrittenInputs()
+  const flags = writeFlags({
+    called,
     contract,
-    inputs: handWrittenInputs(),
+    inputs,
     table: HAND_WRITTEN_WRITES
   })
+  const questions = writeQuestions({
+    called,
+    contract,
+    inputs,
+    nameTable: NAME_TABLE.operations,
+    table: HAND_WRITTEN_WRITES
+  })
+  return {
+    errors: [...flags.errors, ...questions.errors],
+    report: [...flags.report, ...questions.report]
+  }
 }
 
 const generate = async () => {
@@ -321,7 +338,7 @@ const generate = async () => {
       calledOperations(called, sdk),
       NAME_TABLE.withoutCommand
     ),
-    ...(await handWrittenWriteFlags(contract, result, sdk)).report
+    ...(await handWrittenWriteChecks(contract, result, sdk)).report
   ])
 }
 
@@ -336,7 +353,7 @@ const check = async () => {
   } = await generation()
   const [called, flags] = await Promise.all([
     calledSdkMethods(ROOT.href),
-    handWrittenWriteFlags(contract, result, sdk)
+    handWrittenWriteChecks(contract, result, sdk)
   ])
   const calls = calledOperations(called, sdk)
   print([

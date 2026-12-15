@@ -1,16 +1,15 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  ApiError,
-  type CommitAccountProfilePictureOutput,
-  type CreateAccountProfilePictureUploadOutput,
-  type DeleteAccountOutput,
-  type GetAccountOutput,
-  type ResetAccountProfilePictureOutput,
-  TransportError,
-  type UpdateAccountOutput
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  CommitAccountProfilePictureOutput,
+  CreateAccountProfilePictureUploadOutput,
+  DeleteAccountOutput,
+  GetAccountOutput,
+  ResetAccountProfilePictureOutput,
+  UpdateAccountOutput
+} from '#sdk-operations'
 import type { AccountScope } from '../src/account/service.ts'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'

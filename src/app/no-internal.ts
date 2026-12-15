@@ -9,7 +9,8 @@ export type InternalCommandServices = Record<never, never>
 
 export const internalCommands = {
   'org oauth-client secret': {},
-  project: {}
+  project: {},
+  'project webhook': {}
 }
 
 export const createInternalServices = (
@@ -17,6 +18,17 @@ export const createInternalServices = (
 ): InternalCommandServices => ({})
 
 export const internalIntentSchemas = [] as const
+export const INTERNAL_WEBHOOK_DESTINATION_CHANGES = {} as const
+export const INTERNAL_WEBHOOK_EDIT_ARGS = {} as const
+
+export const internalWebhookEditChanges = (
+  _values: object
+): Record<never, never> => ({})
+
+export const internalWebhookEditRefusal = (
+  _edit: unknown,
+  error: unknown
+): unknown => error
 export const INTERNAL_OPERATION_DEFINITIONS = {}
 export const INTERNAL_SENSITIVE_PATH_PATTERNS: readonly RegExp[] = []
 export const isInternalIntent = (_intent: { kind: string }): _intent is never =>

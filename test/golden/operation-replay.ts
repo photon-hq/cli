@@ -45,6 +45,7 @@ import { isResourceOperationInProgress } from '../../src/project/service.ts'
 import { isVoiceProfileOutboundDigestAlgorithm } from '../../src/project/voice-outbound-authentication.ts'
 import { photonKey } from '../key-support.ts'
 import { TEST_NOW } from '../project-test-support.ts'
+import { tenDlcSegment } from '../target-support.ts'
 import {
   buildsDocument,
   type Declared,
@@ -1236,7 +1237,7 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     route: {
       body: withNewField(sentOtp),
       method: 'POST',
-      path: `/v1/organizations/${ORGANIZATION_ID}/10dlc/brands/${BRAND_ID}/otp`,
+      path: `/v1/organizations/${ORGANIZATION_ID}/${tenDlcSegment}/brands/${BRAND_ID}/otp`,
       status: 202
     },
     schema: TriggerTenDlcBrandOtpOutputSchema,

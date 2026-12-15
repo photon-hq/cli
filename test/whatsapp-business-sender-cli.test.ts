@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   CreateWhatsappVoipSenderOutput,
   GetOperationOutput,
@@ -8,8 +9,7 @@ import type {
   ListOperationsOutput,
   ListResourcesOutput,
   ReleaseResourceOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import type { ReadableInput, SelectionHandler } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import type { Declared } from './golden/support.ts'
@@ -141,7 +141,8 @@ const ADD_DIRECT = [
   '--display-name',
   'Acme Support',
   '--idempotency-key',
-  'customer-123-photon-wa-1'
+  'customer-123-photon-wa-1',
+  '--yes'
 ]
 
 // Runs a command off a terminal and without --json, so its text is on stdout.

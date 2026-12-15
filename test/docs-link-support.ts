@@ -9,10 +9,19 @@ const PROBLEM_TYPE = /\btype: '(https:\/\/[^']+)'/gu
  */
 export const sdkProblemTypes = async (
   root: string,
-  name: string
+  name: string,
+  date = ''
 ): Promise<string[]> => {
   const types = await readFile(
-    join(root, 'node_modules', name, 'dist', 'generated', 'types.gen.d.ts'),
+    join(
+      root,
+      'node_modules',
+      name,
+      'dist',
+      date,
+      'generated',
+      'types.gen.d.ts'
+    ),
     'utf8'
   )
   return [

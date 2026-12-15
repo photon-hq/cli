@@ -1,12 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  ApiError,
-  type DeviceTokenOutput,
-  TransportError
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { DeviceTokenOutput } from '#sdk-operations'
 import {
   API_ORIGIN,
   AUTH_LOCK_ACQUISITION_TIMEOUT_MS,

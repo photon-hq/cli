@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.7.0 (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** Typed commands ignore PHOTON_API_VERSION and always use the build date. Use photon api to request another date or upgrade the CLI.
+* **cli:** event-type list and event-type schema now require an explicit webhook date. Use project webhook api-version list to find dates and pass --api-version YYYY-MM-DD.
+* **cli:** org 10dlc brand otp verify, org billing payment-method setup, org invitation accept, org member invite, project agent-profile edit, project agent-profile avatar upload, project billing subscription resume, project platform email connect, project platform imessage assignment create, project platform telegram connect, project platform whatsapp-business number add, project webhook create and project webhook edit now ask before they change anything. A script or agent that runs one of them without a terminal, or with --json, must add --yes; without it the command changes nothing and exits 2 with CONFIRMATION_REQUIRED.
+
+### Features
+
+* **cli:** add the space participant, message delete and space update commands (ENG-6526)
+* **cli:** ask before the hand-written writes whose risk marks call for a question (ENG-7665)
+* **cli:** change a webhook destination's API version and send a test event in staging builds only (ENG-7109, ENG-7111)
+* **cli:** pin typed commands to the SDK date and limit overrides to photon api (ENG-7841)
+* **project:** allow models:use in project API key permissions
+
+
+### Bug Fixes
+
+* **cli:** let generated nullable string flags send null (ENG-7664)
+* **cli:** name the configuration folder when it can't be written (ENG-7910)
+* **cli:** require --api-version for event type lists and schemas (ENG-7847)
+
 ## 3.6.0 (2026-12-09)
 
 

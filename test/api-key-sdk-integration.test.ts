@@ -5,13 +5,13 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   CreateProjectApiKeyOutput,
   DeviceTokenOutput,
   ListProjectApiKeysOutput,
   RevokeProjectApiKeyOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'

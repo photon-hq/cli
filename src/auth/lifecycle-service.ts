@@ -1,10 +1,9 @@
 import {
   ApiError,
-  type DeviceAuthorizeOutput,
-  type GetAccountOutput,
   ResponseValidationError,
   TransportError
 } from '@photon-ai/api'
+import type { DeviceAuthorizeOutput, GetAccountOutput } from '#sdk-operations'
 import {
   type AccountService,
   isDeletedAccountError

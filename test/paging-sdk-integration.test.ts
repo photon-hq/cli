@@ -1,11 +1,11 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   GetProjectOutput,
   ListOrganizationInvoicesOutput,
   ListWebhookDestinationsOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'

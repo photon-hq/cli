@@ -1,19 +1,18 @@
-import {
-  ApiError,
-  type BatchUpdateVoiceLineProfileAssignmentsOutput,
-  type ConfigureVoiceProfileOutboundOutput,
-  type DeleteVoiceProfileInboundOutput,
-  type DeleteVoiceProfileOutboundOutput,
-  type GetVoiceLineProfileAssignmentOutput,
-  type GetVoiceProfileOutput,
-  type ListVoiceProfilesOutput,
-  type ReplaceVoiceProfileInboundOutput,
-  type RotateVoiceProfileOutboundCredentialOutput,
-  TransportError,
-  type UpdateVoiceProfileInboundOutput,
-  type UpdateVoiceProfileOutboundAuthenticationOutput
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { describe, expect, test, vi } from 'vitest'
+import type {
+  BatchUpdateVoiceLineProfileAssignmentsOutput,
+  ConfigureVoiceProfileOutboundOutput,
+  DeleteVoiceProfileInboundOutput,
+  DeleteVoiceProfileOutboundOutput,
+  GetVoiceLineProfileAssignmentOutput,
+  GetVoiceProfileOutput,
+  ListVoiceProfilesOutput,
+  ReplaceVoiceProfileInboundOutput,
+  RotateVoiceProfileOutboundCredentialOutput,
+  UpdateVoiceProfileInboundOutput,
+  UpdateVoiceProfileOutboundAuthenticationOutput
+} from '#sdk-operations'
 import { AuthenticatedRequest } from '../src/auth/authenticated-request.ts'
 import { type VoiceScope, VoiceService } from '../src/project/voice-service.ts'
 import type { Declared } from './golden/support.ts'

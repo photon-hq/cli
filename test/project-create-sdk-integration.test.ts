@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { GetProjectOutput, ListOrganizationsOutput } from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
+import type { GetProjectOutput, ListOrganizationsOutput } from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import type { Declared } from './golden/support.ts'
 import {

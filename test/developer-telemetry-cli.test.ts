@@ -1,12 +1,11 @@
-import {
-  ApiError,
-  type GetDeveloperTraceOutput,
-  type ListDeveloperOtelLogsOutput,
-  type ListDeveloperTracesOutput,
-  type QueryDeveloperOtelOutput,
-  TransportError
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  GetDeveloperTraceOutput,
+  ListDeveloperOtelLogsOutput,
+  ListDeveloperTracesOutput,
+  QueryDeveloperOtelOutput
+} from '#sdk-operations'
 import { API_ORIGIN } from '../src/auth/constants.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'

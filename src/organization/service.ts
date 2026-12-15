@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { RequestOptions } from '@photon-ai/api'
 import type {
   AcceptOrganizationInvitationOutput,
   CancelSsoSubscriptionOutput,
@@ -24,7 +25,6 @@ import type {
   PreviewOrganizationInvitationOutput,
   RemoveOrganizationAvatarOutput,
   RemoveOrganizationMemberOutput,
-  RequestOptions,
   RevokeOrganizationInvitationOutput,
   RotateServiceIdentityCredentialSecretOutput,
   SubscribeSsoOutput,
@@ -33,7 +33,8 @@ import type {
   UpdateOrganizationMemberRoleInput,
   UpdateOrganizationMemberRoleOutput,
   VerifyTenDlcBrandOtpOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
+import { TEN_DLC_ORGANIZATION_FIELD } from '#sdk-version'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { type AvatarFile, uploadAvatarFile } from '../core/avatar.ts'
 import { CliError } from '../core/errors.ts'
@@ -579,7 +580,7 @@ export class OrganizationService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.getTenDlcBrandOtp(
-          { path: { brandId, organization_id: organizationId } },
+          { path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId } },
           options
         )
       )
@@ -595,7 +596,7 @@ export class OrganizationService {
       this.#scope.triggerTenDlcBrandOtp(
         {
           headers: { idempotencyKey },
-          path: { brandId, organization_id: organizationId }
+          path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
         },
         options
       )
@@ -616,7 +617,7 @@ export class OrganizationService {
           {
             body: { otpPin },
             headers: { idempotencyKey },
-            path: { brandId, organization_id: organizationId }
+            path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
           },
           options
         ),

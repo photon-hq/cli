@@ -1,4 +1,4 @@
-import type { GetAccountOutput } from '@photon-ai/api'
+import type { GetAccountOutput } from '#sdk-operations'
 import type { CliOutput } from '../core/output.ts'
 import { detail } from '../core/presenter.ts'
 

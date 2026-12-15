@@ -3,7 +3,7 @@ import type {
   GetOrganizationOauthClientOutput,
   ListOrganizationOauthClientsOutput,
   UpdateOrganizationOauthClientOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
 import { CliError, type NextStep } from '../core/errors.ts'
 import type { CliOutput } from '../core/output.ts'
 import { detail } from '../core/presenter.ts'

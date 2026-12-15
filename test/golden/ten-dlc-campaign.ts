@@ -2,6 +2,7 @@ import {
   type ListTenDlcCampaignReviewHistoryOutput,
   ListTenDlcCampaignReviewHistoryOutputSchema
 } from '@photon-ai/api-public'
+import { tenDlcSegment } from '../target-support.ts'
 import {
   type Declared,
   type GoldenCase,
@@ -12,7 +13,7 @@ import {
 const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const CAMPAIGN_ID = 'pho_cmp_00000000000000000000000001'
-const CAMPAIGN = `/v1/organizations/${ORGANIZATION_ID}/10dlc/campaigns/${CAMPAIGN_ID}`
+const CAMPAIGN = `/v1/organizations/${ORGANIZATION_ID}/${tenDlcSegment}/campaigns/${CAMPAIGN_ID}`
 
 const reviewHistory = withNewField({
   items: [

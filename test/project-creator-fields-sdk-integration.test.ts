@@ -1,12 +1,12 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
 import type {
   GetProjectOutput,
   ListOrganizationsOutput,
   ListProjectsOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import type { Declared } from './golden/support.ts'
 import {

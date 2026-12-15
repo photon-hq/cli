@@ -1,3 +1,4 @@
+import type { RequestOptions } from '@photon-ai/api'
 import type {
   GetDeveloperTraceOutput,
   ListDeveloperOtelLogsInput,
@@ -6,9 +7,8 @@ import type {
   ListDeveloperTracesOutput,
   PhotonNamespaces,
   QueryDeveloperOtelInput,
-  QueryDeveloperOtelOutput,
-  RequestOptions
-} from '@photon-ai/api'
+  QueryDeveloperOtelOutput
+} from '#sdk-operations'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { CliError } from '../core/errors.ts'
 import {

@@ -1,10 +1,10 @@
+import { describe, expect, test } from 'vitest'
 import type {
   GetDeveloperTraceOutput,
   ListDeveloperOtelLogsOutput,
   ListDeveloperTracesOutput,
   QueryDeveloperOtelOutput
-} from '@photon-ai/api'
-import { describe, expect, test } from 'vitest'
+} from '#sdk-operations'
 import { CliOutput } from '../src/core/output.ts'
 import { sqlQueryLines } from '../src/project/sql-query.ts'
 import {

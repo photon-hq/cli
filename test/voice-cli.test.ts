@@ -1,23 +1,22 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import {
-  ApiError,
-  type BatchUpdateVoiceLineProfileAssignmentsOutput,
-  type ConfigureVoiceProfileOutboundOutput,
-  type DeleteVoiceProfileInboundOutput,
-  type DeleteVoiceProfileOutboundOutput,
-  type GetDefaultVoiceProfileOutput,
-  type GetVoiceLineProfileAssignmentOutput,
-  type GetVoiceProfileOutput,
-  type ListVoiceProfilesOutput,
-  type ReplaceVoiceProfileInboundOutput,
-  type RotateVoiceProfileOutboundCredentialOutput,
-  TransportError,
-  type UpdateVoiceProfileInboundOutput,
-  type UpdateVoiceProfileOutboundAuthenticationOutput
-} from '@photon-ai/api'
+import { ApiError, TransportError } from '@photon-ai/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type {
+  BatchUpdateVoiceLineProfileAssignmentsOutput,
+  ConfigureVoiceProfileOutboundOutput,
+  DeleteVoiceProfileInboundOutput,
+  DeleteVoiceProfileOutboundOutput,
+  GetDefaultVoiceProfileOutput,
+  GetVoiceLineProfileAssignmentOutput,
+  GetVoiceProfileOutput,
+  ListVoiceProfilesOutput,
+  ReplaceVoiceProfileInboundOutput,
+  RotateVoiceProfileOutboundCredentialOutput,
+  UpdateVoiceProfileInboundOutput,
+  UpdateVoiceProfileOutboundAuthenticationOutput
+} from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'

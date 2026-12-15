@@ -1,13 +1,15 @@
-import {
-  type Photon,
-  type RequestOptions,
-  TransportError
-} from '@photon-ai/api'
+import { type RequestOptions, TransportError } from '@photon-ai/api'
+import type { Photon } from '#sdk-operations'
 import type { ApiFetch } from '../app/photon-transport.ts'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import type { PollClock } from '../auth/device-flow.ts'
+import { copyCliError } from '../core/errors.ts'
 import { type PollUntilSettledOptions, pollUntilSettled } from '../core/poll.ts'
-import { normalizeSdkError, responseApiError } from '../core/sdk-error.ts'
+import {
+  apiProblemError,
+  normalizeSdkError,
+  responseApiError
+} from '../core/sdk-error.ts'
 
 interface ApiServiceOptions {
   /** The same client without the sign-in. */
@@ -106,11 +108,19 @@ export class ApiService {
       }
       const body = new Uint8Array(await response.arrayBuffer())
       if (!response.ok) {
-        throw responseApiError(
+        const error = responseApiError(
           response,
           new TextDecoder().decode(body),
           operationId
         )
+        const apiVersionHeader = new Headers(init.headers).get('Photon-Version')
+        if (
+          apiVersionHeader !== null &&
+          (response.status === 400 || response.status === 410)
+        ) {
+          throw copyCliError(apiProblemError(error), { apiVersionHeader })
+        }
+        throw error
       }
       return {
         body,

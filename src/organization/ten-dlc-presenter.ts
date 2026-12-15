@@ -4,7 +4,7 @@ import type {
   ListTenDlcBrandsOutput,
   TriggerTenDlcBrandOtpOutput,
   VerifyTenDlcBrandOtpOutput
-} from '@photon-ai/api'
+} from '#sdk-operations'
 import type { CliOutput } from '../core/output.ts'
 import { detail, inertLine, table } from '../core/presenter.ts'
 import { tenDlcStatus as displayStatus } from './ten-dlc-otp-presenter.ts'

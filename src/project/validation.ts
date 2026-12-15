@@ -8,10 +8,12 @@ import { shellArgument } from '../core/presenter.ts'
 import {
   boundedText,
   invalidInput,
+  validateCalendarDate,
   validateOpaqueToken,
   validatePersonName
 } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
+import type { OperationIntent } from '../operation/types.ts'
 import {
   type ApiKeyPermission,
   validateApiKeyPermissions,
@@ -22,11 +24,7 @@ import type {
   ApiKeyChanges,
   ProjectChanges,
   ProjectFilters,
-  SharedLineAssignmentInput,
-  WebhookDestinationChanges,
-  WebhookDestinationCreateInput,
-  WebhookDestinationStatus,
-  WebhookEnabledEvents
+  SharedLineAssignmentInput
 } from './service.ts'
 
 const BILLING_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u
@@ -45,7 +43,6 @@ const MAX_WEBHOOK_EVENTS = 256
 const MAX_WEBHOOK_URL_LENGTH = 2048
 const MAX_WEBHOOK_ROTATION_OVERLAP_SECONDS = 7 * 24 * 60 * 60
 const RFC3339_TIMESTAMP = z.iso.datetime({ offset: true })
-const WEBHOOK_API_VERSION = z.iso.date()
 const WHITESPACE_PATTERN = /\s/u
 
 export const isValidIdentifierText = (value: string): boolean => {
@@ -107,16 +104,6 @@ export const validateApiKeyId = (
 export const validateWebhookDestinationId = (value: string): string =>
   validateId('webhookDestination', value, 'Webhook destination ID')
 
-export const validateWebhookApiVersion = (value: string): string => {
-  const apiVersion = boundedText(value, 'Webhook API version', 10)
-  if (!WEBHOOK_API_VERSION.safeParse(apiVersion).success) {
-    throw invalidInput(
-      'Webhook API version must be a valid calendar date in YYYY-MM-DD format.'
-    )
-  }
-  return apiVersion
-}
-
 const validateWebhookUrl = (value: string): string => {
   const input = boundedText(value, 'Webhook URL', MAX_WEBHOOK_URL_LENGTH)
   if (!URL.canParse(input)) {
@@ -145,7 +132,7 @@ const validateWebhookEvents = (
   events: string[] | undefined,
   allEvents: boolean,
   required: boolean
-): WebhookEnabledEvents | undefined => {
+): string[] | undefined => {
   const hasEvents = events !== undefined && events.length > 0
   if (allEvents && hasEvents) {
     throw invalidInput('Pass either --event or --all-events, not both.')
@@ -185,6 +172,12 @@ const validateWebhookEvents = (
   return [...uniqueEvents].sort()
 }
 
+type ValidatedWebhookChanges = Extract<
+  OperationIntent,
+  { kind: 'webhook-destination.update' }
+>['changes']
+type WebhookDestinationStatus = NonNullable<ValidatedWebhookChanges['status']>
+
 export const validateWebhookDestinationCreateInput = (input: {
   allEvents: boolean
   apiVersion: string
@@ -193,7 +186,7 @@ export const validateWebhookDestinationCreateInput = (input: {
   name: string
   status: WebhookDestinationStatus
   url: string
-}): WebhookDestinationCreateInput => {
+}) => {
   const enabledEvents = validateWebhookEvents(
     input.events,
     input.allEvents,
@@ -203,7 +196,7 @@ export const validateWebhookDestinationCreateInput = (input: {
     throw invalidInput('Pass at least one --event or use --all-events.')
   }
   return {
-    apiVersion: validateWebhookApiVersion(input.apiVersion),
+    apiVersion: validateCalendarDate(input.apiVersion, 'Webhook API version'),
     ...(input.description === undefined
       ? {}
       : {
@@ -220,15 +213,20 @@ export const validateWebhookDestinationCreateInput = (input: {
   }
 }
 
-export const validateWebhookDestinationChanges = (input: {
-  allEvents: boolean
-  clearDescription: boolean
-  description?: string
-  events?: string[]
-  name?: string
-  status?: WebhookDestinationStatus
-  url?: string
-}): WebhookDestinationChanges => {
+// `checked` holds changes a caller has checked already, such as those of a
+// flag only its build has.
+export const validateWebhookDestinationChanges = (
+  input: {
+    allEvents: boolean
+    clearDescription: boolean
+    description?: string
+    events?: string[]
+    name?: string
+    status?: WebhookDestinationStatus
+    url?: string
+  },
+  checked: ValidatedWebhookChanges = {}
+): ValidatedWebhookChanges => {
   if (input.clearDescription && input.description !== undefined) {
     throw invalidInput(
       'Pass either --description or --clear-description, not both.'
@@ -239,7 +237,7 @@ export const validateWebhookDestinationChanges = (input: {
     input.allEvents,
     false
   )
-  const changes: WebhookDestinationChanges = {}
+  const changes = { ...checked }
   if (input.clearDescription) {
     changes.description = null
   } else if (input.description !== undefined) {

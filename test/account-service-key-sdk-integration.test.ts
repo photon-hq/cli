@@ -9,14 +9,14 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   CreateAccountServiceKeyOutput,
   DeviceTokenOutput,
   GetAccountOutput,
   ListAccountServiceKeysOutput,
   RevokeAccountServiceKeyOutput
-} from '@photon-ai/api'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+} from '#sdk-operations'
 import { parseAccountServiceKey } from '../src/auth/account-service-key.ts'
 import { AuthRepository } from '../src/auth/storage/repository.ts'
 import type { DeviceAuthScope } from '../src/auth/types.ts'

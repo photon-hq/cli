@@ -1,7 +1,7 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { ListTenDlcCampaignReviewHistoryOutput } from '@photon-ai/api'
 import { afterEach, describe, expect, test } from 'vitest'
+import type { ListTenDlcCampaignReviewHistoryOutput } from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
@@ -11,13 +11,14 @@ import {
   createAuthenticatedConfig,
   TEST_NOW
 } from './project-test-support.ts'
+import { tenDlcSegment } from './target-support.ts'
 
 // org 10dlc campaign review-history list, generated from the contract,
 // against a local API that serves a campaign's review history in pages.
 
 const organizationId = 'pho_org_00000000000000000000000001'
 const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
-const HISTORY = `/v1/organizations/${organizationId}/10dlc/campaigns/${campaignId}/review-history`
+const HISTORY = `/v1/organizations/${organizationId}/${tenDlcSegment}/campaigns/${campaignId}/review-history`
 const servers: ReturnType<typeof createServer>[] = []
 
 type ReviewChange = Declared<

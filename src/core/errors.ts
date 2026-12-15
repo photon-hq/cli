@@ -32,6 +32,7 @@ export interface NextStep {
 export type ProblemDetails = Readonly<Record<string, JsonDiagnosticValue>>
 
 export interface CliErrorOptions {
+  apiVersionHeader?: string | undefined
   cause?: unknown | undefined
   debugSafe?: boolean | undefined
   detail?: string | undefined
@@ -56,6 +57,7 @@ export interface CliErrorOptions {
 }
 
 export class CliError extends Error {
+  readonly apiVersionHeader: string | undefined
   readonly code: string
   readonly debugSafe: boolean
   readonly detail: string | undefined
@@ -81,6 +83,7 @@ export class CliError extends Error {
   constructor(code: string, message: string, options: CliErrorOptions = {}) {
     super(message, { cause: options.cause })
     this.name = 'CliError'
+    this.apiVersionHeader = options.apiVersionHeader
     this.code = code
     this.debugSafe = options.debugSafe ?? true
     this.detail = options.detail
@@ -169,6 +172,7 @@ export const copyCliError = (
   message = error.message
 ): CliError => {
   const copied = new CliError(error.code, message, {
+    apiVersionHeader: error.apiVersionHeader,
     cause: error.cause,
     debugSafe: error.debugSafe,
     detail: error.detail,

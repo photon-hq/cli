@@ -8,3 +8,11 @@ import { BUILD_CONFIG } from '../src/build-config.ts'
  * release runs only when this is true.
  */
 export const stagingTarget = BUILD_CONFIG.environment === 'staging'
+
+export const tenDlcOrganizationField = stagingTarget
+  ? 'organizationId'
+  : 'organization_id'
+export const tenDlcSegment = stagingTarget ? 'ten-dlc' : '10dlc'
+export const otpVerification = stagingTarget
+  ? ({ method: 'POST', suffix: '/verify' } as const)
+  : ({ method: 'PUT', suffix: '' } as const)

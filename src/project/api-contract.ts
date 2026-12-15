@@ -1,10 +1,11 @@
-import type { CreateProjectApiKeyInput } from '@photon-ai/api'
 import { z } from 'zod'
+import type { CreateProjectApiKeyInput } from '#sdk-operations'
 import { invalidInput } from '../core/validation.ts'
 
 export const API_KEY_PERMISSIONS = [
   'insights:read',
   'insights:write',
+  'models:use',
   'platforms:read',
   'platforms:write',
   'project:read',
