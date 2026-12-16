@@ -9,6 +9,7 @@ import type {
   RotateWebhookSigningSecretOutput,
   UpdateWebhookDestinationOutput
 } from '#sdk-operations'
+import { CreateWebhookDestinationOutputSchema } from '#sdk-operations'
 import { CliError } from '../core/errors.ts'
 import type { CliOutput } from '../core/output.ts'
 import { detail } from '../core/presenter.ts'
@@ -21,7 +22,7 @@ type ApiKeyResource =
   | NonNullable<ListProjectApiKeysOutput>['apiKeys'][number]
   | RevokeProjectApiKeyOutput
 type WebhookDestinationResource =
-  | CreateWebhookDestinationOutput['destination']
+  | CreateWebhookDestinationOutput
   | DeleteWebhookDestinationOutput
   | NonNullable<GetWebhookDestinationOutput>
   | NonNullable<ListWebhookDestinationsOutput>['destinations'][number]
@@ -187,20 +188,19 @@ const isSafeWebhookSigningSecret = (value: unknown): value is string => {
   )
 }
 
-/**
- * A create or rotate response as Photon sent it, once its signing secret is
- * safe to show. `destination` is the destination whose secret it is, and
- * `minted` what the request did to the secret.
- */
 export const withSafeWebhookSigningSecret = <
   Result extends { signingSecret: null | string }
 >(
-  result: Result,
-  destination: { destinationId: string; projectId: string },
-  minted: 'created' | 'rotated'
+  ...[minted, result, rotation]:
+    | ['created', Result & { id: string; projectId: string }]
+    | ['rotated', Result, { destinationId: string; projectId: string }]
 ): Result & { signingSecret: string } => {
   const { signingSecret } = result
   if (signingSecret === null) {
+    const { id, projectId } =
+      minted === 'created'
+        ? result
+        : { id: rotation.destinationId, projectId: rotation.projectId }
     throw new CliError(
       'WEBHOOK_SIGNING_SECRET_NOT_DELIVERED',
       'Photon did not return the webhook signing secret.',
@@ -212,7 +212,7 @@ export const withSafeWebhookSigningSecret = <
         next: [
           {
             description: 'Replace it',
-            run: `${CLI_NAME} project webhook rotate-secret ${destination.destinationId} --project ${destination.projectId}`
+            run: `${CLI_NAME} project webhook rotate-secret ${id} --project ${projectId}`
           }
         ]
       }
@@ -240,44 +240,12 @@ export const withSafeWebhookSigningSecret = <
 export const WEBHOOK_SIGNING_SECRET_WARNING =
   'Save this webhook signing secret now. It cannot be retrieved again.'
 
-const isWebhookDestination = (
-  value: unknown
-): value is NonNullable<GetWebhookDestinationOutput> =>
-  typeof value === 'object' &&
-  value !== null &&
-  'apiVersion' in value &&
-  typeof value.apiVersion === 'string' &&
-  'createdAt' in value &&
-  typeof value.createdAt === 'string' &&
-  'deletedAt' in value &&
-  nullableString(value.deletedAt) &&
-  'description' in value &&
-  nullableString(value.description) &&
-  'destinationId' in value &&
-  typeof value.destinationId === 'string' &&
-  'enabledEvents' in value &&
-  Array.isArray(value.enabledEvents) &&
-  value.enabledEvents.every((event) => typeof event === 'string') &&
-  'name' in value &&
-  typeof value.name === 'string' &&
-  'projectId' in value &&
-  typeof value.projectId === 'string' &&
-  'status' in value &&
-  typeof value.status === 'string' &&
-  'updatedAt' in value &&
-  typeof value.updatedAt === 'string' &&
-  'url' in value &&
-  typeof value.url === 'string'
-
 export const isWebhookDestinationCreationResult = (
   value: unknown
-): value is CreateWebhookDestinationOutput =>
-  typeof value === 'object' &&
-  value !== null &&
-  'destination' in value &&
-  isWebhookDestination(value.destination) &&
-  'signingSecret' in value &&
-  isSafeWebhookSigningSecret(value.signingSecret)
+): value is CreateWebhookDestinationOutput => {
+  const result = CreateWebhookDestinationOutputSchema.safeParse(value)
+  return result.success && isSafeWebhookSigningSecret(result.data.signingSecret)
+}
 
 export const isWebhookSigningSecretRotationResult = (
   value: unknown
@@ -296,7 +264,7 @@ export const webhookDestinationDetails = (
 ): string[] =>
   detail(output, heading, [
     { label: 'Name', value: destination.name },
-    { label: 'ID', value: destination.destinationId },
+    { label: 'ID', value: destination.id },
     { label: 'Project', value: destination.projectId },
     { label: 'Status', value: destination.status },
     { label: 'URL', value: destination.url },
@@ -313,7 +281,7 @@ export const webhookDestinationCreationDetails = (
   result: CreateWebhookDestinationOutput,
   heading = 'Created webhook destination'
 ): string[] => [
-  ...webhookDestinationDetails(output, result.destination, heading),
+  ...webhookDestinationDetails(output, result, heading),
   ...detail(output, 'One-time signing secret', [
     { label: 'Signing secret', value: result.signingSecret }
   ])

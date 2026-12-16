@@ -31,7 +31,7 @@ export const getSpaceParticipant = generatedCommand({
   "operationId": "getSpaceParticipant",
   "options": [],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

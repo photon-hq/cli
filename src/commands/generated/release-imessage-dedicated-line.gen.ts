@@ -36,6 +36,7 @@ export const releaseImessageDedicatedLine = generatedCommand({
       ]
     },
     "confirm": true,
+    "deletes": true,
     "journal": "natural",
     "line": "resourceId",
     "removalFee": true

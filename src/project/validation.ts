@@ -213,20 +213,16 @@ export const validateWebhookDestinationCreateInput = (input: {
   }
 }
 
-// `checked` holds changes a caller has checked already, such as those of a
-// flag only its build has.
-export const validateWebhookDestinationChanges = (
-  input: {
-    allEvents: boolean
-    clearDescription: boolean
-    description?: string
-    events?: string[]
-    name?: string
-    status?: WebhookDestinationStatus
-    url?: string
-  },
-  checked: ValidatedWebhookChanges = {}
-): ValidatedWebhookChanges => {
+export const validateWebhookDestinationChanges = (input: {
+  allEvents: boolean
+  apiVersion?: string
+  clearDescription: boolean
+  description?: string
+  events?: string[]
+  name?: string
+  status?: WebhookDestinationStatus
+  url?: string
+}): ValidatedWebhookChanges => {
   if (input.clearDescription && input.description !== undefined) {
     throw invalidInput(
       'Pass either --description or --clear-description, not both.'
@@ -237,7 +233,13 @@ export const validateWebhookDestinationChanges = (
     input.allEvents,
     false
   )
-  const changes = { ...checked }
+  const changes: ValidatedWebhookChanges = {}
+  if (input.apiVersion !== undefined) {
+    changes.apiVersion = validateCalendarDate(
+      input.apiVersion,
+      'Webhook API version'
+    )
+  }
   if (input.clearDescription) {
     changes.description = null
   } else if (input.description !== undefined) {

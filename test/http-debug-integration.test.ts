@@ -13,7 +13,7 @@ import type {
 } from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, SHARED_PAYMENT_TOKEN } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
   collector,
@@ -326,7 +326,8 @@ describe('CLI HTTP debug integration', () => {
         response,
         {
           cardOnFile: false,
-          paymentMethod: null
+          paymentMethod: null,
+          ...SHARED_PAYMENT_TOKEN
         } satisfies Declared<GetOrganizationPaymentMethodOutput>,
         200,
         { 'x-request-id': 'request_retry_3' }
@@ -363,7 +364,8 @@ describe('CLI HTTP debug integration', () => {
 
     expect(JSON.parse(stdout.value())).toEqual({
       cardOnFile: false,
-      paymentMethod: null
+      paymentMethod: null,
+      ...SHARED_PAYMENT_TOKEN
     })
     const debug = JSON.parse(stderr.value()) as {
       debug: {

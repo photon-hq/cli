@@ -34,6 +34,7 @@ import {
   type Declared,
   type GoldenCase,
   printsResponse,
+  SHARED_PAYMENT_TOKEN,
   withNewField
 } from './support.ts'
 
@@ -227,7 +228,8 @@ const paymentStatus = {
     last4: '4242'
   } satisfies NonNullable<
     Declared<GetOrganizationPaymentMethodOutput>['paymentMethod']
-  >)
+  >),
+  ...SHARED_PAYMENT_TOKEN
 } satisfies Declared<GetOrganizationPaymentMethodOutput>
 
 const checkout = withNewField({

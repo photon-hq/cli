@@ -36,6 +36,7 @@ export const releaseWhatsappDedicatedLine = generatedCommand({
       ]
     },
     "confirm": true,
+    "deletes": true,
     "journal": "natural",
     "line": "resourceId"
   },

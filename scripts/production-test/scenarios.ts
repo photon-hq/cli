@@ -1,5 +1,4 @@
 import { crc32, deflateSync } from 'node:zlib'
-import { WEBHOOK_VERSION_FIELD } from '../../src/sdk-version.ts'
 import {
   API_TOKEN_VARIABLE,
   type Output,
@@ -425,10 +424,12 @@ const organization: Scenario = {
     await context.photon(['org', 'service-identity', 'list'])
     await context.photon(['org', 'service-identity', 'permission', 'list'])
     // A new organization has no 10DLC brands or campaigns, and the use-case
-    // catalog is built into the service.
+    // catalog is built into the service. Every organization has campaign
+    // fees.
     await context.photon(['org', '10dlc', 'brand', 'list'])
     await context.photon(['org', '10dlc', 'campaign', 'list'])
     await context.photon(['org', '10dlc', 'campaign', 'use-case', 'list'])
+    await context.photon(['org', '10dlc', 'campaign', 'fees', 'view'])
     // A preview prices a change without making it.
     await context.photon([
       'org',
@@ -697,9 +698,8 @@ const webhooks = async (
     versions,
     'a selectable API version',
     (json) =>
-      listAt(json, 'apiVersions').find(
-        ({ selectable }) => selectable === true
-      )?.[WEBHOOK_VERSION_FIELD]
+      listAt(json, 'apiVersions').find(({ selectable }) => selectable === true)
+        ?.apiVersion
   )
   const catalog = await context.photon(
     webhook('event-type', 'list', '--api-version', apiVersion)
@@ -763,14 +763,14 @@ const webhooks = async (
       '--yes'
     )
   )
-  const destinationId = context.value(created, 'destination.destinationId')
+  const destinationId = context.value(created, 'id')
   context.defer(webhook('delete', destinationId, '--yes'))
   await context.photon(webhook('view', destinationId))
   const listed = await context.photon(webhook('list'))
   context.check(
     listed,
     'the new destination is listed',
-    lists('destinations', 'destinationId', destinationId)
+    lists('destinations', 'id', destinationId)
   )
   const renamed = context.name('webhook-renamed')
   const edited = await context.photon(
@@ -780,6 +780,26 @@ const webhooks = async (
     edited,
     'the destination has its new name',
     (json) => fieldOf(json, 'name') === renamed
+  )
+  // A disabled destination takes another API version: a second selectable
+  // one when the catalog lists one, else the one it has.
+  const movedVersion = context.select(
+    versions,
+    'an API version to move the destination to',
+    (json) => {
+      const dates = listAt(json, 'apiVersions')
+        .filter(({ selectable }) => selectable === true)
+        .map((version) => version.apiVersion)
+      return dates.find((date) => date !== apiVersion) ?? apiVersion
+    }
+  )
+  const versioned = await context.photon(
+    webhook('edit', destinationId, '--api-version', movedVersion, '--yes')
+  )
+  context.check(
+    versioned,
+    'the destination has the API version it was given',
+    (json) => fieldOf(json, 'apiVersion') === movedVersion
   )
   await context.photon(webhook('rotate-secret', destinationId, '--yes'))
 }
@@ -934,6 +954,7 @@ const platformReads = async (
     ['email', 'list'],
     ['imessage', 'list'],
     ['imessage', 'view'],
+    ['imessage', 'profile-sharing', 'view'],
     ['imessage', 'assignment', 'list'],
     ['sms', 'list'],
     ['telegram', 'list'],

@@ -331,7 +331,12 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
     queryEvents: { flags: { parameters: 'param' } }
   },
   'project message send': {
-    createOrGetSpace: { flags: { participantIds: ['sender-id', 'to'] } },
+    createOrGetSpace: {
+      flags: { participantIds: ['sender-id', 'to'] },
+      withoutFlag: {
+        name: 'A name for a new group Space, and send finds or creates a direct Space with the one recipient --to names, where Photon rejects a name.'
+      }
+    },
     createOrGetUser: { flags: { handle: 'to' } },
     sendMessage: {
       withoutFlag: {
@@ -375,7 +380,11 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
     }
   },
   'project platform voice profile create': {
-    createDefaultVoiceProfile: { withoutFlag: { protocol: PROTOCOL } },
+    createDefaultVoiceProfile: {
+      withoutFlag: { protocol: PROTOCOL },
+      withoutQuestion:
+        "It only creates: Photon makes the project's default Voice profile, with no inbound or outbound delivery, when the project has none, and changes nothing when it has one (200 for the same settings, 409 VOICE_DEFAULT_PROFILE_EXISTS for others). The contract marks it destructive because a default can't be deleted afterwards, not because the request removes or overwrites anything, and voice profile edit default still changes its settings. A create doesn't ask, as voice profile create without --default doesn't, and the same request didn't ask while it was a PUT."
+    },
     createVoiceProfile: { withoutFlag: { protocol: PROTOCOL } }
   },
   'project platform voice profile delete': { deleteVoiceProfile: {} },

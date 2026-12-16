@@ -98,7 +98,7 @@ export const sendToHandle = async (
   wait: boolean,
   updateRemoteOperationId: (operationId: string) => Promise<void>
 ): Promise<Fields> => {
-  const path = { id: intent.projectId }
+  const path = { projectId: intent.projectId }
   const { platform, senderId } = intent
   const user = await sendWrite(
     api,

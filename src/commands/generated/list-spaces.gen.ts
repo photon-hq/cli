@@ -146,7 +146,7 @@ export const listSpaces = generatedCommand({
     "maximumPageSize": 100
   },
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

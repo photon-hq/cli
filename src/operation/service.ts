@@ -304,15 +304,35 @@ const isTerminalClientFailure = (error: CliError): boolean =>
   error.httpStatus < 500 &&
   ![401, 408, 409, 425, 429].includes(error.httpStatus)
 
+// A generated DELETE that Photon answers with 404 found nothing to delete,
+// unless the 404 came after the journal recorded the remote operation a 202's
+// Location names: then it comes from following that operation, and says
+// nothing about what the DELETE deletes.
+const foundNothingToDelete = (
+  intent: OperationIntent,
+  error: unknown,
+  accepted: boolean
+): boolean =>
+  intent.kind === 'generated' &&
+  intent.deletes === true &&
+  !accepted &&
+  error instanceof CliError &&
+  error.httpStatus === 404
+
+// A natural write's 404 is replayable when it may mean an earlier attempt
+// removed the resource. A generated DELETE's first attempt that found nothing
+// to delete isn't: its replay could only find nothing again.
 const canReplayFailure = (
   record: OperationRecord,
   status: OperationStatus,
-  error: CliError
+  error: CliError,
+  nothingToDelete: boolean
 ): boolean => {
   const policy = record.replayPolicy
   if (
     policy === 'natural' &&
     error.httpStatus === 404 &&
+    !nothingToDelete &&
     operationDefinition(record.intent).notFoundIsFinal !== true
   ) {
     return true
@@ -978,6 +998,27 @@ export class OperationService {
     )
   }
 
+  /**
+   * Sends a write that changes nothing Photon keeps, such as a ping, without
+   * a journal record: a failure leaves nothing to check or replay.
+   */
+  async unrecorded<Result>(
+    intent: OperationIntent,
+    action: (context: OperationExecutionContext) => Promise<Result>
+  ): Promise<OperationExecution<Result>> {
+    this.#beforeWrite(intent)
+    try {
+      return {
+        result: await action({
+          updateIntent: async () => undefined,
+          updateRemoteOperationId: async () => undefined
+        })
+      }
+    } catch (error) {
+      throw normalizeCliError(error)
+    }
+  }
+
   async executeAwaitingOutput<Result>(
     intent: OperationIntent,
     suppliedIdempotencyKey: string | undefined,
@@ -1188,6 +1229,7 @@ export class OperationService {
     options: OperationExecuteOptions
   ): Promise<OperationExecution<Result> & { operationId?: string }> {
     let record = initialRecord
+    let accepted = false
     const updateIntent = async (nextIntent: OperationIntent): Promise<void> => {
       if (nextIntent.kind !== record.intent.kind) {
         throw new CliError(
@@ -1206,6 +1248,7 @@ export class OperationService {
     const updateRemoteOperationId = async (
       remoteOperationId: string
     ): Promise<void> => {
+      accepted = true
       record = await this.#recordRemoteOperationId(record, remoteOperationId)
     }
 
@@ -1231,7 +1274,12 @@ export class OperationService {
       await this.#cleanup(record.operationId)
       return { result }
     } catch (error) {
-      throw await this.#recordFailure(record, error, options)
+      throw await this.#recordFailure(
+        record,
+        error,
+        options,
+        foundNothingToDelete(record.intent, error, accepted)
+      )
     }
   }
 
@@ -1735,11 +1783,17 @@ export class OperationService {
   async #recordFailure(
     record: OperationRecord,
     error: unknown,
-    options: OperationExecuteOptions = {}
+    options: OperationExecuteOptions = {},
+    nothingToDelete = false
   ): Promise<CliError> {
     const normalized = normalizeCliError(error)
     const status = statusForFailure(normalized)
-    const replayable = canReplayFailure(record, status, normalized)
+    const replayable = canReplayFailure(
+      record,
+      status,
+      normalized,
+      nothingToDelete
+    )
     if (!shouldRetainFailure(normalized, status, replayable)) {
       await this.#cleanup(record.operationId)
       return copyCliError(normalized, {
@@ -1951,6 +2005,32 @@ export class OperationService {
     )
   }
 
+  // Sends a recorded generated write again, for a replay or a rerun that
+  // continues it. A DELETE that finds nothing to delete is done, with the
+  // empty result a 204 would have given: an earlier attempt deleted it.
+  async #resendGenerated(
+    intent: GeneratedIntent,
+    idempotencyKey: string | undefined,
+    updateRemoteOperationId: (operationId: string) => Promise<void>
+  ): Promise<object> {
+    let accepted = false
+    try {
+      return await this.#generated(
+        intent,
+        idempotencyKey,
+        async (remoteOperationId) => {
+          accepted = true
+          await updateRemoteOperationId(remoteOperationId)
+        }
+      )
+    } catch (error) {
+      if (foundNothingToDelete(intent, error, accepted)) {
+        return {}
+      }
+      throw error
+    }
+  }
+
   // Internal-only, generated and `photon api` writes, and message sends, are
   // sent by their own modules.
   async #dispatchDelegated(
@@ -1971,7 +2051,7 @@ export class OperationService {
       return await this.#api(intent, record.idempotencyKey)
     }
     if (intent.kind === 'generated') {
-      return await this.#generated(
+      return await this.#resendGenerated(
         intent,
         record.idempotencyKey,
         updateRemoteOperationId
@@ -2158,11 +2238,7 @@ export class OperationService {
           },
           requiredIdempotencyKey(record)
         )
-        return withSafeWebhookSigningSecret(
-          created,
-          created.destination,
-          'created'
-        )
+        return withSafeWebhookSigningSecret('created', created)
       }
       case 'webhook-destination.delete':
         return await this.#projects.deleteWebhookDestination(
@@ -2183,14 +2259,14 @@ export class OperationService {
         )
       case 'webhook-signing-secret.rotate':
         return withSafeWebhookSigningSecret(
+          'rotated',
           await this.#projects.rotateWebhookSigningSecret(
             intent.projectId,
             intent.destinationId,
             intent.overlapSeconds,
             requiredIdempotencyKey(record)
           ),
-          intent,
-          'rotated'
+          intent
         )
       default:
         return

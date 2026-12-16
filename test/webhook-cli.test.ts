@@ -10,12 +10,12 @@ import type {
   ListWebhookEventTypesOutput,
   RotateWebhookSigningSecretOutput
 } from '#sdk-operations'
-import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
+import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { ProjectScope } from '../src/project/service.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, webhookStatus } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   asProjectScope,
@@ -28,7 +28,6 @@ import {
   TEST_NOW,
   unusedDeviceScope
 } from './project-test-support.ts'
-import { stagingTarget } from './target-support.ts'
 import { catalogMetadata } from './webhook-catalog.ts'
 
 const timestamp = '2026-07-31T18:00:00.000Z'
@@ -38,31 +37,38 @@ const rotatedSigningSecret = `whsec_${Buffer.alloc(32, 9).toString('base64')}`
 
 type WebhookDestination = Declared<NonNullable<GetWebhookDestinationOutput>>
 
-const webhookDestination = (overrides: Partial<WebhookDestination> = {}) => ({
+type DestinationOverrides = Partial<
+  Omit<WebhookDestination, 'disabledReason' | 'status'>
+> & { readonly status?: string }
+
+const webhookDestination = ({
+  status = 'enabled',
+  ...overrides
+}: DestinationOverrides = {}) => ({
   ...({
     apiVersion: '2026-07-01',
     createdAt: timestamp,
     deletedAt: null,
     description: 'Production messages',
-    destinationId,
     enabledEvents: ['message.created'],
+    id: destinationId,
     name: 'Production hook',
     projectId: 'pho_prj_00000000000000000000000001',
-    status: 'enabled',
     updatedAt: timestamp,
     url: 'https://hooks.example.test/deliver',
-    ...overrides
+    ...overrides,
+    ...webhookStatus(status)
   } satisfies Declared<NonNullable<GetWebhookDestinationOutput>>),
   futureField: 'from-a-newer-api'
 })
 
 const apiVersion = {
   ...({
+    apiVersion: '2026-07-01',
     retirement: null,
     selectable: true,
     status: 'latest',
-    successor: null,
-    [WEBHOOK_VERSION_FIELD]: '2026-07-01'
+    successor: null
   } satisfies Declared<
     NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
   >),
@@ -97,7 +103,7 @@ const webhookScope = () => {
     ProjectScope['createWebhookDestination']
   >((input) =>
     Promise.resolve({
-      destination: webhookDestination({
+      ...webhookDestination({
         apiVersion: input.body.apiVersion,
         description: input.body.description ?? null,
         enabledEvents: input.body.enabledEvents,
@@ -202,6 +208,8 @@ describe('project webhook CLI', () => {
     expect(help).toContain('api-version')
     expect(help).toContain('event-type')
     expect(help).toContain('rotate-secret')
+    const createHelp = await printed(['project', 'webhook', 'create', '--help'])
+    expect(createHelp).toContain('"id":"pho_whd_')
 
     const authenticated = await createAuthenticatedConfig()
     const { scope } = webhookScope()
@@ -228,6 +236,7 @@ describe('project webhook CLI', () => {
     expect(stderr.value()).toBe('')
     expect(stdout.value()).toContain('NAME')
     expect(stdout.value()).toContain('DESTINATION ID')
+    expect(stdout.value()).toContain(destinationId)
     expect(stdout.value()).toContain('STATUS')
     expect(stdout.value()).toContain('API VERSION')
     expect(stdout.value()).toContain('URL')
@@ -287,12 +296,12 @@ describe('project webhook CLI', () => {
       ...catalogMetadata,
       apiVersions: [
         {
+          apiVersion: '2026-07-01',
           futureField: 'from-a-newer-api',
           retirement: null,
           selectable: true,
           status: 'latest',
-          successor: null,
-          [WEBHOOK_VERSION_FIELD]: '2026-07-01'
+          successor: null
         }
       ]
     })
@@ -364,21 +373,19 @@ describe('project webhook CLI', () => {
 
     expect(result.exitCodes).toEqual([])
     expect(JSON.parse(result.stdout)).toEqual({
-      destination: {
-        apiVersion: '2026-07-01',
-        createdAt: timestamp,
-        deletedAt: null,
-        description: 'Production messages',
-        destinationId,
-        enabledEvents: ['message.created', 'message.updated'],
-        futureField: 'from-a-newer-api',
-        name: 'Production hook',
-        projectId: 'pho_prj_00000000000000000000000001',
-        status: 'enabled',
-        updatedAt: timestamp,
-        url: 'https://hooks.example.test/deliver'
-      },
-      signingSecret
+      apiVersion: '2026-07-01',
+      createdAt: timestamp,
+      deletedAt: null,
+      description: 'Production messages',
+      enabledEvents: ['message.created', 'message.updated'],
+      futureField: 'from-a-newer-api',
+      id: destinationId,
+      name: 'Production hook',
+      projectId: 'pho_prj_00000000000000000000000001',
+      signingSecret,
+      status: 'enabled',
+      updatedAt: timestamp,
+      url: 'https://hooks.example.test/deliver'
     })
     expect(result.stderr).toContain('cannot be retrieved again')
     expect(result.stderr).not.toContain(signingSecret)
@@ -409,7 +416,7 @@ describe('project webhook CLI', () => {
       ProjectScope['createWebhookDestination']
     >(() =>
       Promise.resolve({
-        destination: webhookDestination(),
+        ...webhookDestination(),
         signingSecret: unsafeSecret
       } satisfies Declared<CreateWebhookDestinationOutput>)
     )
@@ -603,8 +610,9 @@ describe('project webhook CLI', () => {
     ])
     expect(JSON.parse(edited.stdout)).toMatchObject({
       description: null,
-      destinationId,
+      disabledReason: { code: 'turned_off' },
       enabledEvents: ['message.updated'],
+      id: destinationId,
       status: 'disabled'
     })
     expect(spies.updateWebhookDestination).toHaveBeenCalledWith(
@@ -848,7 +856,7 @@ describe('project webhook CLI', () => {
         operationId: operation.operationId,
         status: 'resolved'
       },
-      result: { signingSecret }
+      result: { id: destinationId, signingSecret }
     })
     expect(JSON.parse(replayed.stdout).result).toEqual(
       await spies.createWebhookDestination.mock.results.at(1)?.value
@@ -1043,7 +1051,7 @@ describe('project webhook CLI', () => {
     expect(replayed.stdout.split(signingSecret)).toHaveLength(2)
     expect(JSON.parse(replayed.stdout)).toMatchObject({
       operation: { kind: 'webhook-destination.create', status: 'resolved' },
-      result: { signingSecret }
+      result: { id: destinationId, signingSecret }
     })
     expect(spies.createWebhookDestination).toHaveBeenCalledTimes(3)
     expect(spies.createWebhookDestination.mock.calls.at(1)?.[0]).toEqual(
@@ -1206,19 +1214,20 @@ describe('project webhook CLI', () => {
     })
   })
 
-  test('has no --api-version on edit in a build whose SDK cannot send it', async ({
-    skip
-  }) => {
-    skip(stagingTarget)
+  test('moves a destination to another API version only after --yes', async () => {
     const authenticated = await createAuthenticatedConfig()
-    const updateWebhookDestination =
-      vi.fn<ProjectScope['updateWebhookDestination']>()
+    const moved = webhookDestination({
+      apiVersion: '2026-09-01',
+      status: 'disabled'
+    })
+    const updateWebhookDestination = vi
+      .fn<ProjectScope['updateWebhookDestination']>()
+      .mockResolvedValue(moved)
     const invoke = cliInvoker(
       authenticated.configDirectory,
       asProjectScope({ updateWebhookDestination })
     )
-
-    const result = await invoke([
+    const args = [
       'project',
       'webhook',
       'edit',
@@ -1229,10 +1238,98 @@ describe('project webhook CLI', () => {
       '2026-09-01',
       '--status',
       'disabled'
-    ])
+    ]
 
-    expect(result.exitCodes).toEqual([2])
-    expect(result.stdout).toContain('Unknown option: --api-version')
+    const unconfirmed = await invoke(args)
+
+    expect(unconfirmed.exitCodes).toEqual([2])
+    expect(JSON.parse(unconfirmed.stdout).error).toMatchObject({
+      code: 'CONFIRMATION_REQUIRED'
+    })
     expect(updateWebhookDestination).not.toHaveBeenCalled()
+
+    const confirmed = await invoke([...args, '--yes'])
+
+    expect(confirmed.exitCodes).toEqual([])
+    expect(JSON.parse(confirmed.stdout)).toEqual(moved)
+    expect(updateWebhookDestination.mock.calls).toEqual([
+      [
+        {
+          body: { apiVersion: '2026-09-01', status: 'disabled' },
+          path: {
+            destinationId,
+            projectId: 'pho_prj_00000000000000000000000001'
+          }
+        },
+        undefined
+      ]
+    ])
+  })
+
+  test('replays an API version change with the version it journaled', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const moved = webhookDestination({
+      apiVersion: '2026-09-01',
+      status: 'enabled'
+    })
+    const updateWebhookDestination = vi
+      .fn<ProjectScope['updateWebhookDestination']>()
+      .mockRejectedValueOnce(
+        new ResponseValidationError('updateWebhookDestination', [], {
+          status: 200
+        })
+      )
+      .mockResolvedValueOnce(moved)
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({ updateWebhookDestination })
+    )
+
+    const failed = await invoke([
+      'project',
+      'webhook',
+      'edit',
+      destinationId,
+      '--project',
+      'pho_prj_00000000000000000000000001',
+      '--api-version',
+      '2026-09-01',
+      '--status',
+      'enabled',
+      '--idempotency-key',
+      'webhook-move',
+      '--yes'
+    ])
+    expect(failed.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    const failure = JSON.parse(failed.stdout) as {
+      error: { operationId: string }
+    }
+    expect(failure).toMatchObject({
+      error: { code: 'API_PROTOCOL_ERROR', replayable: true }
+    })
+
+    const replayed = await invoke([
+      'operation',
+      'replay',
+      failure.error.operationId,
+      '--yes'
+    ])
+    expect(replayed.stderr).toBe('')
+    expect(JSON.parse(replayed.stdout)).toEqual({
+      operation: {
+        kind: 'webhook-destination.update',
+        operationId: failure.error.operationId,
+        status: 'resolved'
+      },
+      result: moved
+    })
+    const request = {
+      body: { apiVersion: '2026-09-01', status: 'enabled' },
+      path: { destinationId, projectId: 'pho_prj_00000000000000000000000001' }
+    }
+    expect(updateWebhookDestination.mock.calls).toEqual([
+      [request, undefined],
+      [request, undefined]
+    ])
   })
 })

@@ -19,6 +19,8 @@ import {
   ListWebhookEgressAddressesOutputSchema,
   type ListWebhookEventTypesOutput,
   ListWebhookEventTypesOutputSchema,
+  type PingWebhookDestinationOutput,
+  PingWebhookDestinationOutputSchema,
   type RetryWebhookDeliveryOutput,
   RetryWebhookDeliveryOutputSchema,
   type RotateWebhookSigningSecretOutput,
@@ -26,12 +28,12 @@ import {
   type UpdateWebhookDestinationOutput,
   UpdateWebhookDestinationOutputSchema
 } from '#sdk-operations'
-import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import { catalogMetadata, retiredStatus } from '../webhook-catalog.ts'
 import {
   type Declared,
   type GoldenCase,
   printsResponse,
+  webhookStatus,
   withNewField
 } from './support.ts'
 
@@ -57,6 +59,12 @@ const egressAddresses = {
   ipAddresses: ['203.0.113.10', '203.0.113.11']
 } satisfies Declared<ListWebhookEgressAddressesOutput>
 
+const ping = {
+  eventId: 'pho_evt_01h455vb4pex5vsknk084sn02q',
+  outcome: 'answered',
+  statusCode: 204
+} satisfies Declared<PingWebhookDestinationOutput>
+
 const retry = {
   destinationId: DESTINATION_ID,
   eventId: EVENT_ID
@@ -67,8 +75,8 @@ const destination = {
   createdAt: '2026-07-31T18:00:00.000Z',
   deletedAt: null,
   description: 'Production messages',
-  destinationId: DESTINATION_ID,
   enabledEvents: ['message.created'],
+  id: DESTINATION_ID,
   name: 'Production hook',
   projectId: PROJECT_ID,
   status: 'enabled',
@@ -82,25 +90,25 @@ const listed = {
     {
       ...destination,
       description: null,
-      destinationId: 'pho_whd_01h455vb4pex5vsknk084sn02r',
       enabledEvents: ['*'],
+      id: 'pho_whd_01h455vb4pex5vsknk084sn02r',
       name: 'Staging hook',
-      status: 'disabled',
-      url: 'https://hooks.example.test/staging'
+      url: 'https://hooks.example.test/staging',
+      ...webhookStatus('disabled')
     }
   ],
   nextPageToken: 'page-2'
 } satisfies Declared<ListWebhookDestinationsOutput>
 
 const created = {
-  destination: withNewField(destination),
+  ...withNewField(destination),
   signingSecret: SIGNING_SECRET
 } satisfies Declared<CreateWebhookDestinationOutput>
 
 const updated = {
   ...destination,
-  status: 'disabled',
-  updatedAt: '2026-08-01T18:00:00.000Z'
+  updatedAt: '2026-08-01T18:00:00.000Z',
+  ...webhookStatus('disabled')
 } satisfies Declared<UpdateWebhookDestinationOutput>
 
 const deleted = {
@@ -115,24 +123,24 @@ const rotated = {
 } satisfies Declared<RotateWebhookSigningSecretOutput>
 
 const latestApiVersion = {
+  apiVersion: '2026-07-01',
   retirement: null,
   selectable: true,
   status: 'latest',
-  successor: null,
-  [WEBHOOK_VERSION_FIELD]: '2026-07-01'
+  successor: null
 } satisfies Declared<
   NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
 >
 
 const retiredApiVersion = {
+  apiVersion: '2026-01-01',
   retirement: {
     migrationGuide: 'https://photon.codes/docs/webhooks/2026-07-01',
     reason: 'Replaced by 2026-07-01.'
   },
   selectable: false,
   status: retiredStatus,
-  successor: '2026-07-01',
-  [WEBHOOK_VERSION_FIELD]: '2026-01-01'
+  successor: '2026-07-01'
 } satisfies Declared<
   NonNullable<ListWebhookApiVersionsOutput>['apiVersions'][number]
 >
@@ -284,7 +292,7 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
       path: `${WEBHOOKS}/api-versions`
     },
     schema: ListWebhookApiVersionsOutputSchema,
-    shows: retiredApiVersion[WEBHOOK_VERSION_FIELD]
+    shows: retiredApiVersion.apiVersion
   }),
   printsResponse({
     args: [...PROJECT, '--api-version', '2026-07-01'],
@@ -324,6 +332,17 @@ export const WEBHOOK_GOLDENS: readonly GoldenCase[] = [
     },
     schema: ListWebhookEgressAddressesOutputSchema,
     shows: 'IP addresses'
+  }),
+  printsResponse({
+    args: [DESTINATION_ID, ...PROJECT, '--yes'],
+    command: 'project webhook ping',
+    route: {
+      body: withNewField(ping),
+      method: 'POST',
+      path: `${DESTINATION}/pings`
+    },
+    schema: PingWebhookDestinationOutputSchema,
+    shows: ping.eventId
   }),
   printsResponse({
     args: [DESTINATION_ID, '--event-id', EVENT_ID, ...PROJECT, '--yes'],

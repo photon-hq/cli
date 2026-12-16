@@ -15,7 +15,11 @@ import type {
 } from '#sdk-operations'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
-import { type Declared, withNewField } from './golden/support.ts'
+import {
+  type Declared,
+  SHARED_PAYMENT_TOKEN,
+  withNewField
+} from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -57,7 +61,8 @@ const paymentMethodStatus = {
     last4: '4242'
   } satisfies NonNullable<
     NonNullable<Declared<GetOrganizationPaymentMethodOutput>>['paymentMethod']
-  >)
+  >),
+  ...SHARED_PAYMENT_TOKEN
 } satisfies Declared<GetOrganizationPaymentMethodOutput>
 
 const readJsonBody = async (request: IncomingMessage): Promise<unknown> => {
@@ -252,7 +257,8 @@ describe('generated account SDK integration', () => {
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      }
+      },
+      ...SHARED_PAYMENT_TOKEN
     })
 
     // org billing isn't a journaled operation, so the CLI sends no key of its

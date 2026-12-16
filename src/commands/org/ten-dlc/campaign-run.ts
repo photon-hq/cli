@@ -28,6 +28,10 @@ import {
   validateTenDlcCampaignPagination,
   validateTenDlcCampaignUpdate
 } from '../../../organization/ten-dlc-campaign-validation.ts'
+import {
+  campaignCreateFeeConsequence,
+  campaignResubmitFeeConsequence
+} from '../../../organization/ten-dlc-fee-presenter.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 import type {
@@ -50,6 +54,18 @@ const requiredOperationKey = (value: string | undefined): string => {
 
 const suppliedCampaignKey = (value: string | undefined): string | undefined =>
   value === undefined ? undefined : validateTenDlcCampaignIdempotencyKey(value)
+
+// Registering and resubmitting charge the registration fee, so the question
+// names the fees, which it reads only when it's going to ask, as otp send
+// reads the phone it texts. Where Photon can't ask, the refusal says them.
+const feesForQuestion = async (
+  photon: PhotonCommandServices,
+  organizationId: string,
+  yes: boolean | undefined
+) =>
+  yes === true
+    ? undefined
+    : await photon.tenDlc.getTenDlcCampaignFees(organizationId)
 
 const requiredCampaignEtag = (value: string | undefined): string => {
   if (value === undefined) {
@@ -355,10 +371,14 @@ export const runCampaignCreate: CommandRunner<
   const brandId = context.values['brand-id']
   const organizationId = await resolveOrganizationId(photon)
   photon.input.requireSource(context.values.campaignFile, '--campaign-file')
+  const fees = await feesForQuestion(photon, organizationId, context.values.yes)
   const confirmed = await confirmRiskyAction(context, {
     action: `register a 10DLC campaign for ${brandId}`,
-    consequence:
-      'The selected use cases are immutable after submission, and an accepted registration attempt incurs a non-refundable fee.',
+    ...(fees === undefined
+      ? {}
+      : {
+          consequence: `The selected use cases are immutable after submission. ${campaignCreateFeeConsequence(fees)}`
+        }),
     scope: { org: organizationId }
   })
   if (!confirmed) {
@@ -485,9 +505,12 @@ export const runCampaignResubmit: CommandRunner<
   const campaignId = context.values['campaign-id']
   const etag = requiredCampaignEtag(context.values.etag)
   const organizationId = await resolveOrganizationId(photon)
+  const fees = await feesForQuestion(photon, organizationId, context.values.yes)
   const confirmed = await confirmRiskyAction(context, {
     action: `resubmit 10DLC campaign ${campaignId}`,
-    consequence: 'Resubmission may incur another registration fee.',
+    ...(fees === undefined
+      ? {}
+      : { consequence: campaignResubmitFeeConsequence(fees) }),
     scope: { org: organizationId }
   })
   if (!confirmed) {

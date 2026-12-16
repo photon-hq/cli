@@ -17,6 +17,7 @@ import { SESSION_GOLDENS } from './session.ts'
 import { SPACE_USER_GOLDENS } from './spaces-users.ts'
 import type { GoldenCase } from './support.ts'
 import { TELEMETRY_GOLDENS } from './telemetry.ts'
+import { TEN_DLC_BRAND_GOLDENS } from './ten-dlc-brand.ts'
 import { TEN_DLC_CAMPAIGN_GOLDENS } from './ten-dlc-campaign.ts'
 import { TEN_DLC_OTP_GOLDENS } from './ten-dlc-otp.ts'
 import { VOICE_GOLDENS } from './voice.ts'
@@ -43,6 +44,7 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...SESSION_GOLDENS,
   ...SPACE_USER_GOLDENS,
   ...TELEMETRY_GOLDENS,
+  ...TEN_DLC_BRAND_GOLDENS,
   ...TEN_DLC_CAMPAIGN_GOLDENS,
   ...TEN_DLC_OTP_GOLDENS,
   ...VOICE_GOLDENS,

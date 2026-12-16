@@ -9,12 +9,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { AuthRepository } from '../src/auth/storage/repository.ts'
 import { BUILD_CONFIG } from '../src/build-config.ts'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import { OperationRepository } from '../src/operation/repository.ts'
+import {
+  type GeneratedIntent,
+  requestFingerprint
+} from '../src/operation/types.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
+import { webhookStatus } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -86,7 +93,7 @@ vi.mock('../src/commands/generated/index.gen.ts', async () => {
         type: 'string'
       }
     ],
-    scope: { field: 'id', kind: 'project' },
+    scope: { field: 'projectId', kind: 'project' },
     write: {
       async: { events: ['space.created', 'space.create.failed'] },
       body: 'required',
@@ -221,6 +228,7 @@ vi.mock('../src/commands/generated/index.gen.ts', async () => {
         pending: ['pending', 'running']
       },
       confirm: true,
+      deletes: true,
       ignoredIdempotencyKey: true,
       journal: 'natural'
     }
@@ -442,11 +450,11 @@ const tombstone = {
   createdAt: timestamp,
   deletedAt: timestamp,
   description: null,
-  destinationId,
   enabledEvents: ['message.created'],
+  id: destinationId,
   name: 'Production hook',
   projectId,
-  status: 'disabled',
+  ...webhookStatus('disabled'),
   updatedAt: timestamp,
   url: 'https://hooks.example.test/deliver'
 }
@@ -618,7 +626,7 @@ const fakeApi = async (routes: Readonly<Record<string, readonly Answer[]>>) => {
       stdout: stdout.value()
     }
   }
-  return { received, run }
+  return { configDirectory, origin, received, run }
 }
 
 const errorOf = (stdout: string): Record<string, unknown> =>
@@ -885,6 +893,57 @@ describe("a generated write's Idempotency-Key and journal record", () => {
     expect(api.received[2]?.body).toEqual(api.received[1]?.body)
   })
 
+  test('replays a write an earlier CLI recorded with the project in the path field id', async () => {
+    const api = await fakeApi({ [SPACES]: [{ body: space, status: 201 }] })
+    const repository = new OperationRepository({
+      apiOrigin: api.origin,
+      authRepository: new AuthRepository({
+        configDirectory: api.configDirectory,
+        platform: 'linux'
+      }),
+      now: () => TEST_NOW
+    })
+    const intent: GeneratedIntent = {
+      apiOperation: 'createOrGetSpace',
+      command: 'project space create',
+      kind: 'generated',
+      projectId,
+      replayPolicy: 'keyed',
+      request: {
+        body: { participantIds: space.participantIds, platform: 'whatsapp' },
+        path: { id: projectId }
+      }
+    }
+    const recordedAt = new Date(TEST_NOW).toISOString()
+    const operationId = 'op_00000000-0000-4000-8000-000000000001'
+    await repository.create({
+      ...(await repository.identity()),
+      attemptCount: 1,
+      createdAt: recordedAt,
+      expiresAt: new Date(TEST_NOW + 86_400_000).toISOString(),
+      idempotencyKey: 'space-create-1',
+      intent,
+      operationId,
+      replayable: true,
+      replayPolicy: 'keyed',
+      requestFingerprint: requestFingerprint(intent),
+      status: 'outcome-unknown',
+      updatedAt: recordedAt
+    })
+
+    const replayed = await api.run([
+      'operation',
+      'replay',
+      operationId,
+      '--yes',
+      '--json'
+    ])
+    expect(replayed.exitCodes).toEqual([])
+    expect(api.received.map(({ route }) => route)).toEqual([SPACES])
+    expect(api.received[0]?.headers['idempotency-key']).toBe('space-create-1')
+    expect(api.received[0]?.body).toEqual(intent.request.body)
+  })
+
   test('makes a key when none is given', async () => {
     const api = await fakeApi({
       ...projectRead,
@@ -986,6 +1045,133 @@ describe('a generated write that loses its connection', () => {
         status: 'outcome-unknown'
       }
     })
+  })
+})
+
+// A 404 to a generated DELETE's replay means an earlier attempt deleted it.
+// One from the work a 202's Location names says nothing about the DELETE,
+// and a generated update's 404 stays as it was.
+describe('a 404 in the operation journal of a generated write', () => {
+  const DISCONNECT = [
+    'project',
+    'platform',
+    'telegram',
+    'bot',
+    'disconnect',
+    '--project',
+    projectId,
+    '--yes',
+    '--json'
+  ]
+  const DISCONNECT_ROUTE = `DELETE ${PROJECT}/platforms/whatsapp-business/account`
+  const accepted = {
+    body: platformOperation('pending'),
+    headers: {
+      location: `${PROJECT}/platforms/operations/${platformOperationId}`,
+      'retry-after': '0'
+    },
+    status: 202
+  }
+  const notConnected = {
+    body: {
+      code: 'WHATSAPP_WABA_NOT_CONNECTED',
+      status: 404,
+      title: 'WhatsApp Business Account Not Connected'
+    },
+    status: 404
+  }
+  const lost = {
+    body: unavailable,
+    headers: { 'retry-after': '3600' },
+    status: 503
+  }
+  const replay = (operationId: unknown) => [
+    'operation',
+    'replay',
+    String(operationId),
+    '--yes',
+    '--json'
+  ]
+  const POLLS = Array.from({ length: 6 }, () => PLATFORM_OPERATION)
+
+  test("a DELETE whose Location answers 404 stays replayable, and its replay is done when the DELETE's own answer is 404", async () => {
+    const api = await fakeApi({ [DISCONNECT_ROUTE]: [accepted, notConnected] })
+
+    const failed = await api.run(DISCONNECT)
+    expect(failed.exitCodes).toEqual([1])
+    const error = errorOf(failed.stdout)
+    expect(error).toMatchObject({ code: 'NOT_FOUND', replayable: true })
+
+    const replayed = await api.run(replay(error.operationId))
+    expect(replayed.exitCodes).toEqual([])
+    expect(JSON.parse(replayed.stdout)).toEqual({
+      operation: {
+        kind: 'generated',
+        operationId: error.operationId,
+        status: 'resolved'
+      },
+      result: {}
+    })
+    expect(api.received.map(({ route }) => route)).toEqual([
+      DISCONNECT_ROUTE,
+      ...POLLS,
+      DISCONNECT_ROUTE
+    ])
+  })
+
+  test('a replayed DELETE that Photon accepts again and whose Location answers 404 fails, and stays replayable', async () => {
+    const api = await fakeApi({ [DISCONNECT_ROUTE]: [lost, accepted] })
+
+    const failed = await api.run(DISCONNECT)
+    const { operationId } = errorOf(failed.stdout)
+
+    const replayed = await api.run(replay(operationId))
+    expect(replayed.exitCodes).toEqual([1])
+    expect(errorOf(replayed.stdout)).toMatchObject({
+      code: 'NOT_FOUND',
+      operationId,
+      replayable: true
+    })
+    expect(api.received.map(({ route }) => route)).toEqual([
+      DISCONNECT_ROUTE,
+      DISCONNECT_ROUTE,
+      ...POLLS
+    ])
+  })
+
+  test('a generated update that Photon answers with 404 is replayable, and its replay fails on 404, as before', async () => {
+    const api = await fakeApi({ [EDIT_IDENTITY]: [notConnected] })
+
+    const failed = await api.run([
+      ...EDIT_SERVICE_IDENTITY,
+      '--expected-version',
+      '4',
+      '--name',
+      'Deploy bot',
+      '--json'
+    ])
+    expect(failed.exitCodes).toEqual([1])
+    const error = errorOf(failed.stdout)
+    expect(error).toMatchObject({
+      next: [
+        {
+          description: 'Replay the operation',
+          run: `${CLI_NAME} operation replay ${String(error.operationId)}`
+        }
+      ],
+      replayable: true
+    })
+
+    const replayed = await api.run(replay(error.operationId))
+    expect(replayed.exitCodes).toEqual([1])
+    expect(errorOf(replayed.stdout)).toMatchObject({
+      operationId: error.operationId,
+      replayable: true
+    })
+    expect(api.received.map(({ route }) => route)).toEqual([
+      EDIT_IDENTITY,
+      EDIT_IDENTITY
+    ])
   })
 })
 

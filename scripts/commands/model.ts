@@ -79,6 +79,8 @@ const VERSION_SEGMENT = /^v\d+$/u
 const PATH_PARAMETER = /^\{(.+)\}$/u
 const ID_PATTERN = /^\^pho_[a-z]+_/u
 const ID_FIELD = /Id$/u
+const CENTS = /Cents$/u
+const CENTS_DECIMAL = /CentsDecimal$/u
 // The path segment before the parameter the current organization or project
 // fills.
 const SCOPE_SEGMENTS: Readonly<Record<string, 'organization' | 'project'>> = {
@@ -107,6 +109,7 @@ const IDEMPOTENCY_KEY = 'idempotency-key'
 // A 202's body field that says whether the work runs, and its values while
 // it does, as Photon's operations use them.
 const STATUS_FIELDS = ['state', 'status']
+const STATUS_CLASS = /^[1-5]XX$/u
 // A Message is dispatched until its provider accepts or refuses it.
 const RUNNING_VALUES = ['pending', 'running', 'dispatched']
 
@@ -854,6 +857,16 @@ const journalOf = (
   return marks.idempotent || marks.readOnly ? 'natural' : 'none'
 }
 
+// A DELETE the journal replays without a key, whose replay counts a 404 as
+// done.
+const deletesOf = (
+  operation: ContractOperation,
+  journal: GeneratedWrite['journal']
+): Pick<GeneratedWrite, 'deletes'> =>
+  operation.method === 'delete' && journal === 'natural'
+    ? { deletes: true }
+    : {}
+
 /** A write as `photon api` matches a request to it. */
 const routeOf = (
   input: PlanInput,
@@ -869,7 +882,11 @@ const routeOf = (
     journal: journalOf(operation, marks),
     method,
     operationId: operation.operationId,
-    path: operation.path
+    path: operation.path,
+    ...(input.nameTable.operations[operation.operationId]?.unrecorded ===
+      true && idempotencyKeyOf(operation) === undefined
+      ? { unrecorded: true }
+      : {})
   }
 }
 
@@ -918,6 +935,213 @@ const questionErrors = (
   return []
 }
 
+// The values a response field takes in any of the shapes that have it: its
+// const or enum values, and its JSON types, where its schemas name them.
+const fieldValues = (
+  contract: Contract,
+  properties: readonly JsonObject[]
+): { types: Set<unknown>; values?: Set<unknown> } => {
+  const resolved = properties.map((property) => contract.resolve(property))
+  const listed = resolved.map((property) => {
+    if ('const' in property) {
+      return [property.const]
+    }
+    return Array.isArray(property.enum) ? property.enum : undefined
+  })
+  return {
+    types: new Set(
+      resolved.flatMap(({ type }) => (Array.isArray(type) ? type : [type]))
+    ),
+    ...(listed.every((values) => values !== undefined)
+      ? { values: new Set(listed.flat()) }
+      : {})
+  }
+}
+
+// Why a value the name table's succeeds gives a response field can't match
+// it: a status class needs an integer, a listed value one the field takes,
+// and any other value a field of its JSON type.
+const succeedsValueError = (
+  field: string,
+  value: boolean | string,
+  { types, values }: { types: Set<unknown>; values?: Set<unknown> }
+): string | undefined => {
+  if (typeof value === 'string' && STATUS_CLASS.test(value)) {
+    return types.has('integer')
+      ? undefined
+      : `the name table's succeeds field ${field} takes a status class, but isn't an integer.`
+  }
+  if (values !== undefined) {
+    return values.has(value)
+      ? undefined
+      : `the name table's succeeds field ${field} is never ${String(value)} in its response.`
+  }
+  return types.has(undefined) || types.has(typeof value)
+    ? undefined
+    : `the name table's succeeds field ${field} isn't a ${typeof value} in its response.`
+}
+
+// Whether one response shape has every field the name table's succeeds names,
+// each able to take the value it gives. The response's own fields count in
+// each of its shapes.
+const satisfiedBy = (
+  contract: Contract,
+  response: JsonObject,
+  shape: JsonObject,
+  succeeds: Readonly<Record<string, boolean | string>>
+): boolean => {
+  const properties = {
+    ...contract.properties(response),
+    ...contract.properties(shape)
+  }
+  return Object.entries(succeeds).every(([field, value]) => {
+    const property = properties[field]
+    return (
+      property !== undefined &&
+      succeedsValueError(field, value, fieldValues(contract, [property])) ===
+        undefined
+    )
+  })
+}
+
+// The response fields the name table's succeeds names: at least one, each a
+// field of the success response or of one of its shapes that can take the
+// value it gives, and one shape takes them all at once. A 202 says only that
+// Photon accepted the work, so an operation that can answer one takes none.
+const succeedsErrors = (
+  contract: Contract,
+  operation: ContractOperation,
+  entry: NameTableEntry
+): string[] => {
+  if (entry.succeeds === undefined) {
+    return []
+  }
+  const [status, response] = success(operation) ?? []
+  if (status === '202') {
+    return [
+      'the name table says what its response means when it succeeds, but it answers 202, which says only that Photon accepted it.'
+    ]
+  }
+  const accepted: JsonObject | undefined = operation.responses['202']
+  if (accepted !== undefined) {
+    return [
+      'the name table says what its response means when it succeeds, but it can also answer 202, which says only that Photon accepted it.'
+    ]
+  }
+  const schema = contract.jsonSchema(response)
+  const resolved = schema === undefined ? {} : contract.resolve(schema)
+  const variants = (
+    [resolved.anyOf, resolved.oneOf].find(Array.isArray) ?? []
+  ).filter(isObject)
+  const shapes = [schema, ...variants].filter(isObject)
+  const { succeeds } = entry
+  if (Object.keys(succeeds).length === 0) {
+    return [
+      "the name table's succeeds names no response field, so every response would count as success."
+    ]
+  }
+  const errors = Object.entries(succeeds).flatMap(([field, value]) => {
+    const properties = shapes
+      .map((shape) => contract.properties(shape)[field])
+      .filter((property) => property !== undefined)
+    if (properties.length === 0) {
+      return [`the name table's succeeds field ${field} isn't in its response.`]
+    }
+    const error = succeedsValueError(
+      field,
+      value,
+      fieldValues(contract, properties)
+    )
+    return error === undefined ? [] : [error]
+  })
+  if (
+    errors.length > 0 ||
+    schema === undefined ||
+    variants.length === 0 ||
+    variants.some((shape) => satisfiedBy(contract, schema, shape, succeeds))
+  ) {
+    return errors
+  }
+  return [
+    `no shape of its response has every value the name table's succeeds gives (${Object.keys(succeeds).join(', ')}), so the command could never succeed.`
+  ]
+}
+
+const ERROR_STATUS = /^[45]/u
+const STEP_FIELD = /\{([^}]+)\}/gu
+
+// The problem codes the operation answers with: the codes its error
+// responses' problems, or their shapes, can have.
+const problemCodes = (
+  contract: Contract,
+  operation: ContractOperation
+): Set<unknown> =>
+  new Set(
+    Object.entries(operation.responses)
+      .filter(([status]) => ERROR_STATUS.test(status))
+      .flatMap(([, response]) => {
+        const schema = contract.jsonSchema(response)
+        if (schema === undefined) {
+          return []
+        }
+        const resolved = contract.resolve(schema)
+        const variants =
+          [resolved.anyOf, resolved.oneOf].find(Array.isArray) ?? []
+        return [schema, ...variants].flatMap((shape) =>
+          Object.entries(contract.properties(shape))
+            .filter(([name]) => name === 'code')
+            .flatMap(([, code]) => [
+              ...(fieldValues(contract, [code]).values ?? [])
+            ])
+        )
+      })
+  )
+
+// The name table's steps: each for a problem code the operation answers
+// with, and each `{field}` in a step's command a path parameter.
+const stepsErrors = (
+  contract: Contract,
+  operation: ContractOperation,
+  entry: NameTableEntry
+): string[] => {
+  if (entry.steps === undefined) {
+    return []
+  }
+  const codes = problemCodes(contract, operation)
+  const path = new Set(
+    operation.parameters
+      .filter((parameter) => parameter.in === 'path')
+      .map((parameter) => parameter.name)
+  )
+  return Object.entries(entry.steps).flatMap(([code, steps]) => [
+    ...(codes.has(code)
+      ? []
+      : [
+          `the name table gives steps for ${code}, which its contract never answers with.`
+        ]),
+    ...steps.flatMap((step) =>
+      [...step.run.matchAll(STEP_FIELD)]
+        .map(([, field]) => field)
+        .filter((field) => field === undefined || !path.has(field))
+        .map(
+          (field) =>
+            `the name table's step for ${code} names {${String(field)}}, which isn't a path parameter.`
+        )
+    )
+  ])
+}
+
+// A write without a journal record has no key to keep in one.
+const unrecordedErrors = (
+  operation: ContractOperation,
+  entry: NameTableEntry
+): string[] =>
+  entry.unrecorded === true && idempotencyKeyOf(operation) !== undefined
+    ? [
+        'the name table marks it unrecorded, but it takes Idempotency-Key, which its journal record holds.'
+      ]
+    : []
+
 // A write's key: the contract's name for its Idempotency-Key header, or,
 // where the contract dropped the header, a hidden --idempotency-key that the
 // command ignores.
@@ -945,6 +1169,44 @@ const keyErrors = (
       ]
     : []
 
+// A read needs nothing a write does, and the name table gives it nothing a
+// write takes.
+const readOf = (entry: NameTableEntry): Written => {
+  const errors = [
+    ...(entry.succeeds === undefined
+      ? []
+      : [
+          'the name table says what its response means when it succeeds, but it is a read, which always succeeds when Photon answers.'
+        ]),
+    ...(entry.steps === undefined
+      ? []
+      : [
+          "the name table gives it steps for an error, but it is a read, and only a write's error takes them."
+        ]),
+    ...(entry.unrecorded === undefined
+      ? []
+      : [
+          'the name table marks it unrecorded, but it is a read, which the operation journal never records.'
+        ])
+  ]
+  return errors.length === 0 ? {} : { errors }
+}
+
+// What the name table says about a write's outcome: the steps its errors add,
+// the response that means it worked, and whether it keeps a journal record.
+const outcomeMarks = ({
+  steps,
+  succeeds,
+  unrecorded
+}: NameTableEntry): Pick<
+  GeneratedWrite,
+  'steps' | 'succeeds' | 'unrecorded'
+> => ({
+  ...(steps === undefined ? {} : { steps }),
+  ...(succeeds === undefined ? {} : { succeeds }),
+  ...(unrecorded === undefined ? {} : { unrecorded })
+})
+
 // What a write needs: whether it asks first, its Idempotency-Key, its
 // journal record, its body, and how its 202 is followed. A read needs none.
 const writeOf = (
@@ -953,7 +1215,7 @@ const writeOf = (
   entry: NameTableEntry
 ): Written => {
   if (operation.method === 'get') {
-    return {}
+    return readOf(entry)
   }
   const marks = riskMarks(operation.behavior)
   if (marks.readOnly && entry.confirm === true) {
@@ -979,13 +1241,17 @@ const writeOf = (
   const discriminator = discriminatorOf(input.contract, operation)
   const errors = [
     ...keyErrors(operation, entry),
-    ...questionErrors(input.contract, operation, entry, shapes)
+    ...questionErrors(input.contract, operation, entry, shapes),
+    ...stepsErrors(input.contract, operation, entry),
+    ...succeedsErrors(input.contract, operation, entry),
+    ...unrecordedErrors(operation, entry)
   ]
   if (errors.length > 0) {
     return { errors }
   }
   const { channel, cost, line, removalFee } = entry
   const fireAndForget = fireAndForgetOf(operation)
+  const journal = journalOf(operation, marks)
   return {
     ...(pollSdk === undefined ? {} : { pollSdk }),
     write: {
@@ -997,8 +1263,9 @@ const writeOf = (
       ...(channel === undefined ? {} : { channel }),
       confirm: confirms(operation, entry),
       ...(cost === undefined ? {} : { cost }),
+      ...deletesOf(operation, journal),
       ...keyOf(operation, entry),
-      journal: journalOf(operation, marks),
+      journal,
       ...(line === undefined ? {} : { line }),
       ...(removalFee === undefined ? {} : { removalFee }),
       ...(shapes.length > 1 || discriminator !== undefined
@@ -1017,7 +1284,8 @@ const writeOf = (
                   })
             }))
           }
-        : {})
+        : {}),
+      ...outcomeMarks(entry)
     }
   }
 }
@@ -1313,6 +1581,47 @@ const listingOf = (
   }
 }
 
+// An amount of money as the contract writes one: an object of exactly
+// currency and one amount in cents, an integer named …Cents or a decimal
+// string named …CentsDecimal. The amount's name, when the schema is one.
+const amountOf = (
+  contract: Contract,
+  schema: JsonObject
+): string | undefined => {
+  const resolved = contract.resolve(schema)
+  const properties = contract.properties(resolved)
+  const amounts = Object.keys(properties).filter((name) => name !== 'currency')
+  const [amount] = amounts
+  if (
+    resolved.type !== 'object' ||
+    !('currency' in properties) ||
+    contract.resolve(properties.currency).type !== 'string' ||
+    amount === undefined ||
+    amounts.length > 1
+  ) {
+    return
+  }
+  const { type } = contract.resolve(properties[amount])
+  return (CENTS.test(amount) && type === 'integer') ||
+    (CENTS_DECIMAL.test(amount) && type === 'string')
+    ? amount
+    : undefined
+}
+
+// The fields text output shows as an amount of money, by their amount's name.
+const moneyOf = (
+  contract: Contract,
+  properties: Readonly<Record<string, JsonObject>>
+): Pick<PlannedOperation, 'money'> => {
+  const money = Object.fromEntries(
+    Object.entries(properties).flatMap(([field, property]) => {
+      const amount = amountOf(contract, property)
+      return amount === undefined ? [] : [[field, amount]]
+    })
+  )
+  return Object.keys(money).length === 0 ? {} : { money }
+}
+
 const defaultColumns = (
   contract: Contract,
   itemProperties: Readonly<Record<string, JsonObject>>
@@ -1398,6 +1707,7 @@ const build = (
       description: operation.summary ?? operationId,
       ...(listing.items === undefined ? {} : { items: listing.items }),
       ...(entry.examples === undefined ? {} : { examples: entry.examples }),
+      ...moneyOf(contract, listing.itemProperties),
       ...(entry.needs === undefined ? {} : { needs: entry.needs }),
       operationId,
       options: inputs.options,

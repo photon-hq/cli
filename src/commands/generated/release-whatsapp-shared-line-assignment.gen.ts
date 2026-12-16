@@ -28,6 +28,7 @@ export const releaseWhatsappSharedLineAssignment = generatedCommand({
   },
   "write": {
     "confirm": true,
+    "deletes": true,
     "journal": "natural"
   },
   call: async (api, input, options) =>

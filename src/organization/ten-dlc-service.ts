@@ -4,6 +4,7 @@ import type {
   CreateTenDlcCampaignInput,
   CreateTenDlcCampaignOutput,
   GetTenDlcBrandOutput,
+  GetTenDlcCampaignFeesOutput,
   GetTenDlcCampaignOutput,
   ListTenDlcBrandsOutput,
   ListTenDlcCampaignsOutput,
@@ -37,6 +38,7 @@ export type TenDlcScope = Partial<
     | 'resubmitTenDlcCampaign'
     | 'getTenDlcBrand'
     | 'getTenDlcCampaign'
+    | 'getTenDlcCampaignFees'
     | 'listTenDlcBrands'
     | 'listTenDlcCampaigns'
     | 'listTenDlcCampaignUseCases'
@@ -347,6 +349,21 @@ export class TenDlcService {
     return responseBody(
       await this.#account.run(
         (options) => get({ path: { brandId, organizationId } }, options),
+        { sensitive: true }
+      )
+    )
+  }
+
+  async getTenDlcCampaignFees(
+    organizationId: string
+  ): Promise<NonNullable<GetTenDlcCampaignFeesOutput>> {
+    const get = this.#scope.getTenDlcCampaignFees
+    if (get === undefined) {
+      throw tenDlcProtocolError()
+    }
+    return responseBody(
+      await this.#account.run(
+        (options) => get({ path: { organizationId } }, options),
         { sensitive: true }
       )
     )

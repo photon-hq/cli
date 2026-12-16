@@ -1243,7 +1243,7 @@ export class ProjectService {
       try {
         const response = await this.#execute((options) =>
           this.#resourceRawScope().downloadAttachment(
-            { path: { attachmentId, id: projectId } },
+            { path: { attachmentId, projectId } },
             options
           )
         )
@@ -3003,7 +3003,7 @@ export class ProjectService {
         {
           body: file,
           headers: { idempotencyKey },
-          path: { id: projectId }
+          path: { projectId }
         },
         options
       )

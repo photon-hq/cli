@@ -63,7 +63,7 @@ export const updateSpace = generatedCommand({
     }
   ],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   "write": {

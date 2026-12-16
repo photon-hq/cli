@@ -35,6 +35,16 @@ const commands = await commandMetadata(photonCommands)
 // given, so `complete --json=false` asks for completions of that word.
 const COMPLETION_COMMAND = 'complete'
 
+// A generated command's required boolean body field can't be left out, so
+// its =false reads as its --no- form, which sends false.
+const requiredBooleans = new Set(
+  generatedCommands.flatMap(({ generated }) =>
+    generated.options
+      .filter(({ required, type }) => type === 'boolean' && required === true)
+      .map(({ name }) => `${generated.command.join(' ')} --${name}`)
+  )
+)
+
 const booleanOptions = commands
   .filter(({ path }) => path[1] !== COMPLETION_COMMAND)
   .flatMap(({ options, path }) =>
@@ -47,7 +57,10 @@ const booleanOptions = commands
             {
               command: path.slice(1),
               defaultsToTrue: option.default === true,
-              name: option.name
+              name: option.name,
+              required: requiredBooleans.has(
+                `${path.slice(1).join(' ')} --${option.name}`
+              )
             }
           ] as const
       )
@@ -175,13 +188,13 @@ describe('boolean option values, signed out', () => {
 
   test.for(booleanOptions)(
     '%s reads =true and =false, and rejects other values',
-    async ([, { command, defaultsToTrue, name }]) => {
+    async ([, { command, defaultsToTrue, name, required }]) => {
       const [explicitTrue, bare, explicitFalse, unset, zero, no] =
         await invokeEach(
           [...command, `--${name}=true`],
           [...command, `--${name}`],
           [...command, `--${name}=false`],
-          [...command, ...(defaultsToTrue ? [`--no-${name}`] : [])],
+          [...command, ...(defaultsToTrue || required ? [`--no-${name}`] : [])],
           [...command, `--${name}=0`],
           [...command, `--${name}=no`]
         )

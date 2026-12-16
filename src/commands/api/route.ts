@@ -3,11 +3,13 @@ import type { GeneratedWrite } from '../generated-command.ts'
 // The writes in the API contract, as `photon api` matches a request to one.
 // `pnpm generate:commands` writes the table (src/commands/generated/
 // routes.gen.ts) with the rule the generated writes use, so a raw call asks
-// first and is journaled the way the operation's generated command is.
+// first and is journaled, or not, the way the operation's generated command
+// is.
 
 export type ApiRouteMethod = 'delete' | 'patch' | 'post' | 'put'
 
-export interface ApiRoute extends Pick<GeneratedWrite, 'confirm' | 'journal'> {
+export interface ApiRoute
+  extends Pick<GeneratedWrite, 'confirm' | 'journal' | 'unrecorded'> {
   readonly method: ApiRouteMethod
   readonly operationId: string
   /** The contract's path template, such as `/v1/projects/{id}/spaces`. */

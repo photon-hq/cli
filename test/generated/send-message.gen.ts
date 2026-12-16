@@ -14,7 +14,7 @@ export const sendMessage = generatedCommand({
   "operationId": "sendMessage",
   "options": [
     {
-      "description": "What to send, selected by type: text, an attachment, voice, a poll, a reaction, typing, profile share, or a group of parts. Each platform accepts a different set of types.",
+      "description": "What to send. The Space's platform determines which types and combinations it accepts.",
       "field": "content",
       "in": "body",
       "name": "content",
@@ -29,7 +29,7 @@ export const sendMessage = generatedCommand({
       "type": "json"
     },
     {
-      "description": "An earlier Message in the same Space that this one replies to or reacts to. For email, it selects the Message to reply to.",
+      "description": "An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.",
       "field": "parentMessageId",
       "in": "body",
       "name": "parent-message-id",
@@ -63,13 +63,13 @@ export const sendMessage = generatedCommand({
     }
   ],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   "write": {
     "accepted": {
       "field": "status",
-      "path": "/v1/projects/{id}/messages/{messageId}",
+      "path": "/v1/projects/{projectId}/messages/{messageId}",
       "pending": [
         "dispatched"
       ]

@@ -15,12 +15,11 @@ import type {
   ListWebhookEventTypesOutput,
   RotateWebhookSigningSecretOutput
 } from '#sdk-operations'
-import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, webhookStatus } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -62,21 +61,29 @@ const refreshingDeviceScope: DeviceAuthScope = {
 
 const destination = (
   id = destinationId,
-  overrides: Partial<Declared<NonNullable<GetWebhookDestinationOutput>>> = {}
+  {
+    status = 'enabled',
+    ...overrides
+  }: Partial<
+    Omit<
+      Declared<NonNullable<GetWebhookDestinationOutput>>,
+      'disabledReason' | 'status'
+    >
+  > & { readonly status?: string } = {}
 ) => ({
   ...({
     apiVersion: '2026-07-01',
     createdAt: timestamp,
     deletedAt: null,
     description: 'SDK destination',
-    destinationId: id,
     enabledEvents: ['message.created'],
+    id,
     name: 'SDK hook',
     projectId: 'pho_prj_01h455vb4pex5vsknk084sn02q',
-    status: 'enabled',
     updatedAt: timestamp,
     url: 'https://hooks.example.test/sdk',
-    ...overrides
+    ...overrides,
+    ...webhookStatus(status)
   } satisfies Declared<NonNullable<GetWebhookDestinationOutput>>),
   futureField: 'from-a-newer-api'
 })
@@ -160,7 +167,7 @@ describe('generated project webhook SDK integration', () => {
           writeJson(
             response,
             {
-              destination: destination(destinationId, {
+              ...destination(destinationId, {
                 description: null,
                 enabledEvents: ['*']
               }),
@@ -210,11 +217,11 @@ describe('generated project webhook SDK integration', () => {
             ...catalogMetadata,
             apiVersions: [
               {
+                apiVersion: '2026-07-01',
                 retirement: null,
                 selectable: true,
                 status: 'latest',
-                successor: null,
-                [WEBHOOK_VERSION_FIELD]: '2026-07-01'
+                successor: null
               }
             ]
           } satisfies Declared<ListWebhookApiVersionsOutput>)
@@ -315,7 +322,8 @@ describe('generated project webhook SDK integration', () => {
       '--yes'
     ])
     expect(created.output).toMatchObject({
-      destination: { destinationId, enabledEvents: ['*'] },
+      enabledEvents: ['*'],
+      id: destinationId,
       signingSecret
     })
     expect(created.stderr).not.toContain(signingSecret)
@@ -348,7 +356,11 @@ describe('generated project webhook SDK integration', () => {
       'sdk-webhook-edit',
       '--yes'
     ])
-    expect(edited.output).toMatchObject({ destinationId, status: 'disabled' })
+    expect(edited.output).toMatchObject({
+      disabledReason: { code: 'turned_off' },
+      id: destinationId,
+      status: 'disabled'
+    })
     expect(edited.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
 
     const rotated = await invoke([
@@ -380,7 +392,7 @@ describe('generated project webhook SDK integration', () => {
     ])
     expect(versions.output).toMatchObject({
       ...catalogMetadata,
-      apiVersions: [{ [WEBHOOK_VERSION_FIELD]: '2026-07-01' }]
+      apiVersions: [{ apiVersion: '2026-07-01' }]
     })
 
     const events = await invoke([

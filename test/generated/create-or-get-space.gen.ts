@@ -22,7 +22,14 @@ export const createOrGetSpace = generatedCommand({
       "type": "string"
     },
     {
-      "description": "Canonical Photon User IDs from this project and platform, in any order. Counts: iMessage 2-1000; both WhatsApp platforms and Telegram exactly 2; email 1-51; SMS 2-9. Every Space requires a currently project-owned Agent. Use the optional actorId query parameter to select which project-owned Agent creates the Space when multiple lines participate.",
+      "description": "Optional initial display name for a newly created group Space. Applied only when creating a new group on platforms that support creation-time naming; rejected on direct Spaces and platforms without creation-time naming.",
+      "field": "name",
+      "in": "body",
+      "name": "name",
+      "type": "string"
+    },
+    {
+      "description": "User IDs from this project and platform. Counts including the acting agent: sms 2–9; email 1–51; whatsapp 2; whatsapp_business 2; imessage 2–32; telegram 2. Use actorId to select which project-owned agent creates the Space when multiple lines participate.",
       "field": "participantIds",
       "in": "body",
       "name": "participant-ids",
@@ -47,7 +54,7 @@ export const createOrGetSpace = generatedCommand({
     }
   ],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   "write": {

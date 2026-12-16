@@ -36,6 +36,19 @@
 //   its flag). Regeneration moves the lock to the new names, and the check
 //   prints each rename for the release notes.
 //   Remove it once the release that ships the rename is out.
+// - succeeds: for a write whose response says whether the attempt it made
+//   worked, such as a ping: the response values that mean it did, by field.
+//   `2XX` matches any HTTP status in that class, as OpenAPI writes response
+//   ranges. Any other response prints as usual, and the command exits 1, as
+//   ping(8) does without a reply and curl --fail does on an HTTP error.
+// - unrecorded: for a write that changes nothing Photon keeps, such as a
+//   ping: the command keeps no operation journal record, so a failure leaves
+//   nothing to check or replay, and a retryable one is safe to send again.
+//   A write that takes Idempotency-Key keeps its record, which holds the key.
+// - steps: for a problem code the operation answers with, the steps its error
+//   adds, in order. Each is a description and a command written without the
+//   CLI's name. `{field}` in a command is that path field's value in the
+//   request, and the command gets the --org or --project the write used.
 //
 // groups, keyed by their words: the description of each command group the
 // generated commands need where no hand-written group exists.
@@ -80,6 +93,14 @@ export interface NameTableEntry {
     readonly field: string
     readonly obsoleteDefault: string
   }
+  readonly steps?: Readonly<Record<string, readonly NameTableStep[]>>
+  readonly succeeds?: Readonly<Record<string, boolean | string>>
+  readonly unrecorded?: true
+}
+
+export interface NameTableStep {
+  readonly description: string
+  readonly run: string
 }
 
 export interface NameTable {
@@ -89,16 +110,10 @@ export interface NameTable {
   readonly withoutCommand: Readonly<Record<string, string>>
 }
 
-// The pinned public SDK contract still makes apiVersion optional. Remove
-// each exception when the SDK carries webhooks#115's required parameter.
-const EVENT_DATE_QUERY = {
-  field: 'apiVersion',
-  obsoleteDefault: " When omitted, the catalog's default date is used."
-} as const
-
 export const NAME_TABLE: NameTable = {
   groups: {
     'event-type': 'Inspect the event types Photon sends',
+    'org 10dlc campaign fees': 'View the fees for registering 10DLC campaigns',
     'org 10dlc campaign review-history':
       "Inspect the registry's reviews of a 10DLC campaign",
     'org billing account': "View the organization's billing account",
@@ -125,6 +140,8 @@ export const NAME_TABLE: NameTable = {
       'View email sending limits and pauses',
     'project platform filtered-otp':
       'See the verification codes Photon kept from dedicated lines',
+    'project platform imessage profile-sharing':
+      'View and set automatic iMessage contact profile sharing',
     'project platform resource': 'Inspect one platform resource',
     'project platform resource filtered-otp':
       'See the verification codes Photon kept from one line',
@@ -229,6 +246,12 @@ export const NAME_TABLE: NameTable = {
       needs:
         'a Service Identity, and the API has no way to remove one the test creates'
     },
+    deleteTenDlcBrand: {
+      command: ['org', '10dlc', 'brand', 'delete'],
+      kind: 'generated',
+      needs:
+        "a 10DLC brand that was never verified, and registering one takes one of the test organization's registration slots, which deleting it doesn't give back"
+    },
     disableOrganizationSso: {
       command: ['org', 'sso', 'disable'],
       kind: 'generated'
@@ -274,9 +297,9 @@ export const NAME_TABLE: NameTable = {
     },
     getEventTypeSchema: {
       command: ['event-type', 'schema'],
-      kind: 'generated',
-      requireQuery: EVENT_DATE_QUERY
+      kind: 'generated'
     },
+    getImessageProfileSharing: { kind: 'generated' },
     getMessage: {
       kind: 'generated',
       needs: 'a Message, and project message send asks before it runs'
@@ -376,6 +399,10 @@ export const NAME_TABLE: NameTable = {
       needs: 'a sole-proprietor 10DLC brand'
     },
     getTenDlcCampaign: { kind: 'hand-written' },
+    getTenDlcCampaignFees: {
+      command: ['org', '10dlc', 'campaign', 'fees', 'view'],
+      kind: 'generated'
+    },
     getUser: {
       kind: 'generated',
       needs: 'a User, and project user create asks before it runs'
@@ -406,8 +433,7 @@ export const NAME_TABLE: NameTable = {
     listEmailRecommendations: { kind: 'hand-written' },
     listEventTypes: {
       columns: ['type', 'audience', 'description'],
-      kind: 'generated',
-      requireQuery: EVENT_DATE_QUERY
+      kind: 'generated'
     },
     listFilteredVerificationCodes: { kind: 'generated' },
     listMessages: {
@@ -484,6 +510,27 @@ export const NAME_TABLE: NameTable = {
       command: ['project', 'space', 'mark-read'],
       kind: 'generated',
       needs: 'a Space, and project space create asks before it runs'
+    },
+    // Photon counts a delivery only when the endpoint answers with a 2xx
+    // status, so only such an answer is a ping that worked.
+    pingWebhookDestination: {
+      command: ['project', 'webhook', 'ping'],
+      kind: 'generated',
+      needs: 'a webhook destination, whose URL the ping reaches',
+      steps: {
+        WEBHOOK_DESTINATION_DISABLED: [
+          {
+            description: 'Enable the destination',
+            run: 'project webhook edit {destinationId} --status enabled'
+          },
+          {
+            description: 'Ping it again',
+            run: 'project webhook ping {destinationId}'
+          }
+        ]
+      },
+      succeeds: { outcome: 'answered', statusCode: '2XX' },
+      unrecorded: true
     },
     previewOrganizationBillingChange: { kind: 'generated' },
     // --plan-code, as project billing plan purchase names the plan.
@@ -579,6 +626,18 @@ export const NAME_TABLE: NameTable = {
       ],
       kind: 'generated'
     },
+    // The setting is turned on and off with --automatic and --no-automatic,
+    // as org billing contact set sets the contact.
+    setImessageProfileSharing: {
+      command: ['project', 'platform', 'imessage', 'profile-sharing', 'set'],
+      examples: [
+        "# The project's dedicated lines share their contact profile automatically:",
+        '$ project platform imessage profile-sharing set --automatic',
+        '# They stop sharing it automatically:',
+        '$ project platform imessage profile-sharing set --no-automatic'
+      ],
+      kind: 'generated'
+    },
     setOrganizationBillingContact: {
       command: ['org', 'billing', 'contact', 'set'],
       kind: 'generated'
@@ -669,15 +728,39 @@ export const NAME_TABLE: NameTable = {
       'The Messages API replaced it with profile content on sendMessage. `project space profile share` goes: share the line\'s profile with `project message create --content \'{"type":"profile"}\'`. The old words say so and exit 2.'
   },
   withoutCommand: {
-    deleteTenDlcBrand:
-      'Brand deletion needs a confirmation and replay policy in the hand-written 10DLC commands.',
-    getImessageProfileSharing:
-      'The CLI has no iMessage profile sharing commands yet. Add the read and write together.',
-    getTenDlcCampaignFees:
-      'The hand-written campaign commands do not show the fee breakdown yet.',
-    replaceVoiceProfileInbound:
-      'The API is removing this PUT (ENG-8088). project platform voice profile inbound set sends updateVoiceProfileInbound with both the destination and the credentials, which sets the whole inbound.',
-    setImessageProfileSharing:
-      'The CLI has no iMessage profile sharing commands yet. Add the read and write together.'
+    createDeveloperOtelExportDestination:
+      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
+    createEmailInbox:
+      "Its 202 response doesn't require status, so a generated command can't tell whether the inbox is still being created. Add the Email inbox commands together once it does.",
+    deleteDeveloperOtelExportDestination:
+      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
+    deleteEmailInbox:
+      "Its 202 response doesn't require status, so a generated command can't tell whether the inbox is still being deleted. Add the Email inbox commands together once it does.",
+    getDeveloperOtelExportDestination:
+      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
+    getEmailInbox:
+      "The CLI has no Email inbox commands yet. Add the reads with createEmailInbox and deleteEmailInbox, whose 202 responses don't require status yet.",
+    getEmailInboxOperation:
+      "The CLI has no Email inbox commands yet. Add the reads with createEmailInbox and deleteEmailInbox, whose 202 responses don't require status yet.",
+    getEmailReputation:
+      'The CLI has no Email reputation command yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
+    getProjectEmailPlatform:
+      "The CLI has no Email inbox commands yet. Add the reads with createEmailInbox and deleteEmailInbox, whose 202 responses don't require status yet.",
+    getUserLocation:
+      'The CLI has no shared-location commands yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
+    getUserNotificationStatus:
+      'The CLI has no notification status command yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
+    listDeveloperOtelExportDestinations:
+      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
+    listSpaceLocations:
+      'The CLI has no shared-location commands yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
+    notifyMessage:
+      'The CLI has no command to alert a recipient who silenced notifications yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
+    testDeveloperOtelExportDestination:
+      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
+    updateDeveloperOtelExportDestination:
+      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
+    updateMessage:
+      'The CLI has no command to update a sent Message yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.'
   }
 }

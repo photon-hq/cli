@@ -315,6 +315,7 @@ USAGE:
 
 COMMANDS:
   create          Register a 10DLC brand immediately (beta)
+  delete          Delete an unverified brand registration (beta)
   edit            Correct a 10DLC brand registration (beta)
   list            List the organization 10DLC brands (beta)
   otp             Verify a sole-proprietor brand with a one-time code
@@ -366,11 +367,34 @@ USAGE:
 COMMANDS:
   create                  Register a 10DLC campaign for a brand (beta)
   edit                    Update a 10DLC campaign name or representative messages (beta)
+  fees                    View the fees for registering 10DLC campaigns
   list                    List organization-owned 10DLC campaigns (beta)
   resubmit                Resubmit a 10DLC campaign (beta)
   review-history          Inspect the registry's reviews of a 10DLC campaign
   use-case                Discover available 10DLC campaign use cases
   view                    View a 10DLC campaign and its registration status (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon org 10dlc campaign fees --help
+View the fees for registering 10DLC campaigns
+
+USAGE:
+  photon org 10dlc campaign fees <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get campaign fees (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1561,11 +1585,12 @@ USAGE:
   photon project platform imessage <COMMAND> [OPTIONS]
 
 COMMANDS:
-  assignment          Manage iMessage shared-line assignments
-  list                List project iMessage resources and provisioning
-  purchase            Purchase a dedicated iMessage line
-  release             Release dedicated iMessage line (beta)
-  view                View project iMessage configuration
+  assignment               Manage iMessage shared-line assignments
+  list                     List project iMessage resources and provisioning
+  profile-sharing          View and set automatic iMessage contact profile sharing
+  purchase                 Purchase a dedicated iMessage line
+  release                  Release dedicated iMessage line (beta)
+  view                     View project iMessage configuration
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1591,6 +1616,29 @@ COMMANDS:
   list             List shared-line assignments
   release          Release a shared-line assignment
   view             View a shared-line assignment
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform imessage profile-sharing --help
+View and set automatic iMessage contact profile sharing
+
+USAGE:
+  photon project platform imessage profile-sharing <COMMAND> [OPTIONS]
+
+COMMANDS:
+  set           Set iMessage profile sharing (beta)
+  view          Get iMessage profile sharing (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -2266,6 +2314,7 @@ COMMANDS:
   egress-address          List the addresses webhooks are sent from
   event-type              Inspect webhook event types
   list                    List webhook destinations
+  ping                    Ping webhook destination (beta)
   retry                   Retry an event's delivery to a webhook destination now (beta)
   rotate-secret           Rotate a webhook signing secret
   view                    View a webhook destination
@@ -2438,7 +2487,7 @@ OPTIONS:
   --debug                              Include sanitized HTTP and error diagnostics (default: false)
   --json                               Print one JSON object instead of human-readable output (default: false)
   --no-input                           Never ask a question; fail and name the flag instead (default: false)
-  --api-version <api-version>          Webhook payload API version to read, as a date such as `2026-07-01`.
+  --api-version <api-version>          Webhook API version to read the catalog of, as a date such as `2026-07-01`. The API versions list names the dates.
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
@@ -2457,7 +2506,7 @@ OPTIONS:
   --json                               Print one JSON object instead of human-readable output (default: false)
   --no-input                           Never ask a question; fail and name the flag instead (default: false)
   --event-type <event-type>            Event type whose payload schema to return, such as `message.received`.
-  --api-version <api-version>          Webhook payload API version to read, as a date such as `2026-07-01`.
+  --api-version <api-version>          Webhook API version to read the catalog of, as a date such as `2026-07-01`. The API versions list names the dates.
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
@@ -2477,9 +2526,9 @@ OPTIONS:
   --no-input                                       Never ask a question; fail and name the flag instead (default: false)
   --org <org>                                      Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
   --project <project>                              Project ID for this command (or set PHOTON_PROJECT_ID)
-  --content <content>                              What to send, selected by type: text, an attachment, voice, a poll, a reaction, typing, profile share, or a group of parts. Each platform accepts a different set of types. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.
+  --content <content>                              What to send. The Space's platform determines which types and combinations it accepts. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.
   --email <email>                                  Options for Spaces whose platform is email. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
-  --parent-message-id <parent-message-id>          An earlier Message in the same Space that this one replies to or reacts to. For email, it selects the Message to reply to.
+  --parent-message-id <parent-message-id>          An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.
   --sender-id <sender-id>                          User that sends the Message: one of the Project's Agents, and a participant in the Space. Required unless --input gives the whole body.
   --space-id <space-id>                            Space to send the Message in. Required unless --input gives the whole body.
   --telegram <telegram>                            Options for Spaces whose platform is telegram. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.

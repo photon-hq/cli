@@ -14,6 +14,7 @@ const BETA_COMMANDS = [
   'event-type list',
   'event-type schema',
   'org 10dlc brand create',
+  'org 10dlc brand delete',
   'org 10dlc brand edit',
   'org 10dlc brand list',
   'org 10dlc brand otp send',
@@ -22,6 +23,7 @@ const BETA_COMMANDS = [
   'org 10dlc brand view',
   'org 10dlc campaign create',
   'org 10dlc campaign edit',
+  'org 10dlc campaign fees view',
   'org 10dlc campaign list',
   'org 10dlc campaign resubmit',
   'org 10dlc campaign review-history list',
@@ -115,6 +117,8 @@ const BETA_COMMANDS = [
   'project platform email sending-policy view',
   'project platform filtered-otp count',
   'project platform filtered-otp list',
+  'project platform imessage profile-sharing set',
+  'project platform imessage profile-sharing view',
   'project platform imessage release',
   'project platform resource filtered-otp count',
   'project platform resource filtered-otp list',
@@ -152,6 +156,7 @@ const BETA_COMMANDS = [
   'project user view',
   'project webhook egress-address list',
   'project webhook event-type schema',
+  'project webhook ping',
   'project webhook retry'
 ].map((command) => `${CLI_NAME} ${command}`)
 
