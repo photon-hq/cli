@@ -11,22 +11,20 @@ import {
   GetWebhookEventSchemaOutputSchema,
   type ListEventTypesOutput,
   ListEventTypesOutputSchema,
+  type ListWebhookApiVersionsOutput,
+  ListWebhookApiVersionsOutputSchema,
   type ListWebhookDestinationsOutput,
   ListWebhookDestinationsOutputSchema,
   type ListWebhookEgressAddressesOutput,
   ListWebhookEgressAddressesOutputSchema,
+  type ListWebhookEventTypesOutput,
+  ListWebhookEventTypesOutputSchema,
   type RetryWebhookDeliveryOutput,
   RetryWebhookDeliveryOutputSchema,
   type RotateWebhookSigningSecretOutput,
   RotateWebhookSigningSecretOutputSchema,
   type UpdateWebhookDestinationOutput,
   UpdateWebhookDestinationOutputSchema
-} from '@photon-ai/api-public'
-import {
-  type ListWebhookApiVersionsOutput,
-  ListWebhookApiVersionsOutputSchema,
-  type ListWebhookEventTypesOutput,
-  ListWebhookEventTypesOutputSchema
 } from '#sdk-operations'
 import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import { catalogMetadata, retiredStatus } from '../webhook-catalog.ts'

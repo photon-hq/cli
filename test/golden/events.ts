@@ -3,7 +3,7 @@ import {
   GetEventQuerySchemaOutputSchema,
   type QueryEventsOutput,
   QueryEventsOutputSchema
-} from '@photon-ai/api-public'
+} from '#sdk-operations'
 import {
   type Declared,
   type GoldenCase,

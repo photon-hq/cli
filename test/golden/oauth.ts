@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type CreateOrganizationOauthClientOutput,
   CreateOrganizationOauthClientOutputSchema,
@@ -12,8 +13,7 @@ import {
   RotateOrganizationOauthClientSecretOutputSchema,
   type UpdateOrganizationOauthClientOutput,
   UpdateOrganizationOauthClientOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import {
   API,
   buildsDocument,

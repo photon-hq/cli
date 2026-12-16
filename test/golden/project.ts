@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type CheckProjectSlugAvailabilityOutput,
   CheckProjectSlugAvailabilityOutputSchema,
@@ -36,8 +37,7 @@ import {
   UpdateProjectOutputSchema,
   type UploadAttachmentOutput,
   UploadAttachmentOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { CLI_NAME } from '../../src/meta.ts'
 import { photonKey } from '../key-support.ts'

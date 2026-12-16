@@ -541,7 +541,7 @@ export const runVoiceProfileInboundSet: CommandRunner<
     ...input.input,
     credentials: credentials ?? null
   }
-  const result = await photon.voice.replaceProfileInbound(
+  const result = await photon.voice.updateProfileInbound(
     projectId,
     current.id,
     current.version,

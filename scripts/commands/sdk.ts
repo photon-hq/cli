@@ -1,3 +1,11 @@
+import packageJson from '../../package.json' with { type: 'json' }
+
+export const publicSdkFile = (name: string): URL =>
+  new URL(
+    name,
+    import.meta.resolve(packageJson.imports['#sdk-operations'].default)
+  )
+
 // The public SDK's function for each operationId, read from the SDK the CLI
 // pins: its namespaces, then its name (projects.webhooks.list).
 
@@ -25,10 +33,7 @@ export const publicSdkFunctions = async (): Promise<
 > => {
   // The SDK exports only its client, so the operation map is read from the
   // file the client is built on, next to its entry point.
-  const rpc = new URL(
-    './rpc.generated.js',
-    import.meta.resolve('@photon-ai/api-public')
-  )
+  const rpc = publicSdkFile('./rpc.generated.js')
   const { createRpcNamespaces } = (await import(rpc.href).catch(
     (error: unknown) => {
       throw new Error(

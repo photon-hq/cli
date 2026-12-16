@@ -1,5 +1,4 @@
 import type { CommandRunner } from 'gunshi'
-import { TEN_DLC_ORGANIZATION_FIELD } from '#sdk-version'
 import type { ApiService } from '../api/service.ts'
 import type { PhotonCommandServices } from '../app/services.ts'
 import { retryAfterMilliseconds } from '../auth/device-flow.ts'
@@ -489,9 +488,7 @@ const inputOf = (
     }
   }
   if (operation.scope !== undefined && scope !== undefined) {
-    const { field } = operation.scope
-    path[field === 'organization_id' ? TEN_DLC_ORGANIZATION_FIELD : field] =
-      'org' in scope ? scope.org : scope.project
+    path[operation.scope.field] = 'org' in scope ? scope.org : scope.project
   }
   return { path, query }
 }

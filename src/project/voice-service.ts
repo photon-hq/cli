@@ -34,7 +34,6 @@ export type VoiceScope = Pick<
   | 'getVoiceLineProfileAssignment'
   | 'getVoiceProfile'
   | 'listVoiceProfiles'
-  | 'replaceVoiceProfileInbound'
   | 'rotateVoiceProfileOutboundCredential'
   | 'unassignVoiceLineProfile'
   | 'updateDefaultVoiceProfile'
@@ -77,7 +76,7 @@ type CreateVoiceProfileBody = Parameters<
 >[0]['body']
 export type VoiceProfileCreateInput = CreateVoiceProfileBody
 export type VoiceSipCredentialsInput = NonNullable<
-  VoiceProfileInboundReplaceInput['credentials']
+  VoiceProfileInboundChanges['credentials']
 >
 
 export type VoiceDefaultProfileCreateInput = Parameters<
@@ -92,14 +91,6 @@ export type VoiceProfileChanges = Omit<
   'expectedVersion'
 >
 
-type ReplaceVoiceProfileInboundBody = Parameters<
-  VoiceScope['replaceVoiceProfileInbound']
->[0]['body']
-export type VoiceProfileInboundReplaceInput = Omit<
-  ReplaceVoiceProfileInboundBody,
-  'expectedVersion'
->
-
 type UpdateVoiceProfileInboundBody = Parameters<
   VoiceScope['updateVoiceProfileInbound']
 >[0]['body']
@@ -107,6 +98,8 @@ export type VoiceProfileInboundChanges = Omit<
   UpdateVoiceProfileInboundBody,
   'expectedVersion'
 >
+export type VoiceProfileInboundReplaceInput =
+  Required<VoiceProfileInboundChanges>
 
 type RotateVoiceProfileOutboundBody = Parameters<
   VoiceScope['rotateVoiceProfileOutboundCredential']
@@ -265,25 +258,6 @@ export class VoiceService {
     )
     assertSupportedOutboundAlgorithm(result.outbound)
     return result
-  }
-
-  async replaceProfileInbound(
-    projectId: string,
-    profileId: string,
-    expectedVersion: number,
-    input: VoiceProfileInboundReplaceInput
-  ): Promise<VoiceProfileInboundResult> {
-    return await this.#execute(
-      (scope, options) =>
-        scope.replaceVoiceProfileInbound(
-          {
-            body: { expectedVersion, ...input },
-            path: { profileId, projectId }
-          },
-          options
-        ),
-      true
-    )
   }
 
   async updateProfileOutboundAuthentication(

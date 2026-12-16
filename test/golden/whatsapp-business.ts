@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type CreateWhatsappVoipSenderOutput,
   type GetOperationOutput,
@@ -8,8 +9,7 @@ import {
   GetWhatsappBusinessAccountOutputSchema,
   type ListResourcesOutput,
   ListResourcesOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { APP_ORIGIN } from '../../src/auth/constants.ts'
 import { identifier } from '../../src/operation/intent-fields.ts'
 import {

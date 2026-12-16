@@ -65,15 +65,15 @@ registers nothing. The build scripts set the condition for the staging target
 only (`resolveTarget` in `scripts/build-config.mjs`), so a production build
 contains no internal-only code.
 
-`#sdk-operations` selects the client, operation types and schemas. Its
-`photon-internal` entry in `package.json` names the dated SDK subpath. Staging
-also reads the date from that path for raw requests. Production uses the
-public SDK's root and reads `SDK_API_VERSION` from `src/sdk-version.ts`.
+`#sdk-operations` selects the client, operation types and schemas. In
+`package.json`, `photon-internal` names the internal SDK's dated entry point
+and `default` the public SDK's. Each target reads `SDK_API_VERSION` from
+its own entry point for raw requests and `auth status`.
 `pnpm check:config` and both builds compare both dates with the locked
 catalog's `latest`, or its newest `preview` if no date is `latest`. The
 release and public release candidate workflows repeat the check against
-the published catalog. When the date changes, update the staging import
-`imports["#sdk-operations"]["photon-internal"]` and the public SDK pin.
+the published catalog. When the date changes, pin SDKs that ship it and
+update both paths in `imports["#sdk-operations"]`.
 
 Typed commands let the SDK send its own date. Only `photon api` can override
 it, in order of precedence: `-H Photon-Version`, `--photon-version`,

@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type CancelSsoSubscriptionOutput,
   type CheckOrganizationDeletionOutput,
@@ -52,8 +53,7 @@ import {
   UpdateOrganizationOutputSchema,
   UpdateOrganizationSsoPolicyOutputSchema,
   UpdateServiceIdentityOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import {
   CWD,
   type Declared,

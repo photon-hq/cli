@@ -34,7 +34,6 @@ import type {
   UpdateOrganizationMemberRoleOutput,
   VerifyTenDlcBrandOtpOutput
 } from '#sdk-operations'
-import { TEN_DLC_ORGANIZATION_FIELD } from '#sdk-version'
 import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { type AvatarFile, uploadAvatarFile } from '../core/avatar.ts'
 import { CliError } from '../core/errors.ts'
@@ -580,7 +579,7 @@ export class OrganizationService {
     return responseBody(
       await this.#execute((options) =>
         this.#scope.getTenDlcBrandOtp(
-          { path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId } },
+          { path: { brandId, organizationId } },
           options
         )
       )
@@ -596,7 +595,7 @@ export class OrganizationService {
       this.#scope.triggerTenDlcBrandOtp(
         {
           headers: { idempotencyKey },
-          path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
+          path: { brandId, organizationId }
         },
         options
       )
@@ -617,7 +616,7 @@ export class OrganizationService {
           {
             body: { otpPin },
             headers: { idempotencyKey },
-            path: { brandId, [TEN_DLC_ORGANIZATION_FIELD]: organizationId }
+            path: { brandId, organizationId }
           },
           options
         ),

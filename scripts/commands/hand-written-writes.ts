@@ -410,7 +410,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
     }
   },
   'project platform voice profile inbound set': {
-    replaceVoiceProfileInbound: {
+    updateVoiceProfileInbound: {
       flags: {
         credentials: [
           'sip-username',

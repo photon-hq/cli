@@ -26,7 +26,6 @@ import {
   TEST_NOW,
   unusedDeviceScope
 } from './project-test-support.ts'
-import { otpVerification, tenDlcSegment } from './target-support.ts'
 
 interface CapturedRequest {
   body: unknown
@@ -40,7 +39,8 @@ const servers: ReturnType<typeof createServer>[] = []
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
 const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
-const tenDlcPath = `/v1/organizations/pho_org_00000000000000000000000001/${tenDlcSegment}`
+const tenDlcPath =
+  '/v1/organizations/pho_org_00000000000000000000000001/ten-dlc'
 
 const profileInput = {
   address: {
@@ -285,10 +285,7 @@ describe('generated org 10DLC SDK integration', () => {
           writeJson(response, otpStatus('sent'), 202)
           return
         }
-        if (
-          url.pathname === `${otpPath}${otpVerification.suffix}` &&
-          method === otpVerification.method
-        ) {
+        if (url.pathname === `${otpPath}/verify` && method === 'POST') {
           writeJson(response, otpStatus('verified'), 200)
           return
         }
@@ -626,8 +623,8 @@ describe('generated org 10DLC SDK integration', () => {
         body: { otpPin: 'AB1234' },
         idempotencyKey: 'sdk-otp-verify',
         ifMatch: undefined,
-        method: otpVerification.method,
-        pathname: `${tenDlcPath}/brands/${brandId}/otp${otpVerification.suffix}`,
+        method: 'POST',
+        pathname: `${tenDlcPath}/brands/${brandId}/otp/verify`,
         search: ''
       },
       {

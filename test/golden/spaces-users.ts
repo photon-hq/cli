@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   CountSpacesOutputSchema,
   CountUsersOutputSchema,
@@ -13,8 +14,7 @@ import {
   ListAttachmentsOutputSchema,
   ListSpacesOutputSchema,
   ListUsersOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { type GoldenCase, printsResponse, withNewField } from './support.ts'
 
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'

@@ -2,7 +2,7 @@ import {
   GetEmailDeliveryMetricsOutputSchema,
   GetEmailSendingPoliciesOutputSchema,
   ListEmailRecommendationsOutputSchema
-} from '@photon-ai/api-public'
+} from '#sdk-operations'
 import { type GoldenCase, printsResponse, withNewField } from './support.ts'
 
 // What Photon reports on a project's email: delivery metrics, sending limits

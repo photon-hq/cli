@@ -11,14 +11,13 @@ import {
   createAuthenticatedConfig,
   TEST_NOW
 } from './project-test-support.ts'
-import { tenDlcSegment } from './target-support.ts'
 
 // org 10dlc campaign review-history list, generated from the contract,
 // against a local API that serves a campaign's review history in pages.
 
 const organizationId = 'pho_org_00000000000000000000000001'
 const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
-const HISTORY = `/v1/organizations/${organizationId}/${tenDlcSegment}/campaigns/${campaignId}/review-history`
+const HISTORY = `/v1/organizations/${organizationId}/ten-dlc/campaigns/${campaignId}/review-history`
 const servers: ReturnType<typeof createServer>[] = []
 
 type ReviewChange = Declared<

@@ -18,7 +18,7 @@ import {
   ReleaseWhatsappDedicatedLineOutputSchema,
   ReleaseWhatsappSharedLineAssignmentOutputSchema,
   UnassignSmsLineCampaignOutputSchema
-} from '@photon-ai/api-public'
+} from '#sdk-operations'
 import { type GoldenCase, printsResponse, withNewField } from './support.ts'
 
 // The platforms commands generated from the contract: WhatsApp lines and

@@ -11,8 +11,8 @@ import type {
   DeleteVoiceProfileInboundOutput,
   DeleteVoiceProfileOutboundOutput,
   GetVoiceProfileOutput,
-  ReplaceVoiceProfileInboundOutput,
   RotateVoiceProfileOutboundCredentialOutput,
+  UpdateVoiceProfileInboundOutput,
   UpdateVoiceProfileOutboundAuthenticationOutput,
   UpdateVoiceProfileOutput
 } from '#sdk-operations'
@@ -464,14 +464,11 @@ describe('generated Voice SDK integration', () => {
         } satisfies Declared<UpdateVoiceProfileOutput>)
         return
       }
-      if (
-        (request.method === 'PUT' || request.method === 'PATCH') &&
-        url.pathname.endsWith('/inbound')
-      ) {
+      if (request.method === 'PATCH' && url.pathname.endsWith('/inbound')) {
         writeJson(response, {
           inbound: profile(true).configuration.inbound,
           profileVersion: 10
-        } satisfies Declared<ReplaceVoiceProfileInboundOutput>)
+        } satisfies Declared<UpdateVoiceProfileInboundOutput>)
         return
       }
       if (request.method === 'DELETE' && url.pathname.endsWith('/inbound')) {
@@ -662,7 +659,7 @@ describe('generated Voice SDK integration', () => {
           expectedVersion: 9
         },
         idempotencyKey: undefined,
-        method: 'PUT',
+        method: 'PATCH',
         pathname: `${profilesPath}/${profileId}/inbound`,
         query: {}
       },

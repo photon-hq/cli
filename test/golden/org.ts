@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type AcceptOrganizationInvitationOutput,
   AcceptOrganizationInvitationOutputSchema,
@@ -26,8 +27,7 @@ import {
   RevokeOrganizationInvitationOutputSchema,
   type UpdateOrganizationMemberRoleOutput,
   UpdateOrganizationMemberRoleOutputSchema
-} from '@photon-ai/api-public'
-import { z } from 'zod'
+} from '#sdk-operations'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import {
   CWD,
