@@ -3,7 +3,6 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import {
   INTERNAL_OPERATION_DEFINITIONS,
-  INTERNAL_WEBHOOK_DESTINATION_CHANGES,
   internalIntentSchemas
 } from '#internal'
 import { MAXIMUM_AVATAR_BYTES } from '../core/avatar.ts'
@@ -208,7 +207,7 @@ const webhookDestinationCreateIntentSchema = z.strictObject({
 
 const webhookDestinationChangesSchema = z
   .strictObject({
-    ...INTERNAL_WEBHOOK_DESTINATION_CHANGES,
+    apiVersion: z.iso.date().exactOptional(),
     description: safeText(1000).nullable().exactOptional(),
     enabledEvents: webhookEnabledEventsSchema.exactOptional(),
     name: safeText(256).exactOptional(),
@@ -691,11 +690,13 @@ const GENERATED_COMMAND_PATTERN =
 const generatedFieldsSchema = z.record(z.string().max(128), z.json())
 
 // A write from a command generated from the API contract: the operation,
-// the command that sent it, how it may be replayed, and the request as it
-// was sent, so a replay sends the same one.
+// the command that sent it, how it may be replayed, whether it's a DELETE
+// whose replay counts a 404 as done, and the request as it was sent, so a
+// replay sends the same one.
 const generatedIntentSchema = z.strictObject({
   apiOperation: z.string().regex(GENERATED_OPERATION_PATTERN),
   command: z.string().max(256).regex(GENERATED_COMMAND_PATTERN),
+  deletes: z.literal(true).optional(),
   kind: z.literal('generated'),
   organizationId: identifier.optional(),
   projectId: identifier.optional(),

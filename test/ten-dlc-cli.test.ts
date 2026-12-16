@@ -288,6 +288,7 @@ describe('org 10DLC CLI', () => {
     const help = lines.join('\n')
     for (const command of [
       'create',
+      'delete',
       'edit',
       'list',
       'view',
@@ -302,7 +303,6 @@ describe('org 10DLC CLI', () => {
     expect(help).toContain('--replace')
     expect(help).not.toContain('--brand-version')
     expect(help).not.toContain('--pin-file')
-    expect(help).not.toContain('delete')
     expect(help).not.toContain('reverify')
     expect(help).not.toContain('brand submit')
   })

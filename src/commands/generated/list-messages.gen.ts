@@ -138,7 +138,7 @@ export const listMessages = generatedCommand({
     "maximumPageSize": 200
   },
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

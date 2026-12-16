@@ -75,8 +75,8 @@ const destination = {
   createdAt: timestamp,
   deletedAt: null,
   description: null,
-  destinationId: DESTINATION_ID,
   enabledEvents: ['message.created'],
+  id: DESTINATION_ID,
   name: 'Orders',
   projectId: PROJECT_ID,
   status: 'enabled',
@@ -257,7 +257,7 @@ describe.runIf(stagingTarget)(
     test('webhook create says the signing secret was not delivered and how to replace it', async () => {
       const { captured, invoke } = await serveRetriedWrite(
         `/v1/projects/${PROJECT_ID}/webhooks/destinations`,
-        { body: { destination, signingSecret: null }, status: 201 }
+        { body: { ...destination, signingSecret: null }, status: 201 }
       )
 
       const failed = await invoke([

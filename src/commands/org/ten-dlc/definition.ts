@@ -287,6 +287,7 @@ const campaignUseCaseCommand = defineWithTypes<TenDlcParams>()({
   }
 })
 
+// fees view is generated from the API contract and joins this group.
 const campaignCommand = defineWithTypes<TenDlcParams>()({
   description: 'Register and manage organization-owned 10DLC campaigns',
   name: 'campaign',
@@ -370,6 +371,7 @@ const otpCommand = defineWithTypes<TenDlcParams>()({
   }
 })
 
+// delete is generated from the API contract and joins this group.
 const brandCommand = defineWithTypes<TenDlcParams>()({
   description: 'Register and manage organization-owned 10DLC brands',
   name: 'brand',

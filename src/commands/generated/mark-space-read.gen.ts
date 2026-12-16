@@ -32,7 +32,7 @@ export const markSpaceRead = generatedCommand({
     }
   ],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   "write": {

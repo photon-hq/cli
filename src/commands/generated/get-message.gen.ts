@@ -23,7 +23,7 @@ export const getMessage = generatedCommand({
   "operationId": "getMessage",
   "options": [],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

@@ -22,7 +22,7 @@ export const getAttachment = generatedCommand({
   "operationId": "getAttachment",
   "options": [],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

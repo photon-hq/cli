@@ -39,7 +39,7 @@ export const removeSpaceParticipant = generatedCommand({
     }
   ],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   "write": {
@@ -50,6 +50,7 @@ export const removeSpaceParticipant = generatedCommand({
       ]
     },
     "confirm": true,
+    "deletes": true,
     "journal": "natural"
   },
   call: async (api, input, options) =>

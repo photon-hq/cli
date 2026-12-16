@@ -63,6 +63,18 @@ type DeclaredMembers<Output> = {
  */
 export const NEW_API_FIELD = { addedByNewerApi: 'not in this SDK yet' }
 
+/** A payment method's status field, which both SDKs declare. */
+export const SHARED_PAYMENT_TOKEN = { sharedPaymentTokenOnFile: false }
+
+/**
+ * A webhook destination's status fields. Both SDKs require a disabled
+ * destination to say why it is off.
+ */
+export const webhookStatus = (status: string) =>
+  status === 'disabled'
+    ? { disabledReason: { code: 'turned_off' }, status: 'disabled' as const }
+    : { status: 'enabled' as const }
+
 /** The value with NEW_API_FIELD added, as a newer API would send it. */
 export const withNewField = <Value extends object>(
   value: Value

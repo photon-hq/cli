@@ -1,7 +1,7 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
-import { INTERNAL_WEBHOOK_EDIT_ARGS, internalCommands } from '#internal'
 import { idArgument, validateOpaqueId } from '../../../core/photon-id.ts'
 import { validateCalendarDate } from '../../../core/validation.ts'
+import { CLI_NAME } from '../../../meta.ts'
 import {
   idempotencyKeyArg,
   ignoredIdempotencyKeyArg,
@@ -72,7 +72,12 @@ const createArgs = {
   yes: yesArg
 } as const
 const editArgs = {
-  ...INTERNAL_WEBHOOK_EDIT_ARGS,
+  apiVersion: {
+    description:
+      'New API version for the destination (an API version is a date such as 2026-07-01); it changes only on a disabled destination or together with --status disabled, and while the destination is disabled Photon drops its events, including queued ones that come due',
+    toKebab: true,
+    type: 'string'
+  },
   clearDescription: {
     conflicts: 'description',
     default: false,
@@ -153,12 +158,26 @@ const viewDefinition = defineWithTypes<WebhookViewParams>()({
 const createDefinition = defineWithTypes<WebhookCreateParams>()({
   args: createArgs,
   description: 'Create a webhook destination',
+  examples: [
+    '# Save signingSecret securely. It appears only once, alongside id. Selected fields:',
+    `$ ${CLI_NAME} project webhook create --name orders --url https://example.com/hooks --api-version 2026-07-01 --event message.created --json --yes`,
+    '{"id":"pho_whd_…","name":"orders","signingSecret":"<redacted>"}'
+  ].join('\n'),
   name: 'create',
   toKebab: true
 })
 const editDefinition = defineWithTypes<WebhookEditParams>()({
   args: editArgs,
   description: 'Edit a webhook destination',
+  examples: [
+    '# Move an enabled destination to another API version in the edit that disables it. Photon drops its events while it is disabled:',
+    `$ ${CLI_NAME} project webhook edit <destination-id> --api-version <api-version> --status disabled --yes`,
+    '# Then enable it, and check that its endpoint answers:',
+    `$ ${CLI_NAME} project webhook edit <destination-id> --status enabled --yes`,
+    `$ ${CLI_NAME} project webhook ping <destination-id> --yes`,
+    '# A disabled destination can move and be enabled in one edit:',
+    `$ ${CLI_NAME} project webhook edit <destination-id> --api-version <api-version> --status enabled --yes`
+  ].join('\n'),
   name: 'edit',
   toKebab: true
 })
@@ -241,7 +260,6 @@ export const webhookCommand = defineWithTypes<WebhookParams>()({
   description: 'Manage project webhook destinations',
   name: 'webhook',
   subCommands: {
-    ...internalCommands['project webhook'],
     'api-version': apiVersionCommand,
     create: tested(
       runs,

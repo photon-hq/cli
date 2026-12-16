@@ -36,7 +36,11 @@ import {
   type OrganizationScope,
   OrganizationService
 } from '../src/organization/service.ts'
-import { type Declared, withNewField } from './golden/support.ts'
+import {
+  type Declared,
+  SHARED_PAYMENT_TOKEN,
+  withNewField
+} from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   asAccountScope,
@@ -298,7 +302,8 @@ const paymentMocks = () => {
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      }
+      },
+      ...SHARED_PAYMENT_TOKEN
     } satisfies Declared<GetOrganizationPaymentMethodOutput>)
   )
   const createOrganizationPaymentMethodSession = vi.fn<
@@ -1117,7 +1122,8 @@ describe('organization payment method', () => {
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      }
+      },
+      ...SHARED_PAYMENT_TOKEN
     })
 
     const setup = await invoke([
@@ -1169,16 +1175,19 @@ describe('organization payment method', () => {
         expiresMonth: 12,
         expiresYear: 2028,
         last4: '4242'
-      }
+      },
+      ...SHARED_PAYMENT_TOKEN
     } satisfies Declared<GetOrganizationPaymentMethodOutput>
     mocks.getOrganizationPaymentMethod
       .mockResolvedValueOnce({
         cardOnFile: true,
-        paymentMethod: null
+        paymentMethod: null,
+        ...SHARED_PAYMENT_TOKEN
       } satisfies Declared<GetOrganizationPaymentMethodOutput>)
       .mockResolvedValueOnce({
         cardOnFile: false,
-        paymentMethod: null
+        paymentMethod: null,
+        ...SHARED_PAYMENT_TOKEN
       } satisfies Declared<GetOrganizationPaymentMethodOutput>)
       .mockResolvedValueOnce(staleMethod)
       .mockResolvedValueOnce(staleMethod)
@@ -1194,13 +1203,15 @@ describe('organization payment method', () => {
     ])
     expect(JSON.parse(unavailable.stdout)).toEqual({
       cardOnFile: true,
-      paymentMethod: null
+      paymentMethod: null,
+      ...SHARED_PAYMENT_TOKEN
     })
 
     const empty = await invoke(['org', 'billing', 'payment-method', 'status'])
     expect(JSON.parse(empty.stdout)).toEqual({
       cardOnFile: false,
-      paymentMethod: null
+      paymentMethod: null,
+      ...SHARED_PAYMENT_TOKEN
     })
 
     // Without a card on file, text output shows no card details, and JSON
@@ -1226,7 +1237,8 @@ describe('organization payment method', () => {
         expiresMonth: 13,
         expiresYear: 2028,
         last4: '4242'
-      }
+      },
+      ...SHARED_PAYMENT_TOKEN
     } satisfies Declared<GetOrganizationPaymentMethodOutput>)
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       organizationScope: mocks.scope

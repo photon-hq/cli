@@ -41,19 +41,20 @@ const project = {
   updatedAt: timestamp
 } satisfies Declared<GetProjectOutput>
 
-const destination = {
+const createdDestination = {
   apiVersion: '2026-07-01',
   createdAt: timestamp,
   deletedAt: null,
   description: null,
-  destinationId: 'pho_whd_01h455vb4pex5vsknk084sn02q',
   enabledEvents: ['message.created'],
+  id: 'pho_whd_01h455vb4pex5vsknk084sn02q',
   name: 'Production hook',
   projectId: 'pho_prj_00000000000000000000000001',
+  signingSecret,
   status: 'enabled',
   updatedAt: timestamp,
   url: 'https://hooks.example.test/deliver'
-} satisfies Declared<NonNullable<CreateWebhookDestinationOutput>['destination']>
+} satisfies Declared<CreateWebhookDestinationOutput>
 
 const invitation = (organizationId: string) =>
   ({
@@ -115,10 +116,7 @@ const ROUTES: Record<string, { body: unknown; status?: number }> = {
   },
   'POST /v1/projects/pho_prj_00000000000000000000000001/webhooks/destinations':
     {
-      body: {
-        destination,
-        signingSecret
-      } satisfies Declared<CreateWebhookDestinationOutput>,
+      body: createdDestination,
       status: 201
     }
 }

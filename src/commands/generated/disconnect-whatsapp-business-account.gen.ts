@@ -30,6 +30,7 @@ export const disconnectWhatsappBusinessAccount = generatedCommand({
       ]
     },
     "confirm": true,
+    "deletes": true,
     "ignoredIdempotencyKey": true,
     "journal": "natural"
   },

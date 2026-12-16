@@ -1,9 +1,4 @@
 import type { CommandRunner } from 'gunshi'
-import {
-  internalWebhookEditChanges,
-  internalWebhookEditRefusal
-} from '#internal'
-import { WEBHOOK_VERSION_FIELD } from '#sdk-version'
 import { inert, presentList, table } from '../../../core/presenter.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
@@ -35,6 +30,7 @@ import type {
   WebhookRotateSecretParams,
   WebhookViewParams
 } from './definition.ts'
+import { webhookEditRefusal } from './edit-steps.ts'
 
 export const runList: CommandRunner<WebhookListParams> = async (context) => {
   const { photon } = context.extensions
@@ -52,7 +48,7 @@ export const runList: CommandRunner<WebhookListParams> = async (context) => {
       ['NAME', 'DESTINATION ID', 'STATUS', 'API VERSION', 'URL', 'UPDATED'],
       result.destinations.map((destination) => [
         destination.name,
-        { style: 'cyan', text: destination.destinationId },
+        { style: 'cyan', text: destination.id },
         destination.status,
         destination.apiVersion,
         destination.url,
@@ -131,11 +127,7 @@ export const runCreate: CommandRunner<WebhookCreateParams> = async (
         input,
         idempotencyKey
       )
-      return withSafeWebhookSigningSecret(
-        created,
-        created.destination,
-        'created'
-      )
+      return withSafeWebhookSigningSecret('created', created)
     }
   )
   const human = webhookDestinationCreationDetails(photon.output, result)
@@ -149,26 +141,24 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
   const { photon } = context.extensions
   warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
   const destinationId = context.values['destination-id']
-  const changes = validateWebhookDestinationChanges(
-    {
-      allEvents: context.values.allEvents ?? false,
-      clearDescription: context.values.clearDescription ?? false,
-      ...(context.values.description === undefined
-        ? {}
-        : { description: context.values.description }),
-      ...(context.values.event === undefined
-        ? {}
-        : { events: context.values.event }),
-      ...(context.values.name === undefined
-        ? {}
-        : { name: context.values.name }),
-      ...(context.values.status === undefined
-        ? {}
-        : { status: context.values.status }),
-      ...(context.values.url === undefined ? {} : { url: context.values.url })
-    },
-    internalWebhookEditChanges(context.values)
-  )
+  const changes = validateWebhookDestinationChanges({
+    allEvents: context.values.allEvents ?? false,
+    ...(context.values.apiVersion === undefined
+      ? {}
+      : { apiVersion: context.values.apiVersion }),
+    clearDescription: context.values.clearDescription ?? false,
+    ...(context.values.description === undefined
+      ? {}
+      : { description: context.values.description }),
+    ...(context.values.event === undefined
+      ? {}
+      : { events: context.values.event }),
+    ...(context.values.name === undefined ? {} : { name: context.values.name }),
+    ...(context.values.status === undefined
+      ? {}
+      : { status: context.values.status }),
+    ...(context.values.url === undefined ? {} : { url: context.values.url })
+  })
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
     action: `update webhook destination ${destinationId} in project ${projectId}`,
@@ -202,10 +192,7 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
           changes
         )
       } catch (error) {
-        throw internalWebhookEditRefusal(
-          { changes, destinationId, projectId },
-          error
-        )
+        throw webhookEditRefusal({ changes, destinationId, projectId }, error)
       }
     }
   )
@@ -280,14 +267,14 @@ export const runRotateSecret: CommandRunner<WebhookRotateSecretParams> = async (
     context.values.idempotencyKey,
     async ({ idempotencyKey }) =>
       withSafeWebhookSigningSecret(
+        'rotated',
         await photon.projects.rotateWebhookSigningSecret(
           projectId,
           destinationId,
           overlapSeconds,
           idempotencyKey
         ),
-        { destinationId, projectId },
-        'rotated'
+        { destinationId, projectId }
       )
   )
   const human = webhookSigningSecretRotationDetails(
@@ -316,7 +303,7 @@ export const runApiVersionList: CommandRunner<
       photon.output,
       ['VERSION', 'STATUS', 'SELECTABLE'],
       catalog.apiVersions.map((apiVersion) => [
-        { style: 'cyan', text: apiVersion[WEBHOOK_VERSION_FIELD] },
+        { style: 'cyan', text: apiVersion.apiVersion },
         apiVersion.status,
         apiVersion.selectable ? 'yes' : 'no'
       ])

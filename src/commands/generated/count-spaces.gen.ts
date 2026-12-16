@@ -113,7 +113,7 @@ export const countSpaces = generatedCommand({
     }
   ],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

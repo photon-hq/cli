@@ -23,7 +23,7 @@ export const getUser = generatedCommand({
   "operationId": "getUser",
   "options": [],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   call: async (api, input, options) =>

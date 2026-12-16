@@ -111,6 +111,13 @@ export interface GeneratedWrite {
   readonly confirm: boolean
   /** For a write that charges money: what it costs, which its question says. */
   readonly cost?: string
+  /**
+   * A DELETE the journal sends again as it is: once it took effect, a repeat
+   * finds nothing to delete. So a 404 to its replay means it's done, and a 404
+   * to its first attempt that there was nothing to delete, which no replay
+   * changes.
+   */
+  readonly deletes?: true
   /** The contract's name for the Idempotency-Key header, when it takes one. */
   readonly idempotencyKey?: string
   /**
@@ -140,7 +147,30 @@ export interface GeneratedWrite {
    * each one's fields and the ones it requires. A body takes one shape.
    */
   readonly shapes?: readonly GeneratedShape[]
+  /**
+   * The steps its error adds, by the problem code Photon answers with. A
+   * step's command is written without the CLI's name, with `{field}` for a
+   * path field's value, and gets the write's --org or --project.
+   */
+  readonly steps?: Readonly<Record<string, readonly GeneratedStep[]>>
+  /**
+   * For a write whose response says whether the attempt it made worked: the
+   * response values that mean it did, by field. `2XX` matches any HTTP status
+   * in that class. Any other response exits 1.
+   */
+  readonly succeeds?: Readonly<Record<string, boolean | string>>
+  /**
+   * It changes nothing Photon keeps, such as a ping, so it keeps no operation
+   * journal record: a failure leaves nothing to check or replay.
+   */
+  readonly unrecorded?: true
   readonly view?: GeneratedView
+}
+
+/** A step a write's error adds for one problem code. */
+export interface GeneratedStep {
+  readonly description: string
+  readonly run: string
 }
 
 /** One shape of a request body that's a choice of them. */
@@ -187,6 +217,13 @@ export interface GeneratedOperation {
    */
   readonly examples?: readonly string[]
   readonly items?: string
+  /**
+   * The fields the contract types as an amount of money, by the name of the
+   * amount: an object of exactly `currency` and one amount in cents, an
+   * integer named `…Cents` or a decimal string named `…CentsDecimal`. Text
+   * output shows each as that amount of its currency, such as 20.00 USD.
+   */
+  readonly money?: Readonly<Record<string, string>>
   /**
    * What the command needs that the production test's new project doesn't
    * have, so the production test skips it.

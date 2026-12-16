@@ -181,6 +181,7 @@
       "actor-id",
       "idempotency-key",
       "input",
+      "name",
       "participant-ids",
       "platform",
       "yes"
@@ -246,6 +247,17 @@
       "org",
       "service-identity",
       "credential",
+      "delete"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
+  "deleteTenDlcBrand": {
+    "command": [
+      "org",
+      "10dlc",
+      "brand",
       "delete"
     ],
     "flags": [
@@ -352,6 +364,16 @@
       "api-version",
       "event-type"
     ]
+  },
+  "getImessageProfileSharing": {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "profile-sharing",
+      "view"
+    ],
+    "flags": []
   },
   "getMessage": {
     "command": [
@@ -556,6 +578,16 @@
       "10dlc",
       "brand",
       "otp",
+      "view"
+    ],
+    "flags": []
+  },
+  "getTenDlcCampaignFees": {
+    "command": [
+      "org",
+      "10dlc",
+      "campaign",
+      "fees",
       "view"
     ],
     "flags": []
@@ -894,6 +926,16 @@
       "yes"
     ]
   },
+  "pingWebhookDestination": {
+    "command": [
+      "project",
+      "webhook",
+      "ping"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
   "previewOrganizationBillingChange": {
     "command": [
       "org",
@@ -1062,6 +1104,21 @@
       "space-id",
       "telegram",
       "wait",
+      "yes"
+    ]
+  },
+  "setImessageProfileSharing": {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "profile-sharing",
+      "set"
+    ],
+    "flags": [
+      "automatic",
+      "input",
+      "no-automatic",
       "yes"
     ]
   },

@@ -47,6 +47,7 @@ export const unassignSmsLineCampaign = generatedCommand({
       ]
     },
     "confirm": true,
+    "deletes": true,
     "ignoredIdempotencyKey": true,
     "journal": "natural",
     "line": "resourceId"

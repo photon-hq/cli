@@ -5,7 +5,7 @@ import { generatedCommand } from '../../src/commands/generated-command.ts'
 export const deleteWebhookDestination = generatedCommand({
   "arguments": [
     {
-      "description": "ID of the webhook destination.",
+      "description": "The `id` returned on the webhook destination.",
       "field": "destinationId",
       "label": "Destination ID",
       "name": "destination-id",
@@ -28,6 +28,7 @@ export const deleteWebhookDestination = generatedCommand({
   },
   "write": {
     "confirm": true,
+    "deletes": true,
     "journal": "natural"
   },
   call: async (api, input, options) =>

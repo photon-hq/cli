@@ -4,6 +4,8 @@ import {
   CancelOperationOutputSchema,
   type CreateSharedLineAssignmentOutput,
   CreateSharedLineAssignmentOutputSchema,
+  type GetImessageProfileSharingOutput,
+  GetImessageProfileSharingOutputSchema,
   type GetOperationOutput,
   GetOperationOutputSchema,
   type GetProjectImessagePlatformOutput,
@@ -17,7 +19,8 @@ import {
   type ListSharedLineAssignmentsOutput,
   ListSharedLineAssignmentsOutputSchema,
   type ReleaseSharedLineAssignmentOutput,
-  ReleaseSharedLineAssignmentOutputSchema
+  ReleaseSharedLineAssignmentOutputSchema,
+  SetImessageProfileSharingOutputSchema
 } from '#sdk-operations'
 import { selectEmailDomainOperationDetail } from '../../src/project/email-domain.ts'
 import {
@@ -176,6 +179,10 @@ const imessagePlatform = {
   mode: 'shared'
 } satisfies Declared<GetProjectImessagePlatformOutput>
 
+const profileSharing = withNewField({
+  automatic: true
+}) satisfies Declared<GetImessageProfileSharingOutput>
+
 const assignment = {
   assignedPhoneNumber: '+14155550124',
   createdAt,
@@ -280,6 +287,31 @@ export const PLATFORM_GOLDENS: readonly GoldenCase[] = [
     schema: GetProjectImessagePlatformOutputSchema,
     shows: 'shared',
     showsNoApiText: true
+  }),
+  printsResponse({
+    args: PROJECT,
+    command: 'project platform imessage profile-sharing view',
+    route: {
+      body: profileSharing,
+      method: 'GET',
+      path: `${PLATFORMS}/imessage/profile-sharing`
+    },
+    schema: GetImessageProfileSharingOutputSchema,
+    shows: 'Automatic'
+  }),
+  // Writing the value the project has changes nothing, so the PUT takes no
+  // Idempotency-Key.
+  printsResponse({
+    args: ['--automatic', ...PROJECT, '--yes'],
+    command: 'project platform imessage profile-sharing set',
+    route: {
+      body: profileSharing,
+      method: 'PUT',
+      path: `${PLATFORMS}/imessage/profile-sharing`,
+      requestBody: { automatic: true }
+    },
+    schema: SetImessageProfileSharingOutputSchema,
+    shows: 'Automatic'
   }),
   printsResponse({
     args: [

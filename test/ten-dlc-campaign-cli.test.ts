@@ -7,6 +7,7 @@ import type {
   CreateTenDlcCampaignOutput,
   GetAccountOutput,
   GetTenDlcBrandOutput,
+  GetTenDlcCampaignFeesOutput,
   GetTenDlcCampaignOutput,
   ListTenDlcCampaignsOutput,
   ListTenDlcCampaignUseCasesOutput,
@@ -203,9 +204,17 @@ type AccountMethod<Name extends keyof TenDlcScope> = NonNullable<
   TenDlcScope[Name]
 >
 
+const campaignFees = {
+  campaignMonthly: { amountCentsDecimal: '1500', currency: 'USD' },
+  campaignRegistration: { amountCentsDecimal: '2000', currency: 'USD' }
+} satisfies Declared<GetTenDlcCampaignFeesOutput>
+
 const campaignMocks = (
   brandProfileType: 'organization' | 'sole_proprietor' = 'organization'
 ) => {
+  const getTenDlcCampaignFees = vi.fn<AccountMethod<'getTenDlcCampaignFees'>>(
+    () => Promise.resolve(campaignFees)
+  )
   const listTenDlcCampaigns = vi.fn<AccountMethod<'listTenDlcCampaigns'>>(() =>
     Promise.resolve({
       items: [campaign()],
@@ -261,6 +270,7 @@ const campaignMocks = (
     get: vi.fn(() => Promise.resolve(accountFixture)),
     getTenDlcBrand,
     getTenDlcCampaign,
+    getTenDlcCampaignFees,
     listOrganizations: vi.fn(singleOrganizationList),
     listTenDlcCampaigns,
     listTenDlcCampaignUseCases,
@@ -275,6 +285,7 @@ const campaignMocks = (
       createTenDlcCampaign,
       getTenDlcBrand,
       getTenDlcCampaign,
+      getTenDlcCampaignFees,
       listTenDlcCampaigns,
       listTenDlcCampaignUseCases,
       resubmitTenDlcCampaign,
@@ -1544,7 +1555,7 @@ describe('10DLC campaign text output', () => {
       ...campaign(),
       name: 'Account\u001b[1m alerts',
       sampleMessages: ['First line\r\nSecond line', 'One\rTwo\nThree']
-    } satisfies Declared<NonNullable<GetTenDlcCampaignOutput>['campaign']>)
+    } satisfies Declared<NonNullable<GetTenDlcCampaignOutput>>)
 
     expect(tenDlcCampaignTable(output, [view]).join('\n')).toContain(
       'Account^[[1m alerts'
@@ -1557,5 +1568,211 @@ describe('10DLC campaign text output', () => {
         '   Three'
       ])
     )
+  })
+})
+
+const ORGANIZATION_PATH = {
+  path: { organizationId: 'pho_org_00000000000000000000000001' }
+}
+const CREATE_FEES =
+  'Registering it charges a non-refundable 20.00 USD registration fee, and the campaign then costs 15.00 USD a month from carrier approval. Amounts exclude tax.'
+const RESUBMIT_FEES =
+  'Resubmitting it charges the non-refundable 20.00 USD registration fee again, and the campaign then costs 15.00 USD a month from carrier approval. Amounts exclude tax.'
+
+describe('org 10DLC campaign fees in questions', () => {
+  test('campaign create names the fees in its question, and registers nothing when the answer is no', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const { scope, spies } = campaignMocks()
+
+    const declined = await terminalInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      {
+        accountScope: scope,
+        organizationScope: scope,
+        stdin: interactiveInput(['no'])
+      }
+    )([
+      'org',
+      '10dlc',
+      'campaign',
+      'create',
+      brandId,
+      '--campaign-file',
+      join(authenticated.configDirectory, 'does-not-exist.json')
+    ])
+
+    expect(declined.stderr).toContain(
+      `Register a 10DLC campaign for ${brandId}? The selected use cases are immutable after submission. ${CREATE_FEES}`
+    )
+    expect(declined.stderr).toContain('Cancelled.')
+    expect(declined.exitCodes).toEqual([1])
+    expect(spies.getTenDlcCampaignFees).toHaveBeenCalledWith(
+      ORGANIZATION_PATH,
+      undefined
+    )
+    expect(spies.createTenDlcCampaign).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    {
+      args: ['create', brandId, '--campaign-file', 'campaign.json'],
+      fees: CREATE_FEES
+    },
+    {
+      args: ['resubmit', campaignId, '--etag', 'campaign-v1'],
+      fees: RESUBMIT_FEES
+    }
+  ])(
+    'campaign $args.0 without a terminal or --yes names --yes and the fees, and charges nothing',
+    async ({ args, fees }) => {
+      const authenticated = await createAuthenticatedConfig()
+      const { scope, spies } = campaignMocks()
+
+      const refused = await cliInvoker(
+        authenticated.configDirectory,
+        asProjectScope({}),
+        { accountScope: scope, organizationScope: scope }
+      )(['org', '10dlc', 'campaign', ...args])
+
+      expect(refused.exitCodes).toEqual([2])
+      const { error } = JSON.parse(refused.stdout) as {
+        error: { code: string; detail: string; message: string }
+      }
+      expect(error.code).toBe('CONFIRMATION_REQUIRED')
+      expect(error.message).toContain('Confirm it with --yes.')
+      expect(error.detail).toContain(fees)
+      expect(spies.createTenDlcCampaign).not.toHaveBeenCalled()
+      expect(spies.resubmitTenDlcCampaign).not.toHaveBeenCalled()
+    }
+  )
+
+  test('a currency with a control character reaches the terminal escaped, in the refusal', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const { scope, spies } = campaignMocks()
+    spies.getTenDlcCampaignFees.mockResolvedValue({
+      ...campaignFees,
+      campaignRegistration: {
+        amountCentsDecimal: '2000',
+        currency: 'U\u001b[2JSD'
+      }
+    })
+
+    const refused = await terminalInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      { accountScope: scope, organizationScope: scope }
+    )([
+      'org',
+      '10dlc',
+      'campaign',
+      'resubmit',
+      campaignId,
+      '--etag',
+      'campaign-v1'
+    ])
+
+    expect(refused.exitCodes).toEqual([2])
+    expect(refused.stderr).toContain('20.00 U^[[2JSD')
+    expect(refused.stderr).not.toContain('\u001b')
+    expect(spies.resubmitTenDlcCampaign).not.toHaveBeenCalled()
+  })
+
+  test('without --yes, a fees read that fails stops the command before it registers anything', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const { scope, spies } = campaignMocks()
+    spies.getTenDlcCampaignFees.mockRejectedValue(
+      campaignApiError(503, 'SERVICE_UNAVAILABLE')
+    )
+
+    const failed = await cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      { accountScope: scope, organizationScope: scope }
+    )([
+      'org',
+      '10dlc',
+      'campaign',
+      'create',
+      brandId,
+      '--campaign-file',
+      'campaign.json'
+    ])
+
+    expect(failed.exitCodes).not.toEqual([])
+    expect(JSON.parse(failed.stdout)).toMatchObject({
+      error: { code: 'SERVICE_UNAVAILABLE' }
+    })
+    expect(spies.createTenDlcCampaign).not.toHaveBeenCalled()
+  })
+
+  test('campaign resubmit names the registration fee in its question, and resubmits nothing when the answer is no', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const { scope, spies } = campaignMocks()
+
+    const declined = await terminalInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      {
+        accountScope: scope,
+        organizationScope: scope,
+        stdin: interactiveInput(['no'])
+      }
+    )([
+      'org',
+      '10dlc',
+      'campaign',
+      'resubmit',
+      campaignId,
+      '--etag',
+      'campaign-v1'
+    ])
+
+    expect(declined.stderr).toContain(
+      `Resubmit 10DLC campaign ${campaignId}? ${RESUBMIT_FEES}`
+    )
+    expect(declined.exitCodes).toEqual([1])
+    expect(spies.resubmitTenDlcCampaign).not.toHaveBeenCalled()
+  })
+
+  test('with --yes, campaign create and resubmit send without reading the fees', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const { scope, spies } = campaignMocks()
+    const campaignPath = join(authenticated.configDirectory, 'campaign.json')
+    await writeFile(campaignPath, JSON.stringify(campaignInput), {
+      mode: 0o600
+    })
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({}),
+      { accountScope: scope, organizationScope: scope }
+    )
+
+    const created = await invoke([
+      'org',
+      '10dlc',
+      'campaign',
+      'create',
+      brandId,
+      '--campaign-file',
+      campaignPath,
+      '--yes'
+    ])
+    const resubmitted = await invoke([
+      'org',
+      '10dlc',
+      'campaign',
+      'resubmit',
+      campaignId,
+      '--etag',
+      'campaign-v1',
+      '--yes'
+    ])
+
+    expect(created.exitCodes).toEqual([])
+    expect(resubmitted.exitCodes).toEqual([])
+    expect(spies.createTenDlcCampaign).toHaveBeenCalledTimes(1)
+    expect(spies.resubmitTenDlcCampaign).toHaveBeenCalledTimes(1)
+    expect(spies.getTenDlcCampaignFees).not.toHaveBeenCalled()
   })
 })

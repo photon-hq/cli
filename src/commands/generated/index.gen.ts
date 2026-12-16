@@ -6,7 +6,9 @@ import { getOAuthGrant } from './get-o-auth-grant.gen.ts'
 import { getCurrentOrganization } from './get-current-organization.gen.ts'
 import { listEventTypes } from './list-event-types.gen.ts'
 import { getEventTypeSchema } from './get-event-type-schema.gen.ts'
+import { deleteTenDlcBrand } from './delete-ten-dlc-brand.gen.ts'
 import { getTenDlcBrandOtp } from './get-ten-dlc-brand-otp.gen.ts'
+import { getTenDlcCampaignFees } from './get-ten-dlc-campaign-fees.gen.ts'
 import { listTenDlcCampaignReviewHistory } from './list-ten-dlc-campaign-review-history.gen.ts'
 import { getOrganizationBillingAccount } from './get-organization-billing-account.gen.ts'
 import { setOrganizationBillingContact } from './set-organization-billing-contact.gen.ts'
@@ -64,6 +66,8 @@ import { getEmailDeliveryMetrics } from './get-email-delivery-metrics.gen.ts'
 import { getEmailSendingPolicies } from './get-email-sending-policies.gen.ts'
 import { countFilteredVerificationCodes } from './count-filtered-verification-codes.gen.ts'
 import { listFilteredVerificationCodes } from './list-filtered-verification-codes.gen.ts'
+import { setImessageProfileSharing } from './set-imessage-profile-sharing.gen.ts'
+import { getImessageProfileSharing } from './get-imessage-profile-sharing.gen.ts'
 import { releaseImessageDedicatedLine } from './release-imessage-dedicated-line.gen.ts'
 import { countResourceFilteredVerificationCodes } from './count-resource-filtered-verification-codes.gen.ts'
 import { listResourceFilteredVerificationCodes } from './list-resource-filtered-verification-codes.gen.ts'
@@ -97,6 +101,7 @@ import { listUsers } from './list-users.gen.ts'
 import { getUser } from './get-user.gen.ts'
 import { listWebhookEgressAddresses } from './list-webhook-egress-addresses.gen.ts'
 import { getWebhookEventSchema } from './get-webhook-event-schema.gen.ts'
+import { pingWebhookDestination } from './ping-webhook-destination.gen.ts'
 
 export const generatedCommands: readonly GeneratedCommand[] = [
   updateOAuthGrant,
@@ -104,7 +109,9 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   getCurrentOrganization,
   listEventTypes,
   getEventTypeSchema,
+  deleteTenDlcBrand,
   getTenDlcBrandOtp,
+  getTenDlcCampaignFees,
   listTenDlcCampaignReviewHistory,
   getOrganizationBillingAccount,
   setOrganizationBillingContact,
@@ -162,6 +169,8 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   getEmailSendingPolicies,
   countFilteredVerificationCodes,
   listFilteredVerificationCodes,
+  setImessageProfileSharing,
+  getImessageProfileSharing,
   releaseImessageDedicatedLine,
   countResourceFilteredVerificationCodes,
   listResourceFilteredVerificationCodes,
@@ -194,7 +203,8 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   listUsers,
   getUser,
   listWebhookEgressAddresses,
-  getWebhookEventSchema
+  getWebhookEventSchema,
+  pingWebhookDestination
 ]
 
 export const generatedGroups: readonly GeneratedGroup[] = [
@@ -203,6 +213,15 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "event-type"
     ],
     "description": "Inspect the event types Photon sends"
+  },
+  {
+    "command": [
+      "org",
+      "10dlc",
+      "campaign",
+      "fees"
+    ],
+    "description": "View the fees for registering 10DLC campaigns"
   },
   {
     "command": [
@@ -358,6 +377,15 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "filtered-otp"
     ],
     "description": "See the verification codes Photon kept from dedicated lines"
+  },
+  {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "profile-sharing"
+    ],
+    "description": "View and set automatic iMessage contact profile sharing"
   },
   {
     "command": [

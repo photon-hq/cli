@@ -5,7 +5,7 @@ import { generatedCommand } from '../../src/commands/generated-command.ts'
 export const getWebhookDestination = generatedCommand({
   "arguments": [
     {
-      "description": "ID of the webhook destination.",
+      "description": "The `id` returned on the webhook destination.",
       "field": "destinationId",
       "label": "Destination ID",
       "name": "destination-id",

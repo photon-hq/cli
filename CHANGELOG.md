@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.8.0 (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** create the default Voice profile with POST, read the webhook destination id, and add webhook ping and edit --api-version (ENG-8088, ENG-8280, ENG-8337, ENG-7111, ENG-7109)
+
+### Features
+
+* **cli:** add commands for the four operations @photon-ai/api 0.13.0 added (ENG-8281)
+
+
+### Bug Fixes
+
+* **cli:** count a 404 on a generated delete's replay as done (ENG-8367)
+* **cli:** create the default Voice profile with POST, read the webhook destination id, and add webhook ping and edit --api-version (ENG-8088, ENG-8280, ENG-8337, ENG-7111, ENG-7109)
+* **cli:** stop passing an ignored --idempotency-key to the journal (ENG-8371)
+
 ## 3.7.1 (2026-12-15)
 
 

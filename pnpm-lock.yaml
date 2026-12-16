@@ -21,11 +21,11 @@ importers:
         specifier: 1.0.0-rc.5
         version: 1.0.0-rc.5(@gunshi/plugin-i18n@1.0.0-rc.5)
       '@photon-ai/api':
-        specifier: npm:@photon-ai/api@0.13.0
-        version: 0.13.0
+        specifier: npm:@photon-ai/api@0.14.0
+        version: 0.14.0
       '@photon-ai/api-public':
-        specifier: npm:@photon-ai/api@0.13.0
-        version: '@photon-ai/api@0.13.0'
+        specifier: npm:@photon-ai/api@0.14.0
+        version: '@photon-ai/api@0.14.0'
       '@types/node':
         specifier: 22.20.7
         version: 22.20.7
@@ -549,8 +549,8 @@ packages:
   '@oxc-project/types@0.156.0':
     resolution: {integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==}
 
-  '@photon-ai/api@0.13.0':
-    resolution: {integrity: sha512-QOtTCs0VMtmu+kl19rbeiP17bs8YIbA88cesZvkzRwmXN6PbPMUsagzmt0qTL6A6RN2YHJTbho9PNMlsJGv/zQ==}
+  '@photon-ai/api@0.14.0':
+    resolution: {integrity: sha512-+WlUT5PCQOiLOIlJmlFjF9xM1k6+tTg126vOgQ/sKywNblxgnfSIToDBVoRXq/pZ0qa/nj7BXaWjGADWC1qWsw==}
     engines: {node: '>=22'}
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
@@ -1897,7 +1897,7 @@ snapshots:
 
   '@oxc-project/types@0.156.0': {}
 
-  '@photon-ai/api@0.13.0':
+  '@photon-ai/api@0.14.0':
     dependencies:
       '@opentelemetry/api': 1.10.0
       standardwebhooks: 1.3.0

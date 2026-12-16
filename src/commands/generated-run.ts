@@ -2,8 +2,9 @@ import type { CommandRunner } from 'gunshi'
 import type { ApiService } from '../api/service.ts'
 import type { PhotonCommandServices } from '../app/services.ts'
 import { retryAfterMilliseconds } from '../auth/device-flow.ts'
-import { CliError } from '../core/errors.ts'
+import { CliError, copyCliError } from '../core/errors.ts'
 import { STANDARD_INPUT_PATH } from '../core/input.ts'
+import { formatMoney } from '../core/money.ts'
 import { type PaginatedEnvelope, paginateEnvelope } from '../core/pagination.ts'
 import {
   type CommandScope,
@@ -17,6 +18,7 @@ import {
 import { responseBody } from '../core/sdk-error.ts'
 import { invalidInput } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
+import type { OperationExecutionContext } from '../operation/service.ts'
 import type { GeneratedIntent } from '../operation/types.ts'
 import { resolveOrganizationId } from '../organization/command-helpers.ts'
 import {
@@ -76,6 +78,7 @@ const CANCELLED = 'cancelled'
 // for a moment after the 202.
 const UNSAVED_READS = 5
 const UPPER_THEN_LOWER = /^[A-Z][a-z]/u
+const STATUS_CLASS = /^([1-5])XX$/u
 
 const PAGINATION_PROTOCOL = {
   error: (message: string) => new CliError('API_PROTOCOL_ERROR', message),
@@ -766,11 +769,29 @@ export const replayGenerated = async (
   return await sendWrite(
     api,
     operation,
-    intent.request as GeneratedInput,
+    replayedRequest(operation, intent),
     idempotencyKey,
     true,
     updateRemoteOperationId
   )
+}
+
+// The request a replay sends, with the scope's ID in the path field the
+// contract names now. A write recorded before the Base API renamed its project
+// path parameter from id to projectId still holds the old name.
+const replayedRequest = (
+  operation: GeneratedOperation,
+  intent: GeneratedIntent
+): GeneratedInput => {
+  const request = intent.request as GeneratedInput
+  const id =
+    operation.scope?.kind === 'project'
+      ? intent.projectId
+      : intent.organizationId
+  if (operation.scope === undefined || id === undefined) {
+    return request
+  }
+  return { ...request, path: { ...request.path, [operation.scope.field]: id } }
 }
 
 const lowerFirst = (text: string): string =>
@@ -838,6 +859,26 @@ const scopeIds = (
     : { projectId: scope.project }
 }
 
+// A field the contract types as an amount of money, in text: its amount in
+// units of its currency, such as 20.00 USD. A value of another shape shows as
+// Photon sent it.
+const shownValue = (
+  operation: GeneratedOperation,
+  field: string,
+  value: unknown
+): unknown => {
+  const amount = operation.money?.[field]
+  if (amount === undefined || !isFields(value)) {
+    return value
+  }
+  const cents = value[amount]
+  const { currency } = value
+  return (typeof cents === 'number' || typeof cents === 'string') &&
+    typeof currency === 'string'
+    ? formatMoney(cents, currency)
+    : value
+}
+
 // A list's response as it is with --json, and its items as a table of its
 // columns in text.
 const presentItems = (
@@ -858,7 +899,13 @@ const presentItems = (
       operation.columns.map((column) => fieldLabel(column).toUpperCase()),
       items.map((item) =>
         operation.columns.map((column) =>
-          displayValue(isFields(item) ? item[column] : undefined)
+          displayValue(
+            shownValue(
+              operation,
+              column,
+              isFields(item) ? item[column] : undefined
+            )
+          )
         )
       )
     ),
@@ -878,10 +925,78 @@ const presentDetail = (
       operation.description,
       Object.entries(result).map(([field, value]) => ({
         label: fieldLabel(field),
-        value
+        value: shownValue(operation, field, value)
       }))
     )
   )
+
+// Whether a write's response has the values its succeeds names, where `2XX`
+// is any status from 200 to 299.
+const succeeded = (
+  succeeds: Readonly<Record<string, boolean | string>>,
+  result: Fields
+): boolean =>
+  Object.entries(succeeds).every(([field, expected]) => {
+    const value = result[field]
+    const statusClass =
+      typeof expected === 'string'
+        ? STATUS_CLASS.exec(expected)?.[1]
+        : undefined
+    return statusClass === undefined
+      ? value === expected
+      : typeof value === 'number' &&
+          Math.floor(value / 100) === Number(statusClass)
+  })
+
+const STEP_FIELD = /\{([^}]+)\}/gu
+
+// The steps the name table gives a write's problem code, each command with
+// the write's path values and its --org or --project.
+const steppedError = (
+  write: GeneratedWrite,
+  path: Readonly<Fields>,
+  scope: CommandScope | undefined,
+  error: unknown
+): unknown => {
+  const steps =
+    error instanceof CliError &&
+    write.steps !== undefined &&
+    Object.hasOwn(write.steps, error.code)
+      ? write.steps[error.code]
+      : undefined
+  if (!(error instanceof CliError) || steps === undefined) {
+    return error
+  }
+  const scopeFlag =
+    scope === undefined
+      ? ''
+      : ` ${'org' in scope ? '--org' : '--project'} ${shellArgument('org' in scope ? scope.org : scope.project)}`
+  return copyCliError(error, {
+    next: [
+      ...error.next,
+      ...steps.map(({ description, run }) => ({
+        description,
+        run: `${CLI_NAME} ${run.replace(STEP_FIELD, (_, field: string) =>
+          shellArgument(String(path[field]))
+        )}${scopeFlag}`
+      }))
+    ]
+  })
+}
+
+// Sends a write, and adds the steps the name table gives its error.
+const withSteps = async <Result>(
+  write: GeneratedWrite,
+  path: Readonly<Fields>,
+  scope: CommandScope | undefined,
+  send: () => Promise<Result>
+): Promise<Result> => {
+  try {
+    return await send()
+  } catch (error) {
+    throw steppedError(write, path, scope, error)
+  }
+}
 
 // The command that shows what a write changes, with the IDs the write sent
 // and the organization or project it acted on.
@@ -939,7 +1054,7 @@ const channelOf = async (
         await photon.api.call((api, options) =>
           getSpace.generated.call(
             api,
-            { path: { id: scope.project, spaceId } },
+            { path: { projectId: scope.project, spaceId } },
             options
           )
         )
@@ -1039,7 +1154,8 @@ const runWrite = async (
 ): Promise<void> => {
   const { photon } = context.extensions
   const values = context.values as Readonly<Fields>
-  if (write.ignoredIdempotencyKey === true) {
+  const ignoresKey = write.ignoredIdempotencyKey === true
+  if (ignoresKey) {
     warnIgnoredIdempotencyKey(
       photon.output,
       values.idempotencyKey as string | undefined
@@ -1080,38 +1196,52 @@ const runWrite = async (
   const intent: GeneratedIntent = {
     apiOperation: operation.operationId,
     command: operation.command.join(' '),
+    ...(write.deletes === true ? { deletes: true } : {}),
     kind: 'generated',
     ...scopeIds(scope),
     replayPolicy: write.journal,
     request: request as GeneratedIntent['request']
   }
   let outcomeEvents: readonly string[] | undefined
-  const { result } = await photon.operations.execute(
-    intent,
-    values.idempotencyKey as string | undefined,
-    async ({ idempotencyKey, updateRemoteOperationId }) =>
-      await photon.output.withLoading(
-        `Waiting for Photon to ${action}…`,
-        async () =>
-          await sendWrite(
-            photon.api,
-            operation,
-            request,
-            idempotencyKey,
-            values.wait !== false,
-            updateRemoteOperationId,
-            (events) => {
-              outcomeEvents = events
-            }
-          ),
-        { nonInteractive: 'silent' }
-      ),
-    write.view === undefined
-      ? {}
-      : { check: viewCommandOf(write.view, path, scope) }
+  const send = async ({
+    idempotencyKey,
+    updateRemoteOperationId
+  }: OperationExecutionContext) =>
+    await photon.output.withLoading(
+      `Waiting for Photon to ${action}…`,
+      async () =>
+        await sendWrite(
+          photon.api,
+          operation,
+          request,
+          idempotencyKey,
+          values.wait !== false,
+          updateRemoteOperationId,
+          (events) => {
+            outcomeEvents = events
+          }
+        ),
+      { nonInteractive: 'silent' }
+    )
+  const { result } = await withSteps(write, path, scope, async () =>
+    write.unrecorded === true
+      ? await photon.operations.unrecorded(intent, send)
+      : await photon.operations.execute(
+          intent,
+          ignoresKey
+            ? undefined
+            : (values.idempotencyKey as string | undefined),
+          send,
+          write.view === undefined
+            ? {}
+            : { check: viewCommandOf(write.view, path, scope) }
+        )
   )
   if (outcomeEvents === undefined) {
     presentDetail(photon, operation, result)
+    if (write.succeeds !== undefined && !succeeded(write.succeeds, result)) {
+      photon.setExitCode(1)
+    }
     return
   }
   photon.output.success(result, acceptedInBackground(outcomeEvents))

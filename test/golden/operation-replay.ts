@@ -599,24 +599,20 @@ const apiKeyCreation = {
   secret: API_KEY_SECRET
 } satisfies Declared<CreateProjectApiKeyOutput>
 
-const destination = {
+const destinationCreation = withNewField({
   apiVersion: '2026-07-01',
   createdAt,
   deletedAt: null,
   description: 'Production messages',
-  destinationId: DESTINATION_ID,
   enabledEvents: ['message.created'],
+  id: DESTINATION_ID,
   name: 'Production hook',
   projectId: PROJECT_ID,
+  signingSecret: SIGNING_SECRET,
   status: 'enabled',
   updatedAt,
   url: 'https://hooks.example.test/deliver'
-} satisfies Declared<CreateWebhookDestinationOutput['destination']>
-
-const destinationCreation = {
-  destination: withNewField(destination),
-  signingSecret: SIGNING_SECRET
-} satisfies Declared<CreateWebhookDestinationOutput>
+} satisfies Declared<CreateWebhookDestinationOutput>)
 
 const rotatedSecret = {
   previousSecretExpiresAt: '2026-08-01T19:00:00.000Z',
@@ -1082,14 +1078,14 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
     checkedSecret: 'result.signingSecret',
     record: failed(
       {
-        apiVersion: destination.apiVersion,
-        description: destination.description,
+        apiVersion: destinationCreation.apiVersion,
+        description: destinationCreation.description,
         enabledEvents: ['message.created'],
         kind: 'webhook-destination.create',
-        name: destination.name,
+        name: destinationCreation.name,
         projectId: PROJECT_ID,
         status: 'enabled',
-        url: destination.url
+        url: destinationCreation.url
       },
       keyed('webhook-create')
     ),
@@ -1098,12 +1094,12 @@ export const OPERATION_REPLAY_GOLDENS: readonly GoldenCase[] = [
       method: 'POST',
       path: `${PROJECT_PATH}/webhooks/destinations`,
       requestBody: {
-        apiVersion: destination.apiVersion,
-        description: destination.description,
+        apiVersion: destinationCreation.apiVersion,
+        description: destinationCreation.description,
         enabledEvents: ['message.created'],
-        name: destination.name,
+        name: destinationCreation.name,
         status: 'enabled',
-        url: destination.url
+        url: destinationCreation.url
       },
       status: 201
     },

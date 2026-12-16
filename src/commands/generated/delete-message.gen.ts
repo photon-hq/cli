@@ -22,7 +22,7 @@ export const deleteMessage = generatedCommand({
   "operationId": "deleteMessage",
   "options": [],
   "scope": {
-    "field": "id",
+    "field": "projectId",
     "kind": "project"
   },
   "write": {
@@ -33,6 +33,7 @@ export const deleteMessage = generatedCommand({
       ]
     },
     "confirm": true,
+    "deletes": true,
     "journal": "natural"
   },
   call: async (api, input, options) =>

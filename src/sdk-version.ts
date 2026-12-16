@@ -8,4 +8,3 @@ export const SDK_VERSION = sdkPackageJson.version
 export const SDK_API_VERSION = basename(
   packageJson.imports['#sdk-operations'].default
 )
-export const WEBHOOK_VERSION_FIELD = 'version'

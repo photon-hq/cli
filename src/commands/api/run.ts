@@ -7,6 +7,7 @@ import { apiHeaderName } from '../../core/api-version.ts'
 import type { CliError } from '../../core/errors.ts'
 import { invalidInput } from '../../core/validation.ts'
 import { CLI_NAME } from '../../meta.ts'
+import type { OperationExecutionContext } from '../../operation/service.ts'
 import {
   type ApiIntent,
   validateIdempotencyKey
@@ -542,15 +543,19 @@ export const run: CommandRunner<ApiParams> = async (context) => {
       supplied === undefined ? undefined : validateIdempotencyKey(supplied)
     ownKey ??= method === 'POST' ? randomUUID() : undefined
   }
-  const { result } = await photon.operations.execute(
-    intent,
-    keyed ? supplied : undefined,
-    async ({ idempotencyKey }) =>
-      await photon.api.send(
-        request.path,
-        initOf(request, keyed ? idempotencyKey : ownKey),
-        route?.operationId
-      )
-  )
+  const send = async ({ idempotencyKey }: OperationExecutionContext) =>
+    await photon.api.send(
+      request.path,
+      initOf(request, keyed ? idempotencyKey : ownKey),
+      route?.operationId
+    )
+  const { result } =
+    route?.unrecorded === true
+      ? await photon.operations.unrecorded(intent, send)
+      : await photon.operations.execute(
+          intent,
+          keyed ? supplied : undefined,
+          send
+        )
   print(photon, result, values.include)
 }

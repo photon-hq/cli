@@ -246,6 +246,62 @@ describe('the naming rule', () => {
     }
   })
 
+  test('marks each field that is an amount of money: currency and one amount in cents, on a view and on list items', () => {
+    const currency = { pattern: '^[A-Z]{3}$', type: 'string' }
+    const integer = { type: 'integer' }
+    const priced = object({
+      // Not amounts of money: another field beside them, an amount of the
+      // wrong type, no currency, and a scalar.
+      charge: object({ at: text, currency, totalCents: integer }),
+      count: object({ currency, totalCents: text }),
+      credit: object({ balanceCents: integer }),
+      // Amounts of money.
+      fee: object({ amountCentsDecimal: text, currency }),
+      price: { $ref: '#/components/schemas/Price' },
+      widgetId: text
+    })
+    const contract = (response: Json, operationId: string) => ({
+      components: {
+        schemas: { Price: object({ currency, priceCents: integer }) }
+      },
+      openapi: '3.1.0',
+      paths: {
+        '/v1/projects/{id}/widgets': get(
+          operationId,
+          [projectScope],
+          json(response)
+        )
+      }
+    })
+    const planned = (response: Json, operationId: string, command: string) => {
+      const document = contract(response, operationId)
+      return plan({
+        contract: new Contract(document),
+        handWritten: handWritten(),
+        nameTable: generated({
+          [operationId]: {
+            command: ['project', 'widget', command],
+            kind: 'generated'
+          }
+        }),
+        sdk: sdkOf([operationId])
+      }).generated[0]
+    }
+    const money = { fee: 'amountCentsDecimal', price: 'priceCents' }
+
+    expect(planned(priced, 'getPricedWidget', 'view')?.money).toEqual(money)
+    expect(
+      planned(
+        object({ widgets: { items: priced, type: 'array' } }),
+        'listPricedWidgets',
+        'list'
+      )?.money
+    ).toEqual(money)
+    expect(planned(widget, 'getPlainWidget', 'view')).not.toHaveProperty(
+      'money'
+    )
+  })
+
   test('asks for the default page size when pageSize declares no maximum a list could have', () => {
     const pageSizeOf = (maximum?: number) => {
       const [size, ...rest] = paging
@@ -1254,9 +1310,22 @@ describe('the generated files', () => {
     expect(result.errors).toEqual([])
   })
 
-  test('read the operation map from the public SDK the CLI pins', async () => {
+  test('read the operation map from the public SDK the CLI pins, one function for each operation in its contract', async () => {
     const sdk = await publicSdkFunctions()
-    expect(sdk.size).toBe(229)
+    const contract = new Contract(
+      JSON.parse(
+        await readFile(
+          new URL('../openapi/openapi.json', import.meta.url),
+          'utf8'
+        )
+      )
+    )
+    expect([...sdk.keys()].sort()).toEqual(
+      contract
+        .operations()
+        .map(({ operationId }) => operationId)
+        .sort()
+    )
     expect(sdk.get('getSpace')).toEqual(['projects', 'getSpace'])
   })
 })
@@ -1309,7 +1378,11 @@ describe('generated writes', () => {
     (_, confirm, journal, behavior) => {
       const result = planFor(deleteWidget(behavior), deleteTable())
       expect(result.errors).toEqual([])
-      expect(result.generated[0]?.write).toEqual({ confirm, journal })
+      expect(result.generated[0]?.write).toEqual({
+        confirm,
+        ...(journal === 'natural' ? { deletes: true } : {}),
+        journal
+      })
       expect(result.unmarked).toEqual(
         behavior === undefined
           ? [
@@ -1395,6 +1468,34 @@ describe('generated writes', () => {
     }
   )
 
+  test.each([
+    ['DELETE', 'delete', true],
+    ['PATCH', 'patch', false],
+    ['PUT', 'put', false],
+    ['POST', 'post', false]
+  ] as const)(
+    'an idempotent %s journaled without a key: marked deletes %s, so its replay counts a 404 as done',
+    (_, method, deletes) => {
+      const idempotent = { ...MARKED, idempotent: true }
+      const result = planFor(
+        method === 'delete'
+          ? deleteWidget(idempotent)
+          : changeWidget(method, idempotent),
+        method === 'delete'
+          ? deleteTable()
+          : generated({
+              changeWidget: {
+                command: ['project', 'widget', 'change'],
+                kind: 'generated'
+              }
+            })
+      )
+      expect(result.errors).toEqual([])
+      expect(result.generated[0]?.write?.journal).toBe('natural')
+      expect(result.generated[0]?.write?.deletes === true).toBe(deletes)
+    }
+  )
+
   test('a PATCH marked destructive confirms when the name table marks it confirm', () => {
     const result = planFor(
       changeWidget('patch', { ...MARKED, destructive: true }),
@@ -1428,6 +1529,205 @@ describe('generated writes', () => {
       ).errors
     ).toContain(
       'deleteWidget: the name table names its removalFee, but it never asks, so no question names it.'
+    )
+  })
+
+  test('says what response means a write worked, from response fields of any of its shapes', () => {
+    const accepted = (response: Json): Json => ({
+      ...response,
+      'x-photon-async': { outcome: 'none' }
+    })
+    const ping = (
+      response: Json,
+      status = 200,
+      alsoAccepted = false
+    ): Json => ({
+      '/v1/projects/{id}/widgets/{widgetId}/pings': {
+        post: {
+          operationId: 'pingWidget',
+          parameters: [projectScope, widgetId],
+          responses: {
+            [status]: status === 202 ? accepted(response) : response,
+            ...(alsoAccepted ? { 202: accepted(response) } : {})
+          },
+          summary: 'Ping a widget',
+          'x-photon-behavior': { ...MARKED, openWorld: true }
+        }
+      }
+    })
+    const answered = object({
+      outcome: { const: 'answered', type: 'string' },
+      statusCode: { type: 'integer' }
+    })
+    const unanswered = object({
+      outcome: { const: 'unanswered', type: 'string' },
+      reason: text
+    })
+    const pings = json({ oneOf: [answered, unanswered] })
+    const pingTable = (succeeds: Record<string, boolean | string>) =>
+      generated({
+        pingWidget: {
+          command: ['project', 'widget', 'ping'],
+          kind: 'generated',
+          succeeds
+        }
+      })
+    const errorsOf = (
+      succeeds: Record<string, boolean | string>,
+      status?: number
+    ) => planFor(ping(pings, status), pingTable(succeeds)).errors
+
+    const result = planFor(
+      ping(pings),
+      pingTable({ outcome: 'answered', statusCode: '2XX' })
+    )
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]?.write).toMatchObject({
+      journal: 'none',
+      succeeds: { outcome: 'answered', statusCode: '2XX' }
+    })
+    expect(errorsOf({ delivered: true })).toContain(
+      "pingWidget: the name table's succeeds field delivered isn't in its response."
+    )
+    expect(errorsOf({ reason: '2XX' })).toContain(
+      "pingWidget: the name table's succeeds field reason takes a status class, but isn't an integer."
+    )
+    expect(errorsOf({ outcome: 'answerd' })).toContain(
+      "pingWidget: the name table's succeeds field outcome is never answerd in its response."
+    )
+    expect(errorsOf({ reason: true })).toContain(
+      "pingWidget: the name table's succeeds field reason isn't a boolean in its response."
+    )
+    expect(errorsOf({})).toContain(
+      "pingWidget: the name table's succeeds names no response field, so every response would count as success."
+    )
+    expect(errorsOf({ outcome: 'unanswered', statusCode: '2XX' })).toContain(
+      "pingWidget: no shape of its response has every value the name table's succeeds gives (outcome, statusCode), so the command could never succeed."
+    )
+    expect(errorsOf({ outcome: 'answered' }, 202)).toContain(
+      'pingWidget: the name table says what its response means when it succeeds, but it answers 202, which says only that Photon accepted it.'
+    )
+    expect(
+      planFor(
+        ping(pings, 200, true),
+        pingTable({ outcome: 'answered', statusCode: '2XX' })
+      ).errors
+    ).toContain(
+      'pingWidget: the name table says what its response means when it succeeds, but it can also answer 202, which says only that Photon accepted it.'
+    )
+    expect(
+      planFor(
+        widgetPaths,
+        generated({
+          getWidget: { kind: 'generated', succeeds: { firstName: 'Ada' } }
+        })
+      ).errors
+    ).toContain(
+      'getWidget: the name table says what its response means when it succeeds, but it is a read, which always succeeds when Photon answers.'
+    )
+  })
+
+  test("adds steps to a write's error for the problem codes its contract answers with, and keeps no record of one marked unrecorded", () => {
+    const disabled = {
+      content: {
+        'application/problem+json': {
+          schema: object({ code: { const: 'WIDGET_DISABLED', type: 'string' } })
+        }
+      },
+      description: 'The widget is disabled.'
+    }
+    const ping = (parameters: Json[] = []): Json => ({
+      '/v1/projects/{id}/widgets/{widgetId}/pings': {
+        post: {
+          operationId: 'pingWidget',
+          parameters: [projectScope, widgetId, ...parameters],
+          responses: { 200: json(object({ outcome: text })), 409: disabled },
+          summary: 'Ping a widget',
+          'x-photon-behavior': { ...MARKED, openWorld: true }
+        }
+      }
+    })
+    const steps = {
+      WIDGET_DISABLED: [
+        {
+          description: 'Enable it',
+          run: 'project widget edit {widgetId} --status enabled'
+        }
+      ]
+    }
+    const pingTable = (entry: NameTable['operations'][string]) =>
+      generated({
+        pingWidget: {
+          command: ['project', 'widget', 'ping'],
+          kind: 'generated',
+          ...entry
+        }
+      })
+
+    const result = planFor(ping(), pingTable({ steps, unrecorded: true }))
+
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]?.write).toMatchObject({
+      journal: 'none',
+      steps,
+      unrecorded: true
+    })
+    expect(result.routes).toEqual([
+      expect.objectContaining({
+        operationId: 'pingWidget',
+        unrecorded: true
+      })
+    ])
+    expect(
+      planFor(
+        ping(),
+        pingTable({
+          steps: {
+            WIDGET_GONE: [
+              { description: 'Create it', run: 'project widget create' }
+            ]
+          }
+        })
+      ).errors
+    ).toContain(
+      'pingWidget: the name table gives steps for WIDGET_GONE, which its contract never answers with.'
+    )
+    expect(
+      planFor(
+        ping(),
+        pingTable({
+          steps: {
+            WIDGET_DISABLED: [
+              { description: 'Enable it', run: 'project widget edit {widget}' }
+            ]
+          }
+        })
+      ).errors
+    ).toContain(
+      "pingWidget: the name table's step for WIDGET_DISABLED names {widget}, which isn't a path parameter."
+    )
+    const keyed = planFor(
+      ping([idempotencyKey]),
+      pingTable({ unrecorded: true })
+    )
+    expect(keyed.errors).toContain(
+      'pingWidget: the name table marks it unrecorded, but it takes Idempotency-Key, which its journal record holds.'
+    )
+    expect(keyed.routes).toEqual([
+      expect.not.objectContaining({ unrecorded: true })
+    ])
+    expect(
+      planFor(
+        widgetPaths,
+        generated({
+          getWidget: { kind: 'generated', steps, unrecorded: true }
+        })
+      ).errors
+    ).toEqual(
+      expect.arrayContaining([
+        "getWidget: the name table gives it steps for an error, but it is a read, and only a write's error takes them.",
+        'getWidget: the name table marks it unrecorded, but it is a read, which the operation journal never records.'
+      ])
     )
   })
 
@@ -1559,6 +1859,7 @@ describe('generated writes', () => {
     ).generated
     expect(operation?.write).toEqual({
       confirm: false,
+      deletes: true,
       ignoredIdempotencyKey: true,
       journal: 'natural'
     })

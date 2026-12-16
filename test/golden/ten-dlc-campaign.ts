@@ -1,4 +1,6 @@
 import {
+  type GetTenDlcCampaignFeesOutput,
+  GetTenDlcCampaignFeesOutputSchema,
   type ListTenDlcCampaignReviewHistoryOutput,
   ListTenDlcCampaignReviewHistoryOutputSchema
 } from '#sdk-operations'
@@ -13,6 +15,17 @@ const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
 const ORGANIZATION = ['--org', ORGANIZATION_ID]
 const CAMPAIGN_ID = 'pho_cmp_00000000000000000000000001'
 const CAMPAIGN = `/v1/organizations/${ORGANIZATION_ID}/ten-dlc/campaigns/${CAMPAIGN_ID}`
+
+const fees = withNewField({
+  campaignMonthly: withNewField({
+    amountCentsDecimal: '1500',
+    currency: 'USD'
+  }),
+  campaignRegistration: withNewField({
+    amountCentsDecimal: '2000',
+    currency: 'USD'
+  })
+}) satisfies Declared<GetTenDlcCampaignFeesOutput>
 
 const reviewHistory = withNewField({
   items: [
@@ -34,6 +47,17 @@ const reviewHistory = withNewField({
 // The other org 10dlc brand and campaign commands print documents of their
 // own, which the golden registry lists as pending.
 export const TEN_DLC_CAMPAIGN_GOLDENS: readonly GoldenCase[] = [
+  printsResponse({
+    args: ORGANIZATION,
+    command: 'org 10dlc campaign fees view',
+    route: {
+      body: fees,
+      method: 'GET',
+      path: `/v1/organizations/${ORGANIZATION_ID}/ten-dlc/fees`
+    },
+    schema: GetTenDlcCampaignFeesOutputSchema,
+    shows: '20.00 USD'
+  }),
   printsResponse({
     args: [CAMPAIGN_ID, ...ORGANIZATION],
     command: 'org 10dlc campaign review-history list',
