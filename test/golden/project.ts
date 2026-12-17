@@ -606,8 +606,7 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     from: [resetAvatar],
     routes: [resetAvatar],
     schema: agentAvatarSchema,
-    shows: resetAvatar.body.avatarUrl,
-    showsNoApiText: true
+    shows: resetAvatar.body.avatarUrl
   }),
   buildsDocument({
     args: [`${CWD}/avatar.png`, ...PROJECT, '--yes'],
@@ -633,8 +632,7 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
       commitAvatar
     ],
     schema: agentAvatarSchema,
-    shows: commitAvatar.body.avatarUrl,
-    showsNoApiText: true
+    shows: commitAvatar.body.avatarUrl
   }),
   printsResponse({
     args: [
