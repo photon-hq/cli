@@ -3,8 +3,8 @@ import type { CreateProjectApiKeyInput } from '#sdk-operations'
 import { apiProtocolError } from '../core/sdk-error.ts'
 import { invalidInput } from '../core/validation.ts'
 
-export const agentAvatarSchema = z.strictObject({
-  avatarUrl: z.url().readonly()
+export const agentAvatarSchema = z.object({
+  avatarUrl: z.string().readonly()
 })
 export type AgentProfileAvatar = z.infer<typeof agentAvatarSchema>
 

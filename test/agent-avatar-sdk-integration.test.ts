@@ -9,40 +9,33 @@ describe.each(['upload', 'reset'])(
       ({ command }) => command === `project agent-profile avatar ${action}`
     )
     const write = golden?.routes.at(-1)
-    if (!(golden && write?.body && 'avatarUrl' in write.body)) {
+    if (!(golden && write)) {
       throw new Error(`Missing agent avatar ${action} fixture.`)
     }
-    const { avatarUrl } = write.body
-    const args = [...golden.command.split(' '), ...golden.args, '--json']
+    const args = [...golden.command.split(' '), ...golden.args]
     const setup = golden.routes.slice(0, -1)
-
-    test('prints only the avatar URL in text mode', async () => {
-      const api = await startFakeApi(golden.routes, golden.files)
-      try {
-        const result = await api.run([
-          ...golden.command.split(' '),
-          ...golden.args
-        ])
-        expect(result.exitCodes).toEqual([])
-        expect(result.stdout).toBe(`${avatarUrl}\n`)
-        expect(result.stderr).toBe('')
-      } finally {
-        await api.close()
-      }
-    })
+    const withResponses = (...bodies: object[]) =>
+      startFakeApi(
+        [...setup, ...bodies.map((body) => ({ ...write, body }))],
+        golden.files
+      )
+    const avatarUrl = `https://images.example.test/${action}.png`
+    const responses = [
+      { avatarUrl },
+      { avatarUrl, firstName: 'Ada', lastName: 'Lovelace' },
+      { avatarUrl, unexpected: true },
+      { avatarUrl: 'opaque-avatar-reference' }
+    ]
 
     test.each([
       {},
+      { firstName: 'Ada', lastName: 'Lovelace' },
       { avatarUrl: null },
-      { avatarUrl: 'not a URI' },
-      { avatarUrl, unexpected: true }
-    ])('rejects an invalid 200 response: %j', async (body) => {
-      const api = await startFakeApi(
-        [...setup, { ...write, body }],
-        golden.files
-      )
+      { avatarUrl: 42 }
+    ])('rejects a 200 without a string avatarUrl: %j', async (body) => {
+      const api = await withResponses(body)
       try {
-        const result = await api.run(args)
+        const result = await api.run([...args, '--json'])
         expect(result.exitCodes).toEqual([1])
         expect(JSON.parse(result.stdout)).toMatchObject({
           error: { code: 'API_PROTOCOL_ERROR', replayable: true }
@@ -52,57 +45,75 @@ describe.each(['upload', 'reset'])(
       }
     })
 
-    test.each(['--json', '--no-color'])(
-      'rejects a full profile and replays only the final write with %s',
-      async (flag) => {
-        const oldBody = { avatarUrl, firstName: 'Ada', lastName: 'Lovelace' }
-        const api = await startFakeApi(
-          [...setup, { ...write, body: oldBody }, write],
-          golden.files
-        )
+    describe.each(['--json', '--no-color'])('%s', (flag) => {
+      test.each(responses)('prints only avatarUrl from %j', async (body) => {
+        const api = await withResponses(body)
         try {
-          const failed = await api.run(args)
-          expect(failed.exitCodes).toEqual([1])
-          const { error } = JSON.parse(failed.stdout) as {
-            error: { operationId: string }
-          }
-          expect(error).toMatchObject({
-            code: 'API_PROTOCOL_ERROR',
-            replayable: true
-          })
-          const { operationId } = error
-          const replayed = await api.run([
-            'operation',
-            'replay',
-            operationId,
-            '--yes',
-            flag
-          ])
-          expect(replayed.exitCodes).toEqual([])
-          expect(replayed.stderr).toBe('')
+          const result = await api.run([...args, flag])
+          expect(result.exitCodes).toEqual([])
+          expect(result.stderr).toBe('')
           if (flag === '--json') {
-            expect(JSON.parse(replayed.stdout)).toEqual({
-              operation: {
-                kind: `agent-avatar.${action}`,
-                operationId,
-                status: 'resolved'
-              },
-              result: { avatarUrl }
+            expect(JSON.parse(result.stdout)).toEqual({
+              avatarUrl: body.avatarUrl
             })
           } else {
-            expect(replayed.stdout).toBe(`${avatarUrl}\n`)
+            expect(result.stdout).toBe(`${body.avatarUrl}\n`)
           }
-          expect(api.requests).toEqual(
-            [...golden.routes, write].map(({ method, path, requestBody }) => ({
-              body: requestBody,
-              method,
-              path
-            }))
-          )
         } finally {
           await api.close()
         }
-      }
-    )
+      })
+
+      test.each(responses)(
+        'replays only the final write and prints only avatarUrl from %j',
+        async (body) => {
+          const api = await withResponses({}, body)
+          try {
+            const failed = await api.run([...args, '--json'])
+            expect(failed.exitCodes).toEqual([1])
+            const { error } = JSON.parse(failed.stdout) as {
+              error: { operationId: string }
+            }
+            expect(error).toMatchObject({
+              code: 'API_PROTOCOL_ERROR',
+              replayable: true
+            })
+            const { operationId } = error
+            const replayed = await api.run([
+              'operation',
+              'replay',
+              operationId,
+              '--yes',
+              flag
+            ])
+            expect(replayed.exitCodes).toEqual([])
+            expect(replayed.stderr).toBe('')
+            if (flag === '--json') {
+              expect(JSON.parse(replayed.stdout)).toEqual({
+                operation: {
+                  kind: `agent-avatar.${action}`,
+                  operationId,
+                  status: 'resolved'
+                },
+                result: { avatarUrl: body.avatarUrl }
+              })
+            } else {
+              expect(replayed.stdout).toBe(`${body.avatarUrl}\n`)
+            }
+            expect(api.requests).toEqual(
+              [...golden.routes, write].map(
+                ({ method, path, requestBody }) => ({
+                  body: requestBody,
+                  method,
+                  path
+                })
+              )
+            )
+          } finally {
+            await api.close()
+          }
+        }
+      )
+    })
   }
 )
