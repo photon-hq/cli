@@ -30,6 +30,7 @@ import type {
 } from '#sdk-operations'
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { runCli } from '../src/main.ts'
+import type { AgentProfileAvatar } from '../src/project/api-contract.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import type { Declared } from './golden/support.ts'
 import {
@@ -61,6 +62,8 @@ const periodEnd = '2026-08-31T18:00:00.000Z'
 const subscriptionId = 'sub_pho_prj_00000000000000000000000001_platforms'
 const projectBillingPath =
   '/v1/projects/pho_prj_00000000000000000000000001/billing'
+const agentAvatarPath =
+  '/v1/projects/pho_prj_00000000000000000000000001/agent-profile/avatar'
 const changePlanPath = `${projectBillingPath}/subscriptions/${subscriptionId}/change-plan`
 
 const billingPlan = (planId: string, isDefault: boolean) =>
@@ -622,11 +625,7 @@ describe('generated project SDK integration', () => {
         }
         return
       }
-      if (
-        url.pathname ===
-          '/v1/projects/pho_prj_00000000000000000000000001/agent-profile/avatar/uploads' &&
-        method === 'POST'
-      ) {
+      if (url.pathname === `${agentAvatarPath}/uploads` && method === 'POST') {
         writeJson(
           response,
           {
@@ -639,15 +638,16 @@ describe('generated project SDK integration', () => {
         )
         return
       }
-      if (
-        url.pathname ===
-          '/v1/projects/pho_prj_00000000000000000000000001/agent-profile/avatar' &&
-        method === 'PUT'
-      ) {
-        writeJson(
-          response,
-          project('pho_prj_00000000000000000000000001').agentProfile
-        )
+      if (url.pathname === agentAvatarPath && method === 'PUT') {
+        writeJson(response, {
+          avatarUrl: 'https://images.example.test/avatar.png'
+        } satisfies AgentProfileAvatar)
+        return
+      }
+      if (url.pathname === agentAvatarPath && method === 'DELETE') {
+        writeJson(response, {
+          avatarUrl: 'https://images.example.test/default.png'
+        } satisfies AgentProfileAvatar)
         return
       }
 
@@ -981,11 +981,22 @@ describe('generated project SDK integration', () => {
       'pho_prj_00000000000000000000000001',
       '--yes'
     ])
-    expect(avatarOutput).toEqual(
-      project('pho_prj_00000000000000000000000001').agentProfile
-    )
+    expect(avatarOutput).toEqual({
+      avatarUrl: 'https://images.example.test/avatar.png'
+    })
     expect(JSON.stringify(avatarOutput)).not.toContain('/storage/avatar')
     expect(JSON.stringify(avatarOutput)).not.toContain('signed-policy')
+    await expect(
+      invoke([
+        'project',
+        'agent-profile',
+        'avatar',
+        'reset',
+        '--project',
+        'pho_prj_00000000000000000000000001',
+        '--yes'
+      ])
+    ).resolves.toEqual({ avatarUrl: 'https://images.example.test/default.png' })
     await expect(
       invoke([
         'project',
@@ -1258,21 +1269,20 @@ describe('generated project SDK integration', () => {
         '/v1/projects/pho_prj_00000000000000000000000001/platforms/sms/numbers'
       ])
     )
-    // The project's edit and delete and the avatar commit are safe to send
+    // The project's edit and delete and both avatar writes are safe to send
     // again, so the CLI sends no key, and the contract takes none.
     const unkeyedRequests = captured.filter(
       ({ method, pathname }) =>
         (pathname === '/v1/projects/pho_prj_00000000000000000000000001' &&
           (method === 'PATCH' || method === 'DELETE')) ||
-        (pathname ===
-          '/v1/projects/pho_prj_00000000000000000000000001/agent-profile/avatar' &&
-          method === 'PUT')
+        (pathname === agentAvatarPath &&
+          (method === 'PUT' || method === 'DELETE'))
     )
     expect(
       unkeyedRequests
         .map(({ method }) => method)
         .sort((left, right) => left.localeCompare(right))
-    ).toEqual(['DELETE', 'PATCH', 'PUT'])
+    ).toEqual(['DELETE', 'DELETE', 'PATCH', 'PUT'])
     for (const { headers } of unkeyedRequests) {
       expect(headers['idempotency-key']).toBeUndefined()
     }

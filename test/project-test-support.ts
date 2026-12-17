@@ -16,6 +16,7 @@ import type { DeviceAuthScope } from '../src/auth/types.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import type { OrganizationScope } from '../src/organization/service.ts'
+import type { AgentProfileAvatar } from '../src/project/api-contract.ts'
 import type {
   ProjectOrganizationRawScope,
   ProjectRawScope,
@@ -237,8 +238,17 @@ export const createAuthenticatedConfig = async (
   }
 }
 
+type AvatarWrite = 'commitAvatar' | 'resetAvatar'
+type ProjectFixtureScope = Omit<ProjectScope, 'agentProfile'> & {
+  agentProfile: Omit<ProjectScope['agentProfile'], AvatarWrite> & {
+    [Write in AvatarWrite]: (
+      ...args: Parameters<ProjectScope['agentProfile'][Write]>
+    ) => Promise<AgentProfileAvatar>
+  }
+}
+
 export const asProjectScope = (
-  scope: DeepPartial<ProjectScope>
+  scope: DeepPartial<ProjectFixtureScope>
 ): ProjectScope => scope as ProjectScope
 
 export const asProjectRawScope = (

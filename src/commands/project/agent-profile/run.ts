@@ -1,6 +1,6 @@
 import type { CommandRunner } from 'gunshi'
 import type { GetAgentProfileOutput } from '#sdk-operations'
-import { detail } from '../../../core/presenter.ts'
+import { detail, inert } from '../../../core/presenter.ts'
 import { validateFilePath } from '../../../core/validation.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import { validateAgentProfileChanges } from '../../../project/validation.ts'
@@ -93,14 +93,11 @@ export const runAvatarUpload: CommandRunner<AvatarUploadParams> = async (
     cancelled(photon)
     return
   }
-  const { result: agentProfile } = await photon.operations.executeAvatarUpload(
+  const { result } = await photon.operations.executeAvatarUpload(
     projectId,
     file
   )
-  photon.output.success(agentProfile, [
-    photon.output.style('green', 'Uploaded the agent avatar.'),
-    ...profileDetails(photon.output, agentProfile)
-  ])
+  photon.output.success(result, inert(result.avatarUrl))
 }
 
 export const runAvatarReset: CommandRunner<AvatarResetParams> = async (
@@ -122,8 +119,5 @@ export const runAvatarReset: CommandRunner<AvatarResetParams> = async (
     undefined,
     async () => await photon.projects.resetAgentAvatar(projectId)
   )
-  photon.output.success(
-    result,
-    photon.output.style('green', 'Reset the agent avatar.')
-  )
+  photon.output.success(result, inert(result.avatarUrl))
 }

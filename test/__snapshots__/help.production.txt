@@ -1147,8 +1147,8 @@ USAGE:
   photon project agent-profile avatar <COMMAND> [OPTIONS]
 
 COMMANDS:
-  reset           Reset the agent avatar
-  upload          Upload a new agent avatar
+  reset           Reset the agent avatar and show the default avatar URL
+  upload          Upload a new agent avatar and show its URL
 
 OPTIONS:
   -h, --help                   Display this help message

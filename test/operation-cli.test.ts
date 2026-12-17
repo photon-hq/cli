@@ -56,6 +56,7 @@ import {
   type OperationRecord,
   requestFingerprint
 } from '../src/operation/types.ts'
+import type { AgentProfileAvatar } from '../src/project/api-contract.ts'
 import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 import {
@@ -143,6 +144,14 @@ const agentProfile = {
 const newerProject = { ...projectFixture, futureField: 'from-a-newer-api' }
 
 const newerAgentProfile = { ...agentProfile, futureField: 'from-a-newer-api' }
+
+const uploadedAvatar = {
+  avatarUrl: 'https://images.example.test/uploaded.png'
+} satisfies AgentProfileAvatar
+
+const resetAvatar = {
+  avatarUrl: 'https://images.example.test/default.png'
+} satisfies AgentProfileAvatar
 
 const newerAccount = { ...accountFixture, futureField: 'from-a-newer-api' }
 
@@ -2227,7 +2236,7 @@ describe('recoverable operation CLI', () => {
         uploadUrl: 'https://storage.example.test/upload-2'
       } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     const commitAvatar = vi.fn((_input: unknown) =>
-      Promise.resolve(agentProfile)
+      Promise.resolve(uploadedAvatar)
     )
     const uploadFetch = vi
       .fn()
@@ -2272,7 +2281,7 @@ describe('recoverable operation CLI', () => {
       '--yes'
     ])
     expect(replayed.stderr).toBe('')
-    expect(JSON.parse(replayed.stdout).result).toEqual(agentProfile)
+    expect(JSON.parse(replayed.stdout).result).toEqual(uploadedAvatar)
     expect(createAvatarUpload).toHaveBeenCalledTimes(2)
     expect(uploadFetch).toHaveBeenCalledTimes(2)
     expect(commitAvatar).toHaveBeenCalledOnce()
@@ -2300,9 +2309,9 @@ describe('recoverable operation CLI', () => {
       } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     )
     const commitAvatar = vi
-      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .fn((_input: unknown) => Promise.resolve(uploadedAvatar))
       .mockRejectedValueOnce(unavailable())
-      .mockResolvedValueOnce(agentProfile)
+      .mockResolvedValueOnce(uploadedAvatar)
     const uploadFetch = vi.fn(() =>
       Promise.resolve(new Response(null, { status: 204 }))
     )
@@ -2372,7 +2381,7 @@ describe('recoverable operation CLI', () => {
       } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     )
     const commitAvatar = vi
-      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .fn((_input: unknown) => Promise.resolve(uploadedAvatar))
       .mockRejectedValueOnce(new TransportError('timeout'))
     const uploadFetch = vi.fn(() =>
       Promise.resolve(new Response(null, { status: 204 }))
@@ -2453,7 +2462,7 @@ describe('recoverable operation CLI', () => {
         uploadUrl: 'https://storage.example.test/upload-2'
       } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     const commitAvatar = vi.fn((_input: unknown) =>
-      Promise.resolve(agentProfile)
+      Promise.resolve(uploadedAvatar)
     )
     const uploadFetch = vi
       .fn()
@@ -2515,7 +2524,7 @@ describe('recoverable operation CLI', () => {
       } satisfies Declared<CreateAgentProfileAvatarUploadOutput>)
     )
     const commitAvatar = vi
-      .fn((_input: unknown) => Promise.resolve(agentProfile))
+      .fn((_input: unknown) => Promise.resolve(uploadedAvatar))
       .mockRejectedValueOnce(new TransportError('timeout'))
     const uploadFetch = vi.fn(() =>
       Promise.resolve(new Response(null, { status: 204 }))
@@ -2552,7 +2561,7 @@ describe('recoverable operation CLI', () => {
 
     expect(rerun.exitCodes).toEqual([])
     expect(rerun.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
-    expect(JSON.parse(rerun.stdout)).toEqual(agentProfile)
+    expect(JSON.parse(rerun.stdout)).toEqual(uploadedAvatar)
     expect(createAvatarUpload).toHaveBeenCalledTimes(2)
     expect(uploadFetch).toHaveBeenCalledTimes(2)
     expect(commitAvatar).toHaveBeenCalledTimes(2)
@@ -2599,7 +2608,7 @@ describe('recoverable operation CLI', () => {
         body: { uploadId: 'upload_1' },
         path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
-      response: newerAgentProfile,
+      response: uploadedAvatar,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ agentProfile: { commitAvatar: call } })
       })
@@ -3892,7 +3901,7 @@ describe('recoverable operation CLI', () => {
         '--yes'
       ],
       kind: 'agent-avatar.reset',
-      response: newerAgentProfile,
+      response: resetAvatar,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ agentProfile: { resetAvatar: call } })
       })
@@ -3949,7 +3958,7 @@ describe('recoverable operation CLI', () => {
         '--yes'
       ],
       kind: 'agent-avatar.upload',
-      response: newerAgentProfile,
+      response: uploadedAvatar,
       scopes: (call: ReplayCall) => ({
         fetch: vi.fn(() =>
           Promise.resolve(new Response(null, { status: 204 }))
@@ -4265,7 +4274,7 @@ describe('recoverable operation CLI', () => {
       ],
       command: 'project agent-profile avatar reset',
       request: { path: { projectId: 'pho_prj_00000000000000000000000001' } },
-      response: newerAgentProfile,
+      response: resetAvatar,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({ agentProfile: { resetAvatar: call } })
       })
@@ -4285,7 +4294,7 @@ describe('recoverable operation CLI', () => {
         body: { uploadId: 'upload_1' },
         path: { projectId: 'pho_prj_00000000000000000000000001' }
       },
-      response: newerAgentProfile,
+      response: uploadedAvatar,
       scopes: (call: ReplayCall) => ({
         fetch: vi.fn(() =>
           Promise.resolve(new Response(null, { status: 204 }))

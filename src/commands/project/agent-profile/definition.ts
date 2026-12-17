@@ -61,13 +61,13 @@ const editDefinition = defineWithTypes<AgentProfileEditParams>()({
 
 const uploadDefinition = defineWithTypes<AvatarUploadParams>()({
   args: uploadArgs,
-  description: 'Upload a new agent avatar',
+  description: 'Upload a new agent avatar and show its URL',
   name: 'upload'
 })
 
 const resetDefinition = defineWithTypes<AvatarResetParams>()({
   args: resetArgs,
-  description: 'Reset the agent avatar',
+  description: 'Reset the agent avatar and show the default avatar URL',
   name: 'reset'
 })
 
