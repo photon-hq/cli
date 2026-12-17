@@ -27,6 +27,9 @@ export const disconnectWhatsappBusinessAccount = generatedCommand({
       "pending": [
         "pending",
         "running"
+      ],
+      "statuses": [
+        200
       ]
     },
     "confirm": true,

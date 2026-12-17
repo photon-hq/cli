@@ -26,6 +26,7 @@ import {
   lateFailingStdout,
   stderrError,
   TEST_NOW,
+  terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
 import { catalogMetadata } from './webhook-catalog.ts'
@@ -1265,6 +1266,91 @@ describe('project webhook CLI', () => {
       ]
     ])
   })
+
+  test('after a disable, names the edit that resumes deliveries on stderr, in text and with --json', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const disabled = webhookDestination({ status: 'disabled' })
+    const updateWebhookDestination = vi
+      .fn<ProjectScope['updateWebhookDestination']>()
+      .mockResolvedValue(disabled)
+    const scope = asProjectScope({ updateWebhookDestination })
+    const projectId = 'pho_prj_00000000000000000000000001'
+    const args = [
+      'project',
+      'webhook',
+      'edit',
+      destinationId,
+      '--project',
+      projectId,
+      '--status',
+      'disabled'
+    ]
+    const resume = `Next: Resume deliveries: ${CLI_NAME} project webhook edit ${destinationId} --project ${projectId} --status enabled\n`
+
+    const text = await terminalInvoker(
+      authenticated.configDirectory,
+      scope
+    )([...args, '--yes'])
+
+    expect(text.exitCodes).toEqual([])
+    expect(text.stdout).toContain('Updated webhook destination')
+    expect(text.stdout).toContain('disabled')
+    expect(text.stdout).not.toContain('Resume deliveries')
+    expect(text.stderr).toBe(resume)
+
+    const json = await cliInvoker(
+      authenticated.configDirectory,
+      scope
+    )([...args, '--yes'])
+
+    expect(json.exitCodes).toEqual([])
+    expect(JSON.parse(json.stdout)).toEqual(disabled)
+    expect(json.stderr).toBe(resume)
+
+    const unconfirmed = await cliInvoker(
+      authenticated.configDirectory,
+      scope
+    )(args)
+
+    expect(unconfirmed.exitCodes).toEqual([2])
+    expect(JSON.parse(unconfirmed.stdout).error).toMatchObject({
+      code: 'CONFIRMATION_REQUIRED',
+      detail: expect.stringContaining(
+        'Disabling it stops deliveries; events produced while it is disabled are not delivered later.'
+      )
+    })
+    expect(unconfirmed.stderr).not.toContain('Resume deliveries')
+    expect(updateWebhookDestination).toHaveBeenCalledTimes(2)
+  })
+
+  test.each([[['--status', 'enabled']], [['--name', 'Renamed hook']]])(
+    'names no step to resume deliveries after an edit %j that does not disable the destination',
+    async (flags) => {
+      const authenticated = await createAuthenticatedConfig()
+      const { scope } = webhookScope()
+      const args = [
+        'project',
+        'webhook',
+        'edit',
+        destinationId,
+        '--project',
+        'pho_prj_00000000000000000000000001',
+        ...flags,
+        '--yes'
+      ]
+
+      const text = await terminalInvoker(
+        authenticated.configDirectory,
+        scope
+      )(args)
+      const json = await cliInvoker(authenticated.configDirectory, scope)(args)
+
+      expect(text.exitCodes).toEqual([])
+      expect(text.stderr).toBe('')
+      expect(json.exitCodes).toEqual([])
+      expect(json.stderr).toBe('')
+    }
+  )
 
   test('replays an API version change with the version it journaled', async () => {
     const authenticated = await createAuthenticatedConfig()

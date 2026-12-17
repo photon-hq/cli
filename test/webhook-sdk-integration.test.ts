@@ -18,6 +18,7 @@ import type {
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { IGNORED_IDEMPOTENCY_KEY_WARNING } from '../src/commands/args.ts'
 import { runCli } from '../src/main.ts'
+import { CLI_NAME } from '../src/meta.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
 import { type Declared, webhookStatus } from './golden/support.ts'
 import {
@@ -361,7 +362,13 @@ describe('generated project webhook SDK integration', () => {
       id: destinationId,
       status: 'disabled'
     })
-    expect(edited.stderr).toBe(`Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}\n`)
+    expect(edited.stderr).toBe(
+      [
+        `Warning: ${IGNORED_IDEMPOTENCY_KEY_WARNING}`,
+        `Next: Resume deliveries: ${CLI_NAME} project webhook edit ${destinationId} --project pho_prj_01h455vb4pex5vsknk084sn02q --status enabled`,
+        ''
+      ].join('\n')
+    )
 
     const rotated = await invoke([
       'project',

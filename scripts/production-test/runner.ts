@@ -144,7 +144,8 @@ export interface ScenarioContext {
   ) => Promise<void>
   readonly pass: Pass
   photon: (argv: readonly string[], options?: PhotonOptions) => Promise<Output>
-  // json is the refusal's error: its code, reason, request ID and message.
+  // json is the refusal's JSON error, whole: its code, reason, request ID,
+  // message and next steps among them.
   refused: (argv: readonly string[]) => Promise<Output>
   select: (
     output: Output,
@@ -243,10 +244,8 @@ const errorOf = (error: Record<string, unknown>): CommandError => {
     : { ...fields, message: redact(message) }
 }
 
-// Reads only the error's code, reason, request ID, message and remote
-// operation ID from the last JSON error in the output. The rest of the output
-// can hold secrets the commands print, so it is never kept.
-export const parseError = (output: string): CommandError => {
+// The last JSON error in a command's output, whole.
+const lastError = (output: string): Record<string, unknown> | undefined => {
   for (const line of output.split('\n').reverse()) {
     let parsed: unknown
     try {
@@ -255,11 +254,27 @@ export const parseError = (output: string): CommandError => {
       continue
     }
     if (isRecord(parsed) && isRecord(parsed.error)) {
-      return errorOf(parsed.error)
+      return parsed.error
     }
   }
-  return { message: 'The command printed no JSON error.' }
 }
+
+// Reads only the error's code, reason, request ID, message and remote
+// operation ID from the last JSON error in the output. The rest of the output
+// can hold secrets the commands print, so it is never kept.
+export const parseError = (output: string): CommandError => {
+  const error = lastError(output)
+  return error === undefined
+    ? { message: 'The command printed no JSON error.' }
+    : errorOf(error)
+}
+
+const expectedErrorText = (
+  expected: Extract<ProductionTest, { kind: 'expect-error' }>
+): string =>
+  expected.reason === undefined
+    ? expected.code
+    : `${expected.code} (${expected.reason})`
 
 const timingOf = (exchange: unknown): HttpTiming | undefined => {
   if (!(isRecord(exchange) && isRecord(exchange.request))) {
@@ -453,6 +468,9 @@ export class ScenarioRun implements ScenarioContext {
   readonly #frames: (readonly string[])[][] = []
   readonly #options: RunOptions
   readonly #stdout = new WeakMap<Invocation, string>()
+  // The output of a step refused() expects Photon to refuse, which it reads
+  // the refusal from whole. Like stdout, it never leaves the process.
+  readonly #refusals = new WeakMap<Invocation, string>()
   // --fail-after: the step after that command's first run fails without
   // running, once the command's output has been read and whatever it made is
   // deferred for deletion.
@@ -539,7 +557,9 @@ export class ScenarioRun implements ScenarioContext {
   }
 
   async refused(argv: readonly string[]): Promise<Output> {
-    const invocation = await this.#invoke(argv, {}, false)
+    const invocation = await this.#invoke(argv, {}, false, true)
+    const refusal = lastError(this.#refusals.get(invocation) ?? '')
+    this.#refusals.delete(invocation)
     if (invocation.outcome === 'failed' && invocation.exitCode === undefined) {
       throw new StepFailure(invocation)
     }
@@ -561,7 +581,7 @@ export class ScenarioRun implements ScenarioContext {
     if (invocation.exitCode === 0) {
       this.#stdout.delete(invocation)
       invocation.outcome = 'failed'
-      invocation.note = `succeeded, but ${expected.code} (${expected.reason}) was expected`
+      invocation.note = `succeeded, but ${expectedErrorText(expected)} was expected`
       throw new StepFailure(invocation)
     }
     if (
@@ -569,9 +589,9 @@ export class ScenarioRun implements ScenarioContext {
       invocation.error.reason === expected.reason
     ) {
       invocation.outcome = 'expected error'
-      return output
+      return { ...output, json: refusal ?? invocation.error }
     }
-    invocation.note = `${expected.code} (${expected.reason}) was expected`
+    invocation.note = `${expectedErrorText(expected)} was expected`
     throw new StepFailure(invocation)
   }
 
@@ -737,7 +757,8 @@ export class ScenarioRun implements ScenarioContext {
   async #invoke(
     argv: readonly string[],
     options: PhotonOptions,
-    cleanup: boolean
+    cleanup: boolean,
+    keepRefusal = false
   ): Promise<Invocation> {
     const command = commandOf(this.#options.commands, argv)
     const invocation: Invocation = {
@@ -778,10 +799,12 @@ export class ScenarioRun implements ScenarioContext {
       invocation.http = http
     }
     if (result.exitCode !== 0) {
+      const output = this.#withoutKey(`${result.stdout}\n${result.stderr}`)
       invocation.outcome = 'failed'
-      invocation.error = parseError(
-        this.#withoutKey(`${result.stdout}\n${result.stderr}`)
-      )
+      invocation.error = parseError(output)
+      if (keepRefusal) {
+        this.#refusals.set(invocation, output)
+      }
       return invocation
     }
     if (!cleanup) {

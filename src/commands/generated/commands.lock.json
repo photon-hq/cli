@@ -132,6 +132,43 @@
       "updated-since"
     ]
   },
+  "createDeveloperOtelExportDestination": {
+    "command": [
+      "project",
+      "telemetry",
+      "export-destination",
+      "create"
+    ],
+    "flags": [
+      "content-mode",
+      "enabled",
+      "endpoint",
+      "headers-file",
+      "idempotency-key",
+      "input",
+      "name",
+      "no-enabled",
+      "yes"
+    ]
+  },
+  "createEmailInbox": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "inbox",
+      "create"
+    ],
+    "flags": [
+      "domain",
+      "idempotency-key",
+      "input",
+      "local-part",
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
   "createOrganization": {
     "command": [
       "org",
@@ -232,6 +269,31 @@
       "yes"
     ]
   },
+  "deleteDeveloperOtelExportDestination": {
+    "command": [
+      "project",
+      "telemetry",
+      "export-destination",
+      "delete"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
+  "deleteEmailInbox": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "inbox",
+      "delete"
+    ],
+    "flags": [
+      "no-wait",
+      "wait",
+      "yes"
+    ]
+  },
   "deleteMessage": {
     "command": [
       "project",
@@ -317,6 +379,15 @@
     ],
     "flags": []
   },
+  "getDeveloperOtelExportDestination": {
+    "command": [
+      "project",
+      "telemetry",
+      "export-destination",
+      "view"
+    ],
+    "flags": []
+  },
   "getDeveloperOtelQuerySchema": {
     "command": [
       "project",
@@ -336,6 +407,36 @@
     "flags": [
       "period"
     ]
+  },
+  "getEmailInbox": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "inbox",
+      "view"
+    ],
+    "flags": []
+  },
+  "getEmailInboxOperation": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "operation",
+      "view"
+    ],
+    "flags": []
+  },
+  "getEmailReputation": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "reputation",
+      "view"
+    ],
+    "flags": []
   },
   "getEmailSendingPolicies": {
     "command": [
@@ -501,6 +602,15 @@
       "project-id"
     ]
   },
+  "getProjectEmailPlatform": {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "view"
+    ],
+    "flags": []
+  },
   "getProjectSubscription": {
     "command": [
       "project",
@@ -600,6 +710,28 @@
     ],
     "flags": []
   },
+  "getUserLocation": {
+    "command": [
+      "project",
+      "user",
+      "location",
+      "view"
+    ],
+    "flags": [
+      "actor-id"
+    ]
+  },
+  "getUserNotificationStatus": {
+    "command": [
+      "project",
+      "user",
+      "notification-status",
+      "view"
+    ],
+    "flags": [
+      "actor-id"
+    ]
+  },
   "getWebhookEventSchema": {
     "command": [
       "project",
@@ -649,6 +781,15 @@
     "flags": [
       "category"
     ]
+  },
+  "listDeveloperOtelExportDestinations": {
+    "command": [
+      "project",
+      "telemetry",
+      "export-destination",
+      "list"
+    ],
+    "flags": []
   },
   "listEventTypes": {
     "command": [
@@ -816,6 +957,17 @@
     ],
     "flags": []
   },
+  "listSpaceLocations": {
+    "command": [
+      "project",
+      "space",
+      "location",
+      "list"
+    ],
+    "flags": [
+      "actor-id"
+    ]
+  },
   "listSpaces": {
     "command": [
       "project",
@@ -922,6 +1074,17 @@
     ],
     "flags": [
       "actor-id",
+      "idempotency-key",
+      "yes"
+    ]
+  },
+  "notifyMessage": {
+    "command": [
+      "project",
+      "message",
+      "notify"
+    ],
+    "flags": [
       "idempotency-key",
       "yes"
     ]
@@ -1135,6 +1298,17 @@
       "yes"
     ]
   },
+  "testDeveloperOtelExportDestination": {
+    "command": [
+      "project",
+      "telemetry",
+      "export-destination",
+      "test"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
   "unassignSmsLineCampaign": {
     "command": [
       "project",
@@ -1149,6 +1323,37 @@
       "idempotency-key",
       "no-wait",
       "wait",
+      "yes"
+    ]
+  },
+  "updateDeveloperOtelExportDestination": {
+    "command": [
+      "project",
+      "telemetry",
+      "export-destination",
+      "edit"
+    ],
+    "flags": [
+      "content-mode",
+      "enabled",
+      "endpoint",
+      "headers-file",
+      "input",
+      "name",
+      "no-enabled",
+      "yes"
+    ]
+  },
+  "updateMessage": {
+    "command": [
+      "project",
+      "message",
+      "edit"
+    ],
+    "flags": [
+      "content",
+      "idempotency-key",
+      "input",
       "yes"
     ]
   },

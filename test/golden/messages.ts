@@ -18,7 +18,8 @@ const SENT_ID = 'pho_msg_00000000000000000000000003'
 const createdAt = '2026-07-31T18:00:00.000Z'
 const deliveredAt = '2026-07-31T18:00:02.000Z'
 
-// deleteMessage answers an empty 202 or 204, which --json prints as {}.
+// deleteMessage, updateMessage and notifyMessage answer an empty 202, and
+// deleteMessage also a 204, which --json prints as {}.
 const NoContentSchema = z.strictObject({})
 
 const agent = {
@@ -70,6 +71,11 @@ const received = {
 } as const satisfies GetMessageOutput
 
 const TEXT = { format: 'plain', text: 'It ships today.', type: 'text' } as const
+const EDITED = {
+  format: 'plain',
+  text: 'It ships tomorrow.',
+  type: 'text'
+} as const
 
 const sent = {
   content: TEXT,
@@ -164,6 +170,41 @@ export const MESSAGE_GOLDENS: readonly GoldenCase[] = [
     ],
     schema: GetMessageOutputSchema,
     shows: 'It ships today.'
+  },
+  // Fire-and-forget 202s: the events that report the outcome are all there
+  // is to show.
+  {
+    args: [SENT_ID, '--content', JSON.stringify(EDITED), '--yes', ...PROJECT],
+    command: 'project message edit',
+    document: {},
+    routes: [
+      {
+        method: 'PATCH',
+        path: `${PROJECT_PATH}/messages/${SENT_ID}`,
+        requestBody: { content: EDITED },
+        status: 202
+      }
+    ],
+    schema: NoContentSchema,
+    shows:
+      'Photon accepted the request and finishes it in the background. A message.updated or message.update.failed event reports the outcome.',
+    showsNoApiText: true
+  },
+  {
+    args: [SENT_ID, '--yes', ...PROJECT],
+    command: 'project message notify',
+    document: {},
+    routes: [
+      {
+        method: 'POST',
+        path: `${PROJECT_PATH}/messages/${SENT_ID}/notify`,
+        status: 202
+      }
+    ],
+    schema: NoContentSchema,
+    shows:
+      'Photon accepted the request and finishes it in the background. A message.notified or message.notify.failed event reports the outcome.',
+    showsNoApiText: true
   },
   {
     args: [SENT_ID, '--yes', ...PROJECT],

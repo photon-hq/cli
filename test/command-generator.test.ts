@@ -1532,6 +1532,30 @@ describe('generated writes', () => {
     )
   })
 
+  test('gives the question of a write that asks the consequence the name table names, and fails on one that never asks or that also names its cost', () => {
+    const destructive = { ...MARKED, destructive: true }
+    const consequence = 'Its address is never assigned again.'
+    const named = planFor(
+      deleteWidget(destructive),
+      deleteTable({ consequence })
+    )
+    expect(named.errors).toEqual([])
+    expect(named.generated[0]?.write?.consequence).toBe(consequence)
+    expect(
+      planFor(deleteWidget(MARKED), deleteTable({ consequence })).errors
+    ).toContain(
+      'deleteWidget: the name table names its consequence, but it never asks, so no question names it.'
+    )
+    expect(
+      planFor(
+        deleteWidget(destructive),
+        deleteTable({ consequence, cost: '$1 / widget' })
+      ).errors
+    ).toContain(
+      'deleteWidget: the name table names both its cost and its consequence, but its question says one.'
+    )
+  })
+
   test('says what response means a write worked, from response fields of any of its shapes', () => {
     const accepted = (response: Json): Json => ({
       ...response,
@@ -1728,6 +1752,57 @@ describe('generated writes', () => {
         "getWidget: the name table gives it steps for an error, but it is a read, and only a write's error takes them.",
         'getWidget: the name table marks it unrecorded, but it is a read, which the operation journal never records.'
       ])
+    )
+  })
+
+  test('records the refusal the production test expects, only for a problem code its contract answers with and a command it runs', () => {
+    const disabled = {
+      content: {
+        'application/problem+json': {
+          schema: object({ code: { const: 'WIDGET_DISABLED', type: 'string' } })
+        }
+      },
+      description: 'The widget is disabled.'
+    }
+    const ping: Json = {
+      '/v1/projects/{id}/widgets/{widgetId}/pings': {
+        post: {
+          operationId: 'pingWidget',
+          parameters: [projectScope, widgetId],
+          responses: { 200: json(object({ outcome: text })), 409: disabled },
+          summary: 'Ping a widget',
+          'x-photon-behavior': { ...MARKED, openWorld: true }
+        }
+      }
+    }
+    const pingTable = (entry: NameTable['operations'][string]) =>
+      generated({
+        pingWidget: {
+          command: ['project', 'widget', 'ping'],
+          kind: 'generated',
+          ...entry
+        }
+      })
+
+    const result = planFor(ping, pingTable({ expectError: 'WIDGET_DISABLED' }))
+
+    expect(result.errors).toEqual([])
+    expect(result.generated[0]).toMatchObject({
+      expectError: 'WIDGET_DISABLED'
+    })
+    expect(result.generated[0]).not.toHaveProperty('needs')
+    expect(
+      planFor(ping, pingTable({ expectError: 'WIDGET_GONE' })).errors
+    ).toContain(
+      'pingWidget: the name table expects the production test to get WIDGET_GONE, which its contract never answers with.'
+    )
+    expect(
+      planFor(
+        ping,
+        pingTable({ expectError: 'WIDGET_DISABLED', needs: 'a widget' })
+      ).errors
+    ).toContain(
+      'pingWidget: the name table expects the production test to get its error, but also skips it there for what it needs.'
     )
   })
 
@@ -2184,6 +2259,90 @@ describe('generated writes', () => {
     )
   })
 
+  test("takes a secret body field only from a file: its flag ends in -file, and the name table can't mark a field the body lacks", () => {
+    const body = {
+      properties: {
+        headers: { description: 'Its headers', ...object({}) },
+        name: { description: 'Its name', ...text }
+      },
+      type: 'object'
+    }
+    const table = (secrets: string[]) =>
+      generated({ createWidget: { kind: 'generated', secrets } })
+    const result = planFor(createWidget(body), table(['headers']))
+    expect(result.errors).toEqual([])
+    const [operation] = result.generated
+    expect(operation?.options).toEqual([
+      {
+        description: 'Its headers',
+        field: 'headers',
+        in: 'body',
+        name: 'headers-file',
+        secret: true,
+        type: 'json'
+      },
+      {
+        description: 'Its name',
+        field: 'name',
+        in: 'body',
+        name: 'name',
+        type: 'string'
+      }
+    ])
+    expect(lockOf(operation === undefined ? [] : [operation])).toMatchObject({
+      createWidget: { flags: ['headers-file', 'input', 'name', 'yes'] }
+    })
+    expect(planFor(createWidget(body), table(['token'])).errors).toContain(
+      "createWidget: the name table marks token secret, which isn't a field of the request body."
+    )
+  })
+
+  test('sends If-Match from the generated read at its path when that read requires a string etag, and not otherwise', () => {
+    const ifMatch = {
+      description: 'An entity tag',
+      in: 'header',
+      name: 'If-Match',
+      schema: text
+    }
+    const paths = (tagged: Json): Json => ({
+      '/v1/projects/{id}/widgets/{widgetId}': {
+        ...get(
+          'getWidget',
+          [projectScope, widgetId],
+          json({
+            properties: { etag: text, name: text },
+            required: tagged.required,
+            type: 'object'
+          })
+        ),
+        patch: {
+          operationId: 'updateWidget',
+          parameters: [projectScope, widgetId, ifMatch],
+          requestBody: json({
+            properties: { name: { description: 'Its name', ...text } },
+            type: 'object'
+          }),
+          responses: { 200: json(widget) },
+          summary: 'Update a widget',
+          'x-photon-behavior': MARKED
+        }
+      }
+    })
+    const table = generated({
+      getWidget: { kind: 'generated' },
+      updateWidget: { kind: 'generated' }
+    })
+    const update = (tagged: Json) =>
+      planFor(paths(tagged), table).generated.find(
+        ({ operationId }) => operationId === 'updateWidget'
+      )
+    expect(update({ required: ['etag'] })?.write?.ifMatch).toEqual({
+      field: 'etag',
+      operationId: 'getWidget'
+    })
+    expect(update({ required: [] })?.write?.ifMatch).toBeUndefined()
+  })
+
   test('takes a body of several shapes, each field required only where every shape requires it, and records the shapes', () => {
     const shape = (properties: Json, required: string[]): Json => ({
       properties,
@@ -2417,7 +2576,11 @@ describe('generated writes', () => {
     required: ['state'],
     type: 'object'
   }
-  const refreshContract = (monitors: Json, schemas: Json = {}): Contract =>
+  const refreshContract = (
+    monitors: Json,
+    schemas: Json = {},
+    ok?: Json
+  ): Contract =>
     new Contract({
       components: { schemas: { WidgetJob: job, ...schemas } },
       openapi: '3.1.0',
@@ -2427,6 +2590,7 @@ describe('generated writes', () => {
             operationId: 'refreshWidget',
             parameters: [projectScope, widgetId],
             responses: {
+              ...(ok === undefined ? {} : { 200: json(ok) }),
               202: {
                 ...json({ $ref: '#/components/schemas/WidgetJob' }),
                 headers: { Location: { schema: text } }
@@ -2456,6 +2620,30 @@ describe('generated writes', () => {
       nameTable: generated({ refreshWidget: { kind: 'generated' } }),
       sdk: sdkOf(contract.operations().map(({ operationId }) => operationId))
     })
+
+  test('settles a 200 that is the same work as its 202, and leaves a 200 that is something else as it is', () => {
+    const ref = { $ref: '#/components/schemas/WidgetJob' }
+    const accepted = (ok?: Json) =>
+      refreshPlan(
+        refreshContract(
+          jobPath('getJob', ref),
+          { Widget: object({ name: text }) },
+          ok
+        )
+      ).generated[0]?.write?.accepted
+    expect(accepted(ref)).toEqual({
+      field: 'state',
+      path: '/v1/projects/{id}/getJob/{jobId}',
+      pending: ['pending', 'running'],
+      statuses: [200]
+    })
+    expect(accepted({ $ref: '#/components/schemas/Widget' })).toEqual({
+      field: 'state',
+      path: '/v1/projects/{id}/getJob/{jobId}',
+      pending: ['pending', 'running']
+    })
+    expect(accepted()?.statuses).toBeUndefined()
+  })
 
   test('follows a 202 through the one GET that returns its work, holds it in a field, or has it as a variant', () => {
     const ref = { $ref: '#/components/schemas/WidgetJob' }
@@ -2510,6 +2698,36 @@ describe('generated writes', () => {
       "its 202 response doesn't require state, so a response without it can't say whether the work is running"
     ])
   })
+
+  test.each(['oneOf', 'anyOf'])(
+    'reads a property as required when every %s variant requires it',
+    (key) => {
+      const ref = { $ref: '#/components/schemas/WidgetJob' }
+      const variants = (...required: string[][]) => ({
+        WidgetJob: {
+          [key]: required.map((names) => ({ ...job, required: names }))
+        }
+      })
+      const everyVariant = refreshPlan(
+        refreshContract(
+          jobPath('getJob', ref),
+          variants(['state'], ['jobId', 'state'])
+        )
+      )
+      expect(everyVariant.errors).toEqual([])
+      expect(everyVariant.generated[0]?.write?.accepted?.field).toBe('state')
+      expect(
+        refreshPlan(
+          refreshContract(
+            jobPath('getJob', ref),
+            variants(['state'], ['jobId'])
+          )
+        ).gaps.get('refreshWidget')
+      ).toEqual([
+        "its 202 response doesn't require state, so a response without it can't say whether the work is running"
+      ])
+    }
+  )
 
   test('follows a dispatched message through the GET whose response extends the same schema', () => {
     const message = {

@@ -52,6 +52,9 @@ export const assignSmsLineCampaign = generatedCommand({
       "pending": [
         "pending",
         "running"
+      ],
+      "statuses": [
+        200
       ]
     },
     "body": "required",

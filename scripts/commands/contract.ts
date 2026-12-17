@@ -133,13 +133,27 @@ export class Contract {
     return properties
   }
 
-  /** The names of the schema's required top-level properties, through allOf. */
+  /**
+   * The names of the schema's required top-level properties, through allOf,
+   * and for anyOf and oneOf, the names every variant requires.
+   */
   required(schema: unknown): ReadonlySet<string> {
     const resolved = this.resolve(schema)
     const names = new Set<string>()
     for (const part of Array.isArray(resolved.allOf) ? resolved.allOf : []) {
       for (const name of this.required(part)) {
         names.add(name)
+      }
+    }
+    const variants = [resolved.anyOf, resolved.oneOf].find(Array.isArray)
+    if (variants !== undefined && variants.length > 0) {
+      const [first, ...others] = variants.map((variant) =>
+        this.required(variant)
+      )
+      for (const name of first ?? []) {
+        if (others.every((variant) => variant.has(name))) {
+          names.add(name)
+        }
       }
     }
     for (const name of Array.isArray(resolved.required)

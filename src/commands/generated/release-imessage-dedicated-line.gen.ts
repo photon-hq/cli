@@ -33,6 +33,9 @@ export const releaseImessageDedicatedLine = generatedCommand({
       "pending": [
         "pending",
         "running"
+      ],
+      "statuses": [
+        200
       ]
     },
     "confirm": true,

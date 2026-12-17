@@ -691,12 +691,14 @@ const generatedFieldsSchema = z.record(z.string().max(128), z.json())
 
 // A write from a command generated from the API contract: the operation,
 // the command that sent it, how it may be replayed, whether it's a DELETE
-// whose replay counts a 404 as done, and the request as it was sent, so a
-// replay sends the same one.
+// whose replay counts a 404 as done, the request as it was sent, so a
+// replay sends the same one, and for an update the entity tag it sent in
+// If-Match, which a replay sends again.
 const generatedIntentSchema = z.strictObject({
   apiOperation: z.string().regex(GENERATED_OPERATION_PATTERN),
   command: z.string().max(256).regex(GENERATED_COMMAND_PATTERN),
   deletes: z.literal(true).optional(),
+  ifMatch: z.string().min(1).max(1024).optional(),
   kind: z.literal('generated'),
   organizationId: identifier.optional(),
   projectId: identifier.optional(),

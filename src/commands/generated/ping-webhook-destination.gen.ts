@@ -19,7 +19,7 @@ export const pingWebhookDestination = generatedCommand({
     "ping"
   ],
   "description": "Ping webhook destination",
-  "needs": "a webhook destination, whose URL the ping reaches",
+  "expectError": "WEBHOOK_DESTINATION_DISABLED",
   "operationId": "pingWebhookDestination",
   "options": [],
   "scope": {

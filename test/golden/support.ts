@@ -159,6 +159,12 @@ export interface FakeRoute {
    * bytes as text in file.
    */
   readonly requestBody?: object
+  /**
+   * Request headers, by lowercase name, that the route answers only a
+   * request with, such as the Idempotency-Key a write sends. A request
+   * without them gets a 404.
+   */
+  readonly requestHeaders?: Readonly<Record<string, string>>
   readonly status?: number
   /**
    * A response the command reads but whose strings its text never shows; the
@@ -412,7 +418,10 @@ export const startFakeApi = async (
       (candidate) =>
         !answered.has(candidate) &&
         candidate.method === method &&
-        candidate.path === path
+        candidate.path === path &&
+        Object.entries(candidate.requestHeaders ?? {}).every(
+          ([name, value]) => request.headers[name] === value
+        )
     )
     if (route === undefined) {
       writeJson(response, origin, 404, { code: 'NOT_FOUND', status: 404 })

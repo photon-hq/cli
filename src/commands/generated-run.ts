@@ -3,6 +3,7 @@ import type { ApiService } from '../api/service.ts'
 import type { PhotonCommandServices } from '../app/services.ts'
 import { retryAfterMilliseconds } from '../auth/device-flow.ts'
 import { CliError, copyCliError } from '../core/errors.ts'
+import { registerSecret } from '../core/http-debug.ts'
 import { STANDARD_INPUT_PATH } from '../core/input.ts'
 import { formatMoney } from '../core/money.ts'
 import { type PaginatedEnvelope, paginateEnvelope } from '../core/pagination.ts'
@@ -40,6 +41,7 @@ import {
   fieldLabel,
   type GeneratedAccepted,
   type GeneratedCall,
+  type GeneratedIfMatch,
   type GeneratedInput,
   type GeneratedOperation,
   type GeneratedOption,
@@ -192,6 +194,45 @@ export const jsonValue = async (
       ? await readSource(photon, flag, value.slice(1), sources)
       : value
   )
+
+const TRAILING_NEWLINE = /\r?\n$/u
+
+// Every string in a secret's value is redacted wherever credentials are, for
+// the rest of the command.
+const registerSecrets = (value: unknown): void => {
+  if (typeof value === 'string') {
+    registerSecret(value)
+    return
+  }
+  if (typeof value === 'object' && value !== null) {
+    for (const item of Object.values(value)) {
+      registerSecrets(item)
+    }
+  }
+}
+
+// A secret field's value, from the file its flag names, or standard input
+// for -: JSON for a JSON field, or the text less its last line ending.
+const secretValue = async (
+  photon: PhotonCommandServices,
+  flag: string,
+  option: GeneratedOption,
+  path: string,
+  sources: Sources
+): Promise<unknown> => {
+  const text = await readSource(photon, flag, path, sources)
+  let value: unknown = text.replace(TRAILING_NEWLINE, '')
+  if (option.type === 'json') {
+    try {
+      value = JSON.parse(text) as unknown
+    } catch {
+      // biome-ignore lint/style/useErrorCause: the parser's error quotes the input, which holds a secret.
+      throw invalidInput(`The ${flag} file isn't valid JSON.`)
+    }
+  }
+  registerSecrets(value)
+  return value
+}
 
 // Whether an --input field's value is one its flag would take.
 const fits = (option: GeneratedOption, value: unknown): boolean => {
@@ -399,15 +440,17 @@ const bodyOf = async (
     const set = await Promise.all(
       given.map(async (option) => {
         const value = values[option.name]
+        const flag = `--${option.name}`
+        if (option.secret === true) {
+          return [
+            option.field,
+            await secretValue(photon, flag, option, String(value), sources)
+          ] as const
+        }
         return [
           option.field,
           option.type === 'json'
-            ? await jsonValue(
-                photon,
-                `--${option.name}`,
-                String(value),
-                sources
-              )
+            ? await jsonValue(photon, flag, String(value), sources)
             : value
         ] as const
       })
@@ -435,6 +478,11 @@ const bodyOf = async (
     )
     if (!isFields(parsed)) {
       throw invalidInput('--input must be a JSON object.')
+    }
+    for (const option of fields) {
+      if (option.secret === true) {
+        registerSecrets(parsed[option.field])
+      }
     }
     body = parsed
   }
@@ -655,7 +703,7 @@ const follow = async (
   const { poll } = operation
   if (poll === undefined || path === undefined) {
     throw protocolError(
-      `Photon accepted the request, but its 202 response's Location doesn't name ${accepted.path}.`
+      `Photon accepted the request, but its ${response.status} response's Location doesn't name ${accepted.path}.`
     )
   }
   const polled = (raw: RawResponse, work: unknown): Polled => ({
@@ -698,12 +746,56 @@ const follow = async (
   return settledResult(accepted, settled)
 }
 
+// The entity tag an update sends in If-Match: the one the generated read at
+// its path returns now, just before the write.
+const entityTag = async (
+  api: ApiService,
+  ifMatch: GeneratedIfMatch,
+  request: GeneratedInput
+): Promise<string> => {
+  const { generatedCommands } = await import('./generated/index.gen.ts')
+  const read = generatedCommands.find(
+    ({ generated }) => generated.operationId === ifMatch.operationId
+  )?.generated
+  if (read === undefined) {
+    throw protocolError(
+      `This version of the CLI has no command for ${ifMatch.operationId}.`
+    )
+  }
+  const input = request.path === undefined ? {} : { path: request.path }
+  const resource = fieldsOf(
+    asSent(
+      responseBody(
+        await api.call((sdk, options) => read.call(sdk, input, options))
+      )
+    )
+  )
+  const tag = resource[ifMatch.field]
+  if (typeof tag !== 'string' || tag.length === 0) {
+    throw protocolError(`The response had no ${ifMatch.field}.`)
+  }
+  return tag
+}
+
+const ifMatchOf = async (
+  api: ApiService,
+  operation: GeneratedOperation,
+  request: GeneratedInput
+): Promise<string | undefined> =>
+  operation.write?.ifMatch === undefined
+    ? undefined
+    : await entityTag(api, operation.write.ifMatch, request)
+
 /**
- * Sends a write with its key. A 202's Location names the accepted work, which
- * the journal records as the remote operation and which, unless told not to
- * wait, is followed to the end. A fire-and-forget 202 has nothing to follow,
- * so it calls onFireAndForget with the events that report the outcome. A
- * response without a body, such as a 204, is an empty object.
+ * Sends a write with its key, and with ifMatch in If-Match when it has one. A
+ * 202's Location names the accepted work, which the journal records as the
+ * remote operation and which, unless told not to wait, is followed to the
+ * end. A fire-and-forget 202 has nothing to follow, so it calls
+ * onFireAndForget with the events that report the outcome. Another success
+ * whose response is the same work, as a keyed retry of work that ended
+ * answers 200, is settled at once when the work has ended, wait or not, and
+ * otherwise followed as a 202 is. A response without a body, such as a 204,
+ * is an empty object.
  */
 export const sendWrite = async (
   api: ApiService,
@@ -712,11 +804,16 @@ export const sendWrite = async (
   idempotencyKey: string | undefined,
   wait: boolean,
   updateRemoteOperationId: (operationId: string) => Promise<void>,
-  onFireAndForget?: (events: readonly string[]) => void
+  onFireAndForget?: (events: readonly string[]) => void,
+  ifMatch?: string
 ): Promise<Fields> => {
+  const headers = {
+    ...(ifMatch === undefined ? {} : { 'If-Match': ifMatch }),
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey })
+  }
   const response = await rawCall(api, operation.call, {
     ...request,
-    ...(idempotencyKey === undefined ? {} : { headers: { idempotencyKey } })
+    ...(Object.keys(headers).length === 0 ? {} : { headers })
   })
   const data = response.data === undefined ? {} : fieldsOf(response.data)
   const fireAndForget = operation.write?.async
@@ -725,7 +822,11 @@ export const sendWrite = async (
     return data
   }
   const accepted = operation.write?.accepted
-  if (response.status !== ACCEPTED || accepted === undefined) {
+  if (
+    accepted === undefined ||
+    (response.status !== ACCEPTED &&
+      accepted.statuses?.includes(response.status) !== true)
+  ) {
     return data
   }
   const monitor = locationParameters(
@@ -736,6 +837,17 @@ export const sendWrite = async (
     monitor === undefined ? undefined : Object.values(monitor).at(-1)
   if (typeof remoteOperationId === 'string') {
     await updateRemoteOperationId(remoteOperationId)
+  }
+  const running =
+    isFields(response.data) &&
+    accepted.pending.includes(String(response.data[accepted.field]))
+  if (response.status !== ACCEPTED && !running) {
+    return settledResult(accepted, {
+      data: response.data,
+      retryAfter: undefined,
+      running,
+      work: response.data
+    })
   }
   return wait ? await follow(api, operation, accepted, response, monitor) : data
 }
@@ -766,14 +878,52 @@ export const replayGenerated = async (
       }
     )
   }
+  const request = replayedRequest(operation, intent)
+  // The secrets its record holds are registered as a fresh run registers
+  // the ones it reads, so an error that echoes one doesn't print it.
+  const { body } = request
+  for (const option of operation.options) {
+    if (option.secret === true && isFields(body)) {
+      registerSecrets(body[option.field])
+    }
+  }
   return await sendWrite(
     api,
     operation,
-    replayedRequest(operation, intent),
+    request,
     idempotencyKey,
     true,
-    updateRemoteOperationId
+    updateRemoteOperationId,
+    undefined,
+    replayedIfMatch(operation, intent)
   )
+}
+
+// The entity tag a replayed update sends: the one its first run read and sent.
+// A tag read now would let the replay overwrite a change made since then.
+const replayedIfMatch = (
+  operation: GeneratedOperation,
+  intent: GeneratedIntent
+): string | undefined => {
+  if (operation.write?.ifMatch === undefined) {
+    return
+  }
+  if (intent.ifMatch === undefined) {
+    throw new CliError(
+      'OPERATION_NOT_REPLAYABLE',
+      'The journal has no entity tag for this update, so a replay could overwrite a later change.',
+      {
+        detail: `It was sent by \`${intent.command}\`, for ${intent.apiOperation}.`,
+        next: [
+          {
+            description:
+              'Check the current settings, then run the command again.'
+          }
+        ]
+      }
+    )
+  }
+  return intent.ifMatch
 }
 
 // The request a replay sends, with the scope's ID in the path field the
@@ -1070,9 +1220,9 @@ const channelOf = async (
 /**
  * For a replayed generated write, what its question names as the first run's
  * did: the recorded Space a send goes to and its channel, or the line a write
- * on one line acts on, and what the write costs: a send's from its channel, a
- * release's from the removal fee quoted on its line, and any other's from the
- * name table.
+ * on one line acts on, and what follows from it: a send's cost from its
+ * channel, a release's from the removal fee quoted on its line, and any other
+ * write's cost or consequence from the name table.
  */
 export const replayedWriteOf = async (
   command: ConfirmingCommand,
@@ -1083,7 +1233,8 @@ export const replayedWriteOf = async (
     ({ generated }) => generated.operationId === intent.apiOperation
   )?.generated.write
   if (write === undefined || intent.projectId === undefined) {
-    return write?.cost === undefined ? {} : { consequence: write.cost }
+    const named = write?.cost ?? write?.consequence
+    return named === undefined ? {} : { consequence: named }
   }
   const { body, path } = intent.request
   const fields = isFields(path) ? path : {}
@@ -1104,7 +1255,8 @@ export const replayedWriteOf = async (
   } else if (typeof named === 'string') {
     target = ` for line ${named}`
   }
-  const consequence = sent?.cost ?? removalFee ?? write.cost
+  const consequence =
+    sent?.cost ?? removalFee ?? write.cost ?? write.consequence
   return {
     ...(consequence === undefined ? {} : { consequence }),
     ...(target === undefined ? {} : { target })
@@ -1179,7 +1331,8 @@ const runWrite = async (
       : `send ${sent.channel} in space ${sent.spaceId}`,
     line
   )
-  const consequence = sent?.cost ?? removalFee ?? write.cost
+  const consequence =
+    sent?.cost ?? removalFee ?? write.cost ?? write.consequence
   if (
     write.confirm &&
     !(await confirmRiskyAction(context as unknown as ConfirmingCommand, {
@@ -1193,10 +1346,14 @@ const runWrite = async (
   }
   await fillOrganization(operation, photon, path)
   const request = requestOf(path, query, body)
+  // Read before the journal records the write, so a read that fails leaves
+  // no record of a write the CLI never sent.
+  const ifMatch = await ifMatchOf(photon.api, operation, request)
   const intent: GeneratedIntent = {
     apiOperation: operation.operationId,
     command: operation.command.join(' '),
     ...(write.deletes === true ? { deletes: true } : {}),
+    ...(ifMatch === undefined ? {} : { ifMatch }),
     kind: 'generated',
     ...scopeIds(scope),
     replayPolicy: write.journal,
@@ -1219,7 +1376,8 @@ const runWrite = async (
           updateRemoteOperationId,
           (events) => {
             outcomeEvents = events
-          }
+          },
+          ifMatch
         ),
       { nonInteractive: 'silent' }
     )

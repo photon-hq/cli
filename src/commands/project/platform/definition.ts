@@ -480,7 +480,7 @@ const operationCommand = defineWithTypes<PlatformParams>()({
 })
 
 const emailCommand = defineWithTypes<PlatformParams>()({
-  description: 'Inspect and manage project email domains',
+  description: 'Inspect and manage project email domains and hosted inboxes',
   name: 'email',
   subCommands: {
     connect: tested(

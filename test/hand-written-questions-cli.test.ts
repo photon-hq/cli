@@ -29,6 +29,14 @@ const ASKING = [
   'project webhook edit'
 ] as const
 
+const WEBHOOK_EDIT_QUESTION =
+  'Update webhook destination pho_whd_01h455vb4pex5vsknk084sn02q in project pho_prj_00000000000000000000000001?'
+
+// What webhook edit's question adds when the edit disables the destination,
+// in the words the webhooks contract gives `status: disabled`.
+const DISABLE_CONSEQUENCE =
+  ' Disabling it stops deliveries; events produced while it is disabled are not delivered later.'
+
 // The question each command asks at a terminal, for its golden case's
 // arguments.
 const QUESTIONS: Readonly<Record<(typeof ASKING)[number], string>> = {
@@ -56,8 +64,7 @@ const QUESTIONS: Readonly<Record<(typeof ASKING)[number], string>> = {
     'Connect +14155550127 (pho_res_01h455vb4pex5vsknk084sn04c) to WhatsApp Business account 112233445566778 in project pho_prj_00000000000000000000000001? Photon registers the number with Meta as a WhatsApp sender.',
   'project webhook create':
     'Create webhook destination Production hook for https://hooks.example.test/deliver in project pho_prj_00000000000000000000000001? Photon starts sending the selected events to that URL.',
-  'project webhook edit':
-    'Update webhook destination pho_whd_01h455vb4pex5vsknk084sn02q in project pho_prj_00000000000000000000000001?'
+  'project webhook edit': `${WEBHOOK_EDIT_QUESTION}${DISABLE_CONSEQUENCE}`
 }
 
 // invitation accept previews the invitation before it asks, for the
@@ -238,7 +245,10 @@ test.each([
     ['--url', 'https://hooks.example.test/next', '--status', 'enabled'],
     ' Photon sends its events to https://hooks.example.test/next from now on.'
   ],
-  [['--url', 'https://hooks.example.test/next', '--status', 'disabled'], '']
+  [
+    ['--url', 'https://hooks.example.test/next', '--status', 'disabled'],
+    DISABLE_CONSEQUENCE
+  ]
 ])(
   'webhook edit %j says where events go only when the destination can send them',
   async (flags, consequence) => {
@@ -272,8 +282,51 @@ test.each([
       await api.close()
     }
 
-    expect(questions).toEqual([
-      `${QUESTIONS['project webhook edit']}${consequence}`
-    ])
+    expect(questions).toEqual([`${WEBHOOK_EDIT_QUESTION}${consequence}`])
+  }
+)
+
+test.each([
+  [['--status', 'disabled'], DISABLE_CONSEQUENCE],
+  [
+    ['--api-version', '2026-09-01', '--status', 'disabled'],
+    DISABLE_CONSEQUENCE
+  ],
+  [['--status', 'enabled'], ''],
+  [['--name', 'Renamed hook'], '']
+])(
+  'webhook edit %j says that events produced while the destination is disabled are not delivered later only when it disables it',
+  async (flags, consequence) => {
+    const golden = confirmed.find(
+      ({ command }) => command === 'project webhook edit'
+    )
+    if (golden === undefined) {
+      throw new Error('webhook edit has no golden case to start from.')
+    }
+    const [destinationId] = golden.args
+    const api = await startFakeApi(golden.routes)
+    const questions: string[] = []
+    try {
+      await api.run(
+        [
+          'project',
+          'webhook',
+          'edit',
+          destinationId ?? '',
+          '--project',
+          'pho_prj_00000000000000000000000001',
+          ...flags
+        ],
+        undefined,
+        async (question) => {
+          questions.push(question)
+          return await Promise.resolve(false)
+        }
+      )
+    } finally {
+      await api.close()
+    }
+
+    expect(questions).toEqual([`${WEBHOOK_EDIT_QUESTION}${consequence}`])
   }
 )

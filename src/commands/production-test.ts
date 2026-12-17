@@ -1,23 +1,23 @@
 // How the production test runs each public command: `runs` runs it,
 // `expectError` expects the API to refuse it with that problem code and
-// reason, and `skip` says why it can't run unattended. A public command
-// without one fails the test.
+// reason, or with that code and no reason, and `skip` says why it can't run
+// unattended. A public command without one fails the test.
 
 export type ProductionTest =
   | { readonly kind: 'run' }
   | {
       readonly code: string
       readonly kind: 'expect-error'
-      readonly reason: string
+      readonly reason?: string
     }
   | { readonly kind: 'skip'; readonly reason: string }
 
 export const runs: ProductionTest = { kind: 'run' }
 
-export const expectError = (code: string, reason: string): ProductionTest => ({
+export const expectError = (code: string, reason?: string): ProductionTest => ({
   code,
   kind: 'expect-error',
-  reason
+  ...(reason === undefined ? {} : { reason })
 })
 
 export const skip = (reason: string): ProductionTest => ({

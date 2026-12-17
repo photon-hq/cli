@@ -31,6 +31,15 @@ const editChangeFlags = (changes: WebhookDestinationChanges): string[] => {
 const MOVE_AND_DISABLE =
   'Move it and disable it in one request; while it is disabled, Photon drops its events, including queued ones that come due'
 
+/** The step that enables a disabled destination again. */
+export const resumeDeliveriesStep = (
+  destinationId: string,
+  projectId: string
+): NextStep => ({
+  description: 'Resume deliveries',
+  run: `${CLI_NAME} project webhook edit ${destinationId} --project ${projectId} --status enabled`
+})
+
 /**
  * The steps after Photon refuses an edit with one of its binding
  * preconditions, from the code alone: each repeats the edit's own changes.
@@ -67,7 +76,7 @@ const bindingRefusalSteps = (
           '--status disabled'
         ].join(' ')
       },
-      { description: 'Resume deliveries', run: `${command} --status enabled` },
+      resumeDeliveriesStep(destinationId, projectId),
       {
         description: 'Check that its endpoint answers',
         run: `${CLI_NAME} project webhook ping ${destinationId} --project ${projectId}`
