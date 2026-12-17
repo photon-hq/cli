@@ -255,6 +255,10 @@ const JSON_MEDIA_TYPE_PATTERN =
 // A developer telemetry query and the rows it answers with.
 const DEVELOPER_TELEMETRY_QUERY_PATH_PATTERN =
   /^\/v1\/projects\/[^/]+\/developer\/otel\/query\/?$/u
+// A trace export destination's create or edit, whose headers carry the
+// credentials its endpoint takes.
+const EXPORT_DESTINATION_PATH_PATTERN =
+  /^\/v1\/projects\/[^/]+\/developer\/otel\/export-destinations(?:\/[^/]+)?\/?$/u
 // A Photon App's client assertion, and on redeem the code and its verifier.
 const INSTALLATION_REQUEST_PATH_PATTERN =
   /^\/v1\/installation-requests(?:\/redeem)?\/?$/u
@@ -615,6 +619,7 @@ const redactRouteSensitiveBody = (
         VOICE_PROFILE_PATH_PATTERN.test(url.pathname) ||
         (context.direction === 'request' &&
           (INSTALLATION_REQUEST_PATH_PATTERN.test(url.pathname) ||
+            EXPORT_DESTINATION_PATH_PATTERN.test(url.pathname) ||
             WHATSAPP_CONNECT_PATH_PATTERN.test(url.pathname))) ||
         (context.direction === 'response' &&
           context.status !== undefined &&

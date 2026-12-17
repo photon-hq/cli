@@ -1,6 +1,7 @@
 import { ACCOUNT_GOLDENS } from './account.ts'
 import { BILLING_GOLDENS } from './billing.ts'
 import { DEVELOPER_TELEMETRY_GOLDENS } from './developer-telemetry.ts'
+import { EMAIL_INBOX_GOLDENS } from './email-inboxes.ts'
 import { EMAIL_INSIGHT_GOLDENS } from './email-insights.ts'
 import { EVENTS_GOLDENS } from './events.ts'
 import { MESSAGE_SEND_GOLDENS } from './message-send.ts'
@@ -29,6 +30,7 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...ACCOUNT_GOLDENS,
   ...BILLING_GOLDENS,
   ...DEVELOPER_TELEMETRY_GOLDENS,
+  ...EMAIL_INBOX_GOLDENS,
   ...EMAIL_INSIGHT_GOLDENS,
   ...MESSAGE_SEND_GOLDENS,
   ...MESSAGE_GOLDENS,

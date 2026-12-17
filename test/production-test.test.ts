@@ -402,6 +402,48 @@ describe('production test declarations', () => {
     expect(names.filter((name) => name.length > 63)).toEqual([])
   })
 
+  it('pings the disabled webhook destination it creates and expects Photon to refuse it, in both passes', async () => {
+    const commands = await declaredCommands()
+    expect(
+      commands.find(({ path }) => path === 'project webhook ping')
+        ?.productionTest
+    ).toEqual(expectError('WEBHOOK_DESTINATION_DISABLED'))
+    const passes = await Promise.all(
+      (['first', 'second'] as const).map(
+        async (pass) => await planPass(commands, scenarios, pass)
+      )
+    )
+    for (const invocations of passes) {
+      const create = invocations.findIndex(
+        ({ command }) => command === 'project webhook create'
+      )
+      const pings = invocations.filter(
+        ({ command }) => command === 'project webhook ping'
+      )
+      expect(invocations[create]?.argv).toEqual(
+        expect.arrayContaining(['--status', 'disabled'])
+      )
+      expect(
+        pings.map(({ argv, outcome }) => [argv.slice(4), outcome])
+      ).toEqual([
+        [['--yes', '--project', expect.any(String)], 'expected error']
+      ])
+      expect(
+        invocations.findIndex(
+          ({ command }) => command === 'project webhook ping'
+        )
+      ).toBeGreaterThan(create)
+      expect(
+        invocations
+          .slice(create)
+          .find(
+            ({ argv, command }) =>
+              command === 'project webhook edit' && argv.includes('enabled')
+          )
+      ).toBeUndefined()
+    }
+  })
+
   it('signs in with the key on stdin in both passes, never as an argument', async () => {
     const commands = await declaredCommands()
     const passes = await Promise.all(
@@ -531,6 +573,14 @@ describe('production test declarations', () => {
       )
     )
     expect(productionTestOf(listSpaces)).toEqual(runs)
+    expect(
+      productionTestOf(
+        generatedCommand({
+          ...deleteWebhookDestination.generated,
+          expectError: 'WEBHOOK_DESTINATION_NOT_FOUND'
+        })
+      )
+    ).toEqual(expectError('WEBHOOK_DESTINATION_NOT_FOUND'))
     const { write } = deleteWebhookDestination.generated
     expect(
       productionTestOf(
@@ -714,6 +764,80 @@ describe('production test runner', () => {
       serviceKey: SERVICE_KEY
     })
     expect(viewed).toEqual(['pho_bop_1'])
+  })
+
+  it('passes a refusal with no reason on whole, next steps included, and reports only its code', async () => {
+    const next = [
+      {
+        description: 'Enable it',
+        run: 'photon thing edit pho_thg_1 --status enabled'
+      },
+      { description: 'Ping it again', run: 'photon thing ping pho_thg_1' }
+    ]
+    const commands: PublicCommand[] = [
+      ...fixtureCommands,
+      {
+        options: globals,
+        path: 'thing ping',
+        productionTest: expectError('THING_DISABLED')
+      }
+    ]
+    const steps: unknown[] = []
+    const run = async (error: Record<string, unknown>) =>
+      await runScenarios({
+        commands,
+        executor: {
+          dryRun: false,
+          run: async () =>
+            await Promise.resolve({
+              exitCode: 1,
+              stderr: '',
+              stdout: `${JSON.stringify({ error })}\n`
+            })
+        },
+        namePrefix: 'photon-cli-test-1',
+        organizationId: ORGANIZATION,
+        pass: 'first',
+        scenarios: [
+          {
+            name: 'ping',
+            passes: ['first'],
+            async run(context) {
+              const refused = await context.refused(['thing', 'ping'])
+              context.check(refused, 'the refusal has next steps', (json) => {
+                steps.push((json as { next?: unknown }).next)
+                return true
+              })
+            }
+          }
+        ],
+        serviceKey: SERVICE_KEY
+      })
+
+    const refused = await run({ code: 'THING_DISABLED', next, status: 409 })
+
+    expect(outcomes(refused)).toEqual([
+      { argv: 'thing ping', cleanup: false, outcome: 'expected error' }
+    ])
+    expect(steps).toEqual([next])
+    expect(refused[0]?.error).toEqual({ code: 'THING_DISABLED' })
+    const report = passReport('first', commands, new Set(), refused)
+    expect(
+      report.commands.find(({ command }) => command === 'thing ping')
+    ).toEqual({
+      command: 'thing ping',
+      runs: 1,
+      status: 'expected error',
+      test: 'expect-error THING_DISABLED'
+    })
+    expect(JSON.stringify(report)).not.toContain('pho_thg_1')
+
+    const otherReason = await run({ code: 'THING_DISABLED', reason: 'other' })
+
+    expect(otherReason[0]).toMatchObject({
+      note: 'THING_DISABLED was expected',
+      outcome: 'failed'
+    })
   })
 
   it('redacts the key itself, whatever its shape', async () => {

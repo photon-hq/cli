@@ -79,6 +79,7 @@ const VERSION_SEGMENT = /^v\d+$/u
 const PATH_PARAMETER = /^\{(.+)\}$/u
 const ID_PATTERN = /^\^pho_[a-z]+_/u
 const ID_FIELD = /Id$/u
+const SUCCESS_STATUS = /^2\d\d$/u
 const CENTS = /Cents$/u
 const CENTS_DECIMAL = /CentsDecimal$/u
 // The path segment before the parameter the current organization or project
@@ -680,12 +681,21 @@ const followOf = (
       ...variants.map((variant) => contract.properties(variant)[field])
     ].flatMap((property) => runningValues(contract, property))
   )
+  const statuses = Object.entries(operation.responses)
+    .filter(
+      ([status, other]) =>
+        SUCCESS_STATUS.test(status) &&
+        status !== '202' &&
+        contract.jsonSchema(other)?.$ref === ref
+    )
+    .map(([status]) => Number(status))
   return {
     accepted: {
       field,
       ...(monitor.holder === undefined ? {} : { holder: monitor.holder }),
       path: monitor.operation.path,
-      pending: RUNNING_VALUES.filter((value) => running.has(value))
+      pending: RUNNING_VALUES.filter((value) => running.has(value)),
+      ...(statuses.length === 0 ? {} : { statuses })
     },
     monitor: monitor.operation
   }
@@ -899,8 +909,8 @@ const questionErrors = (
   entry: NameTableEntry,
   shapes: readonly JsonObject[]
 ): string[] => {
-  const { channel, cost, line, removalFee } = entry
-  const named = Object.entries({ channel, cost, line, removalFee })
+  const { channel, consequence, cost, line, removalFee } = entry
+  const named = Object.entries({ channel, consequence, cost, line, removalFee })
     .filter(([, value]) => value !== undefined)
     .map(([key]) => key)
   if (named.length > 0 && !confirms(operation, entry)) {
@@ -908,6 +918,11 @@ const questionErrors = (
       (key) =>
         `the name table names its ${key}, but it never asks, so no question names it.`
     )
+  }
+  if (consequence !== undefined && cost !== undefined) {
+    return [
+      'the name table names both its cost and its consequence, but its question says one.'
+    ]
   }
   if (
     line !== undefined &&
@@ -1131,6 +1146,41 @@ const stepsErrors = (
   ])
 }
 
+// The refusal the production test expects: one the operation answers with,
+// for a command the test runs rather than skips for what it needs.
+const expectErrorErrors = (
+  contract: Contract,
+  operation: ContractOperation,
+  entry: NameTableEntry
+): string[] => {
+  const code = entry.expectError
+  if (code === undefined) {
+    return []
+  }
+  return [
+    ...(problemCodes(contract, operation).has(code)
+      ? []
+      : [
+          `the name table expects the production test to get ${code}, which its contract never answers with.`
+        ]),
+    ...(entry.needs === undefined
+      ? []
+      : [
+          'the name table expects the production test to get its error, but also skips it there for what it needs.'
+        ])
+  ]
+}
+
+// What the name table says about the command in the production test: the
+// refusal it expects there, or what the test's new project lacks for it.
+const productionTestMarks = ({
+  expectError,
+  needs
+}: NameTableEntry): Pick<GeneratedOperation, 'expectError' | 'needs'> => ({
+  ...(expectError === undefined ? {} : { expectError }),
+  ...(needs === undefined ? {} : { needs })
+})
+
 // A write without a journal record has no key to keep in one.
 const unrecordedErrors = (
   operation: ContractOperation,
@@ -1249,7 +1299,7 @@ const writeOf = (
   if (errors.length > 0) {
     return { errors }
   }
-  const { channel, cost, line, removalFee } = entry
+  const { channel, consequence, cost, line, removalFee } = entry
   const fireAndForget = fireAndForgetOf(operation)
   const journal = journalOf(operation, marks)
   return {
@@ -1262,6 +1312,7 @@ const writeOf = (
         : { body: requestBody.required === true ? 'required' : 'optional' }),
       ...(channel === undefined ? {} : { channel }),
       confirm: confirms(operation, entry),
+      ...(consequence === undefined ? {} : { consequence }),
       ...(cost === undefined ? {} : { cost }),
       ...deletesOf(operation, journal),
       ...keyOf(operation, entry),
@@ -1475,6 +1526,27 @@ const inputsOf = (
   }
 }
 
+const withSecret = ({ type, ...option }: GeneratedOption): GeneratedOption => ({
+  ...option,
+  name: `${option.name}-file`,
+  secret: true,
+  type
+})
+
+// A secret body field's flag takes a file, so its name says so, as
+// --password-file does (clig.dev).
+const withSecrets = (
+  inputs: Inputs,
+  secrets: readonly string[] = []
+): Inputs => ({
+  ...inputs,
+  options: inputs.options.map((option) =>
+    option.in === 'body' && secrets.includes(option.field)
+      ? withSecret(option)
+      : option
+  )
+})
+
 // The flags a write keeps for itself, beside --yes, which every command
 // keeps. --input is kept on every write, body or not.
 const writeFlags = (write: GeneratedWrite | undefined): string[] => {
@@ -1671,7 +1743,10 @@ const build = (
   }
   const { pollSdk, write } = written
   const flagNames = entry.flags ?? {}
-  const inputs = inputsOf(contract, operation, flagNames)
+  const inputs = withSecrets(
+    inputsOf(contract, operation, flagNames),
+    entry.secrets
+  )
   const columns =
     entry.columns ??
     (paged || listing.items !== undefined
@@ -1685,11 +1760,18 @@ const build = (
   return {
     errors: prefixed([
       ...anonymousWriteErrors(operation, write),
+      ...expectErrorErrors(contract, operation, entry),
       ...Object.keys(flagNames)
         .filter((field) => !fields.has(field))
         .map(
           (field) =>
             `the name table names a flag for ${field}, which the operation doesn't have.`
+        ),
+      ...(entry.secrets ?? [])
+        .filter((field) => !(field in bodyFields(contract, operation)))
+        .map(
+          (field) =>
+            `the name table marks ${field} secret, which isn't a field of the request body.`
         ),
       ...flagErrors(inputs, paged, write),
       ...columns
@@ -1708,7 +1790,7 @@ const build = (
       ...(listing.items === undefined ? {} : { items: listing.items }),
       ...(entry.examples === undefined ? {} : { examples: entry.examples }),
       ...moneyOf(contract, listing.itemProperties),
-      ...(entry.needs === undefined ? {} : { needs: entry.needs }),
+      ...productionTestMarks(entry),
       operationId,
       options: inputs.options,
       ...(listing.paging === undefined ? {} : { paging: listing.paging }),
@@ -1971,6 +2053,74 @@ const withViews = (
   })
 }
 
+const IF_MATCH = 'if-match'
+const ENTITY_TAG_FIELD = 'etag'
+
+// An update that takes If-Match sends the entity tag the generated read at
+// its path returns, read just before it writes (RFC 9110, 13.1.1), when that
+// read's response requires a string etag field.
+const withIfMatch = (
+  contract: Contract,
+  operations: readonly ContractOperation[],
+  generated: readonly PlannedOperation[]
+): PlannedOperation[] => {
+  const byId = new Map(
+    operations.map((operation) => [operation.operationId, operation])
+  )
+  const tagged = (read: PlannedOperation): boolean => {
+    const operation = byId.get(read.operationId)
+    const schema =
+      operation === undefined
+        ? undefined
+        : contract.jsonSchema(success(operation)?.[1])
+    if (schema === undefined) {
+      return false
+    }
+    const properties = contract.properties(schema)
+    return (
+      ENTITY_TAG_FIELD in properties &&
+      contract.resolve(properties[ENTITY_TAG_FIELD]).type === 'string' &&
+      contract.required(schema).has(ENTITY_TAG_FIELD)
+    )
+  }
+  const reads = new Map(
+    generated
+      .filter(({ write }) => write === undefined)
+      .map((read) => [byId.get(read.operationId)?.path, read])
+  )
+  return generated.map((operation) => {
+    const { write } = operation
+    const written = byId.get(operation.operationId)
+    if (
+      write === undefined ||
+      written === undefined ||
+      !written.parameters.some(
+        (parameter) =>
+          parameter.in === 'header' && parameter.name.toLowerCase() === IF_MATCH
+      )
+    ) {
+      return operation
+    }
+    const read = reads.get(written.path)
+    return read === undefined ||
+      read.scope?.kind !== operation.scope?.kind ||
+      !tagged(read)
+      ? operation
+      : {
+          ...operation,
+          write: Object.fromEntries(
+            Object.entries({
+              ...write,
+              ifMatch: {
+                field: ENTITY_TAG_FIELD,
+                operationId: read.operationId
+              }
+            }).sort(([a], [b]) => (a < b ? -1 : 1))
+          ) as unknown as GeneratedWrite
+        }
+  })
+}
+
 const byCommand = (a: PlannedOperation, b: PlannedOperation) =>
   a.command.join(' ').localeCompare(b.command.join(' '), 'en')
 
@@ -2046,7 +2196,11 @@ export const plan = (input: PlanInput): Plan => {
   return {
     errors: [...errors, ...placed.errors],
     gaps,
-    generated: withViews(operations, generated).sort(byCommand),
+    generated: withIfMatch(
+      input.contract,
+      operations,
+      withViews(operations, generated)
+    ).sort(byCommand),
     groups: placed.groups,
     operationIds: operations.map(({ operationId }) => operationId),
     routes: operations.flatMap((operation) => {

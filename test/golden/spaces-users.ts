@@ -9,9 +9,12 @@ import {
   type GetSpaceOutput,
   GetSpaceOutputSchema,
   GetSpaceParticipantOutputSchema,
+  GetUserLocationOutputSchema,
+  GetUserNotificationStatusOutputSchema,
   type GetUserOutput,
   GetUserOutputSchema,
   ListAttachmentsOutputSchema,
+  ListSpaceLocationsOutputSchema,
   ListSpacesOutputSchema,
   ListUsersOutputSchema
 } from '#sdk-operations'
@@ -27,6 +30,9 @@ const ATTACHMENT_ID = 'pho_att_00000000000000000000000001'
 const HANDLE = '+14155550123'
 const createdAt = '2026-07-31T18:00:00.000Z'
 const READ = `${PROJECT_PATH}/spaces/${SPACE_ID}/read`
+const OTHER_USER_PATH = `${PROJECT_PATH}/users/${OTHER_USER_ID}`
+const ADDRESS = '1 Market St, San Francisco, CA 94105'
+const locatedAt = '2026-07-31T17:58:00.000Z'
 const PARTICIPANTS = `${PROJECT_PATH}/spaces/${SPACE_ID}/participants`
 
 // markSpaceRead, updateSpace and the participant writes answer an empty 202
@@ -278,6 +284,62 @@ export const SPACE_USER_GOLDENS: readonly GoldenCase[] = [
     },
     schema: ListAttachmentsOutputSchema,
     shows: 'receipt.png'
+  }),
+  // The live queries ask the platform through the agent line USER_ID what
+  // the person OTHER_USER_ID shares with it.
+  printsResponse({
+    args: [SPACE_ID, '--actor-id', USER_ID, ...PROJECT],
+    command: 'project space location list',
+    route: {
+      body: withNewField({
+        items: [
+          withNewField({
+            address: ADDRESS,
+            coordinates: withNewField({
+              accuracyMeters: 12,
+              latitude: 37.7936,
+              longitude: -122.3949
+            }),
+            locatedAt,
+            userId: OTHER_USER_ID
+          })
+        ]
+      }),
+      method: 'GET',
+      path: `${PROJECT_PATH}/spaces/${SPACE_ID}/locations?actorId=${USER_ID}`
+    },
+    schema: ListSpaceLocationsOutputSchema,
+    shows: ADDRESS
+  }),
+  printsResponse({
+    args: [OTHER_USER_ID, '--actor-id', USER_ID, ...PROJECT],
+    command: 'project user location view',
+    route: {
+      body: withNewField({
+        address: ADDRESS,
+        coordinates: withNewField({
+          accuracyMeters: 12,
+          latitude: 37.7936,
+          longitude: -122.3949
+        }),
+        locatedAt
+      }),
+      method: 'GET',
+      path: `${OTHER_USER_PATH}/location?actorId=${USER_ID}`
+    },
+    schema: GetUserLocationOutputSchema,
+    shows: ADDRESS
+  }),
+  printsResponse({
+    args: [OTHER_USER_ID, '--actor-id', USER_ID, ...PROJECT],
+    command: 'project user notification-status view',
+    route: {
+      body: withNewField({ silenced: true }),
+      method: 'GET',
+      path: `${OTHER_USER_PATH}/notification-status?actorId=${USER_ID}`
+    },
+    schema: GetUserNotificationStatusOutputSchema,
+    shows: 'true'
   }),
   printsResponse({
     args: [ATTACHMENT_ID, ...PROJECT],

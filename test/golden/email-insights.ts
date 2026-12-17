@@ -1,12 +1,13 @@
 import {
   GetEmailDeliveryMetricsOutputSchema,
+  GetEmailReputationOutputSchema,
   GetEmailSendingPoliciesOutputSchema,
   ListEmailRecommendationsOutputSchema
 } from '#sdk-operations'
 import { type GoldenCase, printsResponse, withNewField } from './support.ts'
 
-// What Photon reports on a project's email: delivery metrics, sending limits
-// and pauses, and recommendations.
+// What Photon reports on a project's email: delivery metrics, reputation,
+// sending limits and pauses, and recommendations.
 
 const PROJECT_ID = 'pho_prj_00000000000000000000000001'
 const PROJECT = ['--project', PROJECT_ID]
@@ -47,6 +48,78 @@ export const EMAIL_INSIGHT_GOLDENS: readonly GoldenCase[] = [
     },
     schema: GetEmailDeliveryMetricsOutputSchema,
     shows: 'eligible_single_recipient_messages'
+  }),
+  // The reputation policy paused the project's sending over its hard bounces
+  // in the last day.
+  printsResponse({
+    args: PROJECT,
+    command: 'project platform email reputation view',
+    route: {
+      body: withNewField({
+        availability: 'available',
+        evaluation: 'pause',
+        findings: [
+          withNewField({
+            action: 'pause',
+            period: 'day',
+            rule: 'hard_bounce_rate'
+          })
+        ],
+        pause: withNewField({
+          findings: [
+            { action: 'pause', period: 'day', rule: 'hard_bounce_rate' }
+          ],
+          pausedAt: updatedAt
+        }),
+        projectId: PROJECT_ID,
+        readAt,
+        thresholds: [
+          withNewField({
+            action: 'warn',
+            minimumDistinctHardBouncedRecipients: 2,
+            rateDecimal: '2',
+            rule: 'hard_bounce_rate'
+          }),
+          {
+            action: 'pause',
+            minimumDistinctHardBouncedRecipients: 3,
+            rateDecimal: '4',
+            rule: 'hard_bounce_rate'
+          }
+        ],
+        windows: [
+          withNewField({
+            acceptedDeliveries: 120,
+            complaintRateDecimal: '0',
+            complaintReports: 0,
+            distinctHardBouncedRecipients: 6,
+            hardBouncedDeliveries: 6,
+            hardBounceRateDecimal: '5',
+            interval: { end: readAt, start: '2026-07-30T18:00:00.000Z' },
+            period: 'day',
+            ruleEvaluations: [
+              {
+                action: 'warn',
+                evaluatedRateDecimal: '5',
+                minimumDistinctHardBouncedRecipientsMet: true,
+                rule: 'hard_bounce_rate'
+              },
+              {
+                action: 'pause',
+                evaluatedRateDecimal: '5',
+                minimumDistinctHardBouncedRecipientsMet: true,
+                rule: 'hard_bounce_rate'
+              }
+            ],
+            status: 'sufficient'
+          })
+        ]
+      }),
+      method: 'GET',
+      path: `${EMAIL}/reputation`
+    },
+    schema: GetEmailReputationOutputSchema,
+    shows: 'hard_bounce_rate'
   }),
   printsResponse({
     args: PROJECT,

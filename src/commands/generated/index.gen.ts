@@ -60,10 +60,18 @@ import { getEventQuerySchema } from './get-event-query-schema.gen.ts'
 import { countMessages } from './count-messages.gen.ts'
 import { sendMessage } from './send-message.gen.ts'
 import { deleteMessage } from './delete-message.gen.ts'
+import { updateMessage } from './update-message.gen.ts'
 import { listMessages } from './list-messages.gen.ts'
+import { notifyMessage } from './notify-message.gen.ts'
 import { getMessage } from './get-message.gen.ts'
+import { createEmailInbox } from './create-email-inbox.gen.ts'
+import { deleteEmailInbox } from './delete-email-inbox.gen.ts'
+import { getEmailInbox } from './get-email-inbox.gen.ts'
 import { getEmailDeliveryMetrics } from './get-email-delivery-metrics.gen.ts'
+import { getEmailInboxOperation } from './get-email-inbox-operation.gen.ts'
+import { getEmailReputation } from './get-email-reputation.gen.ts'
 import { getEmailSendingPolicies } from './get-email-sending-policies.gen.ts'
+import { getProjectEmailPlatform } from './get-project-email-platform.gen.ts'
 import { countFilteredVerificationCodes } from './count-filtered-verification-codes.gen.ts'
 import { listFilteredVerificationCodes } from './list-filtered-verification-codes.gen.ts'
 import { setImessageProfileSharing } from './set-imessage-profile-sharing.gen.ts'
@@ -89,15 +97,24 @@ import { countSpaces } from './count-spaces.gen.ts'
 import { createOrGetSpace } from './create-or-get-space.gen.ts'
 import { updateSpace } from './update-space.gen.ts'
 import { listSpaces } from './list-spaces.gen.ts'
+import { listSpaceLocations } from './list-space-locations.gen.ts'
 import { markSpaceRead } from './mark-space-read.gen.ts'
 import { addSpaceParticipant } from './add-space-participant.gen.ts'
 import { removeSpaceParticipant } from './remove-space-participant.gen.ts'
 import { getSpaceParticipant } from './get-space-participant.gen.ts'
 import { getSpace } from './get-space.gen.ts'
+import { createDeveloperOtelExportDestination } from './create-developer-otel-export-destination.gen.ts'
+import { deleteDeveloperOtelExportDestination } from './delete-developer-otel-export-destination.gen.ts'
+import { updateDeveloperOtelExportDestination } from './update-developer-otel-export-destination.gen.ts'
+import { listDeveloperOtelExportDestinations } from './list-developer-otel-export-destinations.gen.ts'
+import { testDeveloperOtelExportDestination } from './test-developer-otel-export-destination.gen.ts'
+import { getDeveloperOtelExportDestination } from './get-developer-otel-export-destination.gen.ts'
 import { getDeveloperOtelQuerySchema } from './get-developer-otel-query-schema.gen.ts'
 import { countUsers } from './count-users.gen.ts'
 import { createOrGetUser } from './create-or-get-user.gen.ts'
 import { listUsers } from './list-users.gen.ts'
+import { getUserLocation } from './get-user-location.gen.ts'
+import { getUserNotificationStatus } from './get-user-notification-status.gen.ts'
 import { getUser } from './get-user.gen.ts'
 import { listWebhookEgressAddresses } from './list-webhook-egress-addresses.gen.ts'
 import { getWebhookEventSchema } from './get-webhook-event-schema.gen.ts'
@@ -163,10 +180,18 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   countMessages,
   sendMessage,
   deleteMessage,
+  updateMessage,
   listMessages,
+  notifyMessage,
   getMessage,
+  createEmailInbox,
+  deleteEmailInbox,
+  getEmailInbox,
   getEmailDeliveryMetrics,
+  getEmailInboxOperation,
+  getEmailReputation,
   getEmailSendingPolicies,
+  getProjectEmailPlatform,
   countFilteredVerificationCodes,
   listFilteredVerificationCodes,
   setImessageProfileSharing,
@@ -192,15 +217,24 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   createOrGetSpace,
   updateSpace,
   listSpaces,
+  listSpaceLocations,
   markSpaceRead,
   addSpaceParticipant,
   removeSpaceParticipant,
   getSpaceParticipant,
   getSpace,
+  createDeveloperOtelExportDestination,
+  deleteDeveloperOtelExportDestination,
+  updateDeveloperOtelExportDestination,
+  listDeveloperOtelExportDestinations,
+  testDeveloperOtelExportDestination,
+  getDeveloperOtelExportDestination,
   getDeveloperOtelQuerySchema,
   countUsers,
   createOrGetUser,
   listUsers,
+  getUserLocation,
+  getUserNotificationStatus,
   getUser,
   listWebhookEgressAddresses,
   getWebhookEventSchema,
@@ -357,9 +391,36 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "project",
       "platform",
       "email",
+      "inbox"
+    ],
+    "description": "Create, view and delete hosted email inboxes"
+  },
+  {
+    "command": [
+      "project",
+      "platform",
+      "email",
       "metrics"
     ],
     "description": "View email delivery metrics"
+  },
+  {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "operation"
+    ],
+    "description": "Follow the creation and release of hosted email inboxes"
+  },
+  {
+    "command": [
+      "project",
+      "platform",
+      "email",
+      "reputation"
+    ],
+    "description": "View bounce and complaint rates and whether they paused sending"
   },
   {
     "command": [
@@ -490,6 +551,14 @@ export const generatedGroups: readonly GeneratedGroup[] = [
     "command": [
       "project",
       "space",
+      "location"
+    ],
+    "description": "See the live locations a space's participants share"
+  },
+  {
+    "command": [
+      "project",
+      "space",
       "participant"
     ],
     "description": "Add, remove and inspect a space's participants"
@@ -497,9 +566,33 @@ export const generatedGroups: readonly GeneratedGroup[] = [
   {
     "command": [
       "project",
+      "telemetry",
+      "export-destination"
+    ],
+    "description": "Manage where Photon forwards the project's traces"
+  },
+  {
+    "command": [
+      "project",
       "user"
     ],
     "description": "Find, create and inspect users"
+  },
+  {
+    "command": [
+      "project",
+      "user",
+      "location"
+    ],
+    "description": "See the live location a user shares"
+  },
+  {
+    "command": [
+      "project",
+      "user",
+      "notification-status"
+    ],
+    "description": "Check whether a user silenced notifications"
   },
   {
     "command": [

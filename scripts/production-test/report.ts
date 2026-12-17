@@ -50,7 +50,9 @@ export const testText = (test: ProductionTest | undefined): string => {
     return 'none'
   }
   if (test.kind === 'expect-error') {
-    return `expect-error ${test.code} ${test.reason}`
+    return ['expect-error', test.code, test.reason]
+      .filter((part) => part !== undefined)
+      .join(' ')
   }
   return test.kind === 'skip' ? `skip ${test.reason}` : 'run'
 }

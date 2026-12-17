@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.9.0 (2026-12-17)
+
+
+### Features
+
+* **cli:** add commands for the five Email inbox operations (ENG-8403)
+* **cli:** add commands for the six operations @photon-ai/api 0.14.0 added (ENG-8366)
+* **cli:** add commands for the six trace export destination operations (ENG-8157)
+
+
+### Bug Fixes
+
+* **cli:** exit 1 when project platform sms line campaign set or clear, imessage or whatsapp release, whatsapp-business account disconnect or email inbox create gets back a failed operation (ENG-8412)
+* **cli:** warn that disabling a webhook destination drops its events, and test a refused ping in production (ENG-8384)
+
 ## 3.8.0 (2026-12-16)
 
 

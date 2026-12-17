@@ -1412,7 +1412,9 @@ COMMANDS:
   count           Count Messages (beta)
   create          Send a Message (beta)
   delete          Delete a Message (beta)
+  edit            Update a Message (beta)
   list            List Messages (beta)
+  notify          Notify recipient of a Message (beta)
   send            Send a message to a phone number or email address (beta)
   view            Get a Message (beta)
 
@@ -1436,7 +1438,7 @@ USAGE:
   photon project platform <COMMAND> [OPTIONS]
 
 COMMANDS:
-  email                      Inspect and manage project email domains
+  email                      Inspect and manage project email domains and hosted inboxes
   filtered-otp               See the verification codes Photon kept from dedicated lines
   imessage                   Inspect and manage project iMessage
   list                       List platforms available to the project
@@ -1462,7 +1464,7 @@ OPTIONS:
 Agents and scripts: add --json to any photon command for output a program can read.
 
 $ photon project platform email --help
-Inspect and manage project email domains
+Inspect and manage project email domains and hosted inboxes
 
 USAGE:
   photon project platform email <COMMAND> [OPTIONS]
@@ -1471,10 +1473,38 @@ COMMANDS:
   connect                 Connect and verify a project email domain
   disconnect              Disconnect a project email domain
   dns                     Show DNS records for an email-domain operation
+  inbox                   Create, view and delete hosted email inboxes
   list                    List project email domains and provisioning
   metrics                 View email delivery metrics
+  operation               Follow the creation and release of hosted email inboxes
   recommendation          See Photon's advice on sending email
+  reputation              View bounce and complaint rates and whether they paused sending
   sending-policy          View email sending limits and pauses
+  view                    Get project Email platform (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform email inbox --help
+Create, view and delete hosted email inboxes
+
+USAGE:
+  photon project platform email inbox <COMMAND> [OPTIONS]
+
+COMMANDS:
+  create          Create email Inbox (beta)
+  delete          Delete email Inbox (beta)
+  view            Get email Inbox (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1511,6 +1541,28 @@ OPTIONS:
 
 Agents and scripts: add --json to any photon command for output a program can read.
 
+$ photon project platform email operation --help
+Follow the creation and release of hosted email inboxes
+
+USAGE:
+  photon project platform email operation <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get email Inbox operation (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
 $ photon project platform email recommendation --help
 See Photon's advice on sending email
 
@@ -1519,6 +1571,28 @@ USAGE:
 
 COMMANDS:
   list          List email recommendations (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform email reputation --help
+View bounce and complaint rates and whether they paused sending
+
+USAGE:
+  photon project platform email reputation <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get email reputation (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -2164,9 +2238,32 @@ COMMANDS:
   create               Create or get a Space (beta)
   edit                 Update a Space (beta)
   list                 List Spaces (beta)
+  location             See the live locations a space's participants share
   mark-read            Mark a Space as read (beta)
   participant          Add, remove and inspect a space's participants
   view                 Get a Space (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project space location --help
+See the live locations a space's participants share
+
+USAGE:
+  photon project space location <COMMAND> [OPTIONS]
+
+COMMANDS:
+  list          List shared locations in a Space (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -2212,10 +2309,38 @@ USAGE:
   photon project telemetry <COMMAND> [OPTIONS]
 
 COMMANDS:
-  log             Query Developer OpenTelemetry logs
-  query           Run read-only SQL over the project's Developer telemetry (beta)
-  schema          Get the Developer OTel query schema (beta)
-  trace           Query Developer OpenTelemetry traces
+  export-destination          Manage where Photon forwards the project's traces
+  log                         Query Developer OpenTelemetry logs
+  query                       Run read-only SQL over the project's Developer telemetry (beta)
+  schema                      Get the Developer OTel query schema (beta)
+  trace                       Query Developer OpenTelemetry traces
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project telemetry export-destination --help
+Manage where Photon forwards the project's traces
+
+USAGE:
+  photon project telemetry export-destination <COMMAND> [OPTIONS]
+
+COMMANDS:
+  create          Create trace export destination (beta)
+  delete          Delete trace export destination (beta)
+  edit            Update trace export destination (beta)
+  list            List trace export destinations (beta)
+  test            Test trace export destination (beta)
+  view            Get trace export destination (beta)
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -2282,10 +2407,56 @@ USAGE:
   photon project user <COMMAND> [OPTIONS]
 
 COMMANDS:
-  count           Count Users (beta)
-  create          Create or get a User (beta)
-  list            List Users (beta)
-  view            Get an User (beta)
+  count                        Count Users (beta)
+  create                       Create or get a User (beta)
+  list                         List Users (beta)
+  location                     See the live location a user shares
+  notification-status          Check whether a user silenced notifications
+  view                         Get an User (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project user location --help
+See the live location a user shares
+
+USAGE:
+  photon project user location <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get a User's shared location (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project user notification-status --help
+Check whether a user silenced notifications
+
+USAGE:
+  photon project user notification-status <COMMAND> [OPTIONS]
+
+COMMANDS:
+  view          Get a User's notification status (beta)
 
 OPTIONS:
   -h, --help                   Display this help message

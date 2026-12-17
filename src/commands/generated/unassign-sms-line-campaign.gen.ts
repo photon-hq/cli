@@ -44,6 +44,9 @@ export const unassignSmsLineCampaign = generatedCommand({
       "pending": [
         "pending",
         "running"
+      ],
+      "statuses": [
+        200
       ]
     },
     "confirm": true,

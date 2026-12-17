@@ -1,4 +1,5 @@
 import type { CommandRunner } from 'gunshi'
+import { nextStepLines } from '../../../core/output.ts'
 import { inert, presentList, table } from '../../../core/presenter.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import {
@@ -8,6 +9,7 @@ import {
   webhookSigningSecretRotationDetails,
   withSafeWebhookSigningSecret
 } from '../../../project/presenter.ts'
+import type { WebhookDestinationChanges } from '../../../project/service.ts'
 import {
   validatePagination,
   validateWebhookDestinationChanges,
@@ -30,7 +32,7 @@ import type {
   WebhookRotateSecretParams,
   WebhookViewParams
 } from './definition.ts'
-import { webhookEditRefusal } from './edit-steps.ts'
+import { resumeDeliveriesStep, webhookEditRefusal } from './edit-steps.ts'
 
 export const runList: CommandRunner<WebhookListParams> = async (context) => {
   const { photon } = context.extensions
@@ -137,6 +139,22 @@ export const runCreate: CommandRunner<WebhookCreateParams> = async (
   )
 }
 
+// What an edit changes about deliveries. A disable says it in the words the
+// webhooks contract gives `status: disabled`.
+const editConsequence = (
+  changes: WebhookDestinationChanges
+): string | undefined => {
+  if (changes.status === 'disabled') {
+    return 'Disabling it stops deliveries; events produced while it is disabled are not delivered later.'
+  }
+  if (changes.url === undefined) {
+    return
+  }
+  return changes.status === 'enabled'
+    ? `Photon sends its events to ${changes.url} from now on.`
+    : `While the destination is enabled, Photon sends its events to ${changes.url} from now on.`
+}
+
 export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
   const { photon } = context.extensions
   warnIgnoredIdempotencyKey(photon.output, context.values.idempotencyKey)
@@ -160,16 +178,10 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
     ...(context.values.url === undefined ? {} : { url: context.values.url })
   })
   const projectId = await resolveProjectId(photon)
+  const consequence = editConsequence(changes)
   const confirmed = await confirmRiskyAction(context, {
     action: `update webhook destination ${destinationId} in project ${projectId}`,
-    ...(changes.url === undefined || changes.status === 'disabled'
-      ? {}
-      : {
-          consequence:
-            changes.status === 'enabled'
-              ? `Photon sends its events to ${changes.url} from now on.`
-              : `While the destination is enabled, Photon sends its events to ${changes.url} from now on.`
-        }),
+    ...(consequence === undefined ? {} : { consequence }),
     scope: { project: projectId }
   })
   if (!confirmed) {
@@ -204,6 +216,14 @@ export const runEdit: CommandRunner<WebhookEditParams> = async (context) => {
       'Updated webhook destination'
     )
   )
+  // A hint, so on stderr in both modes: the JSON document stays the API's.
+  if (changes.status === 'disabled') {
+    for (const line of nextStepLines([
+      resumeDeliveriesStep(destinationId, projectId)
+    ])) {
+      photon.output.progress(inert(line))
+    }
+  }
 }
 
 export const runDelete: CommandRunner<WebhookDeleteParams> = async (

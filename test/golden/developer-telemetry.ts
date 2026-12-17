@@ -1,16 +1,28 @@
+import { z } from 'zod'
 import {
+  type CreateDeveloperOtelExportDestinationOutput,
+  CreateDeveloperOtelExportDestinationOutputSchema,
+  type GetDeveloperOtelExportDestinationOutput,
+  GetDeveloperOtelExportDestinationOutputSchema,
   type GetDeveloperOtelQuerySchemaOutput,
   GetDeveloperOtelQuerySchemaOutputSchema,
   type GetDeveloperTraceOutput,
   GetDeveloperTraceOutputSchema,
+  type ListDeveloperOtelExportDestinationsOutput,
+  ListDeveloperOtelExportDestinationsOutputSchema,
   type ListDeveloperOtelLogsOutput,
   ListDeveloperOtelLogsOutputSchema,
   type ListDeveloperTracesOutput,
   ListDeveloperTracesOutputSchema,
   type QueryDeveloperOtelOutput,
-  QueryDeveloperOtelOutputSchema
+  QueryDeveloperOtelOutputSchema,
+  type TestDeveloperOtelExportDestinationOutput,
+  TestDeveloperOtelExportDestinationOutputSchema,
+  type UpdateDeveloperOtelExportDestinationOutput,
+  UpdateDeveloperOtelExportDestinationOutputSchema
 } from '#sdk-operations'
 import {
+  CWD,
   type Declared,
   type GoldenCase,
   printsResponse,
@@ -127,6 +139,60 @@ const queried = {
   statistics: { bytesRead: 2048, elapsedSeconds: 0.004, rowsRead: 42 }
 } satisfies Declared<QueryDeveloperOtelOutput>
 
+const NoContentSchema = z.strictObject({})
+
+// A trace export destination. Its headers are write-only: Photon answers
+// with their names, and the commands read their values from a file.
+const DESTINATION_ID = 'pho_oed_00000000000000000000000001'
+const DESTINATION = `${OTEL}/export-destinations/${DESTINATION_ID}`
+const ETAG = '"pIwnRYfTl2K7sYk7v9Gb1ehGnLgkQJecmHKBXSQ4Rps"'
+const EDITED_ETAG = '"dEajyUDnMj2Lsm9KiVilZjGhvCl9rGNib5JNelrnH4I"'
+const ENDPOINT = 'https://otlp.example.com'
+const HEADERS = { 'x-api-key': 'export-header-secret-0000' }
+
+const destination = withNewField({
+  contentMode: 'metadata_only',
+  createdAt: FROM,
+  enabled: true,
+  endpoint: ENDPOINT,
+  etag: ETAG,
+  headerNames: ['x-api-key'],
+  health: {
+    disabledAt: null,
+    disabledReason: null,
+    failedBatches: 0,
+    failingSince: null,
+    lastStatus: 200,
+    lastSuccessAt: TO,
+    status: 'active'
+  },
+  id: DESTINATION_ID,
+  name: 'collector',
+  projectId: PROJECT_ID,
+  updatedAt: TO
+}) satisfies Declared<GetDeveloperOtelExportDestinationOutput>
+
+const created = {
+  ...destination
+} satisfies Declared<CreateDeveloperOtelExportDestinationOutput>
+
+const edited = {
+  ...destination,
+  etag: EDITED_ETAG,
+  name: 'collector-eu'
+} satisfies Declared<UpdateDeveloperOtelExportDestinationOutput>
+
+const destinations = withNewField({
+  destinations: [destination]
+}) satisfies Declared<ListDeveloperOtelExportDestinationsOutput>
+
+const tested = withNewField({
+  durationMs: 91,
+  failure: null,
+  statusCode: 200,
+  success: true
+}) satisfies Declared<TestDeveloperOtelExportDestinationOutput>
+
 export const DEVELOPER_TELEMETRY_GOLDENS: readonly GoldenCase[] = [
   printsResponse({
     args: [...RANGE, '--limit', '1', ...PROJECT],
@@ -179,5 +245,90 @@ export const DEVELOPER_TELEMETRY_GOLDENS: readonly GoldenCase[] = [
     route: { body: schema, method: 'GET', path: `${OTEL}/query` },
     schema: GetDeveloperOtelQuerySchemaOutputSchema,
     shows: 'otel_traces'
-  })
+  }),
+  printsResponse({
+    args: PROJECT,
+    command: 'project telemetry export-destination list',
+    route: {
+      body: destinations,
+      method: 'GET',
+      path: `${OTEL}/export-destinations`
+    },
+    schema: ListDeveloperOtelExportDestinationsOutputSchema,
+    shows: 'collector'
+  }),
+  printsResponse({
+    args: [DESTINATION_ID, ...PROJECT],
+    command: 'project telemetry export-destination view',
+    route: { body: destination, method: 'GET', path: DESTINATION },
+    schema: GetDeveloperOtelExportDestinationOutputSchema,
+    shows: 'x-api-key'
+  }),
+  // The header values come from a file and go only in the request body.
+  printsResponse({
+    args: [
+      '--name',
+      'collector',
+      '--endpoint',
+      ENDPOINT,
+      '--headers-file',
+      `${CWD}/headers.json`,
+      ...PROJECT
+    ],
+    command: 'project telemetry export-destination create',
+    files: { 'headers.json': JSON.stringify(HEADERS) },
+    route: {
+      body: created,
+      method: 'POST',
+      path: `${OTEL}/export-destinations`,
+      requestBody: { endpoint: ENDPOINT, headers: HEADERS, name: 'collector' },
+      status: 201
+    },
+    schema: CreateDeveloperOtelExportDestinationOutputSchema,
+    shows: 'collector'
+  }),
+  // It reads the destination just before it writes, and sends the entity
+  // tag it read in If-Match.
+  {
+    args: [
+      DESTINATION_ID,
+      '--name',
+      'collector-eu',
+      '--headers-file',
+      '-',
+      '--yes',
+      ...PROJECT
+    ],
+    command: 'project telemetry export-destination edit',
+    document: edited,
+    routes: [
+      { body: destination, method: 'GET', path: DESTINATION, unshown: true },
+      {
+        body: edited,
+        method: 'PATCH',
+        path: DESTINATION,
+        requestBody: { headers: HEADERS, name: 'collector-eu' },
+        requestHeaders: { 'if-match': ETAG }
+      }
+    ],
+    schema: UpdateDeveloperOtelExportDestinationOutputSchema,
+    shows: 'collector-eu',
+    stdin: JSON.stringify(HEADERS)
+  },
+  printsResponse({
+    args: [DESTINATION_ID, '--yes', ...PROJECT],
+    command: 'project telemetry export-destination test',
+    route: { body: tested, method: 'POST', path: `${DESTINATION}/test` },
+    schema: TestDeveloperOtelExportDestinationOutputSchema,
+    shows: 'true'
+  }),
+  {
+    args: [DESTINATION_ID, '--yes', ...PROJECT],
+    command: 'project telemetry export-destination delete',
+    document: {},
+    routes: [{ method: 'DELETE', path: DESTINATION, status: 204 }],
+    schema: NoContentSchema,
+    shows: 'Delete trace export destination',
+    showsNoApiText: true
+  }
 ]

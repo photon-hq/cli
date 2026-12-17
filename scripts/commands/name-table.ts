@@ -8,9 +8,13 @@
 //   kind, nothing is generated yet.
 // - confirm: the generated write asks before it runs whatever its risk marks
 //   say, for an operation that charges money without being destructive or
-//   open-world.
+//   open-world, or an update whose change can't be undone, such as one that
+//   replaces values Photon never returns.
 // - cost: what a write that charges money costs, as Photon's plans page
 //   says it. Its question says it.
+// - consequence: for a write that asks first, what follows from it that its
+//   question's action doesn't say, such as an address that a release
+//   retires for good. Its question says it. A charge says its cost instead.
 // - command: the command's words, where the naming rule's don't fit.
 // - line: for a write on one line, the path field holding the line's
 //   resource ID. Before it asks, it looks the line up, and its question
@@ -21,10 +25,22 @@
 // - flags: a flag name for a contract field, where its kebab-case doesn't fit
 //   or would take a reserved name.
 // - columns: the fields a list shows in text output, in order.
+// - secrets: the body fields that hold a secret, such as headers that carry
+//   an API key. The command takes each only from a file, or - for standard
+//   input, with --<flag>-file, never as a flag's value, which ps and shell
+//   history keep (clig.dev: "Do not read secrets directly from flags").
+//   Credential redaction covers each value it reads, so an error or --debug
+//   output never prints one. The contract has no mark for a secret:
+//   writeOnly also marks fields that aren't secret.
 // - examples: the lines the command's help shows under EXAMPLES. A line that
 //   starts with `$ ` is a command, written without the CLI's name.
 // - needs: what the command needs that the production test's new project
 //   doesn't have, so the production test skips it.
+// - expectError: the problem code Photon answers the command with in the
+//   production test, whose new project has what the command acts on only in
+//   a state the command can't act on, such as the disabled webhook
+//   destination it pings. The test runs it with --yes and expects that
+//   refusal, which changes nothing, instead of skipping it.
 // - ignoredIdempotencyKey: for a write whose contract dropped
 //   Idempotency-Key because sending it again has the same effect (ADS-0003:
 //   PUT and DELETE never take one, and an idempotent PATCH shouldn't), the
@@ -77,8 +93,10 @@ export interface NameTableEntry {
   readonly columns?: readonly string[]
   readonly command?: readonly string[]
   readonly confirm?: true
+  readonly consequence?: string
   readonly cost?: string
   readonly examples?: readonly string[]
+  readonly expectError?: string
   readonly flags?: Readonly<Record<string, string>>
   readonly ignoredIdempotencyKey?: true
   readonly kind?: 'generated' | 'hand-written'
@@ -93,6 +111,7 @@ export interface NameTableEntry {
     readonly field: string
     readonly obsoleteDefault: string
   }
+  readonly secrets?: readonly string[]
   readonly steps?: Readonly<Record<string, readonly NameTableStep[]>>
   readonly succeeds?: Readonly<Record<string, boolean | string>>
   readonly unrecorded?: true
@@ -135,7 +154,13 @@ export const NAME_TABLE: NameTable = {
       'List the permissions a Service Identity can have',
     'project billing usage': "View the project's metered usage this period",
     'project closure': "Check a deleted project's cleanup",
+    'project platform email inbox':
+      'Create, view and delete hosted email inboxes',
     'project platform email metrics': 'View email delivery metrics',
+    'project platform email operation':
+      'Follow the creation and release of hosted email inboxes',
+    'project platform email reputation':
+      'View bounce and complaint rates and whether they paused sending',
     'project platform email sending-policy':
       'View email sending limits and pauses',
     'project platform filtered-otp':
@@ -158,9 +183,16 @@ export const NAME_TABLE: NameTable = {
     'project platform whatsapp-business account phone-number':
       'List the phone numbers on the connected WhatsApp Business account',
     'project space': 'Find, create, edit and inspect spaces',
+    'project space location':
+      "See the live locations a space's participants share",
     'project space participant':
       "Add, remove and inspect a space's participants",
+    'project telemetry export-destination':
+      "Manage where Photon forwards the project's traces",
     'project user': 'Find, create and inspect users',
+    'project user location': 'See the live location a user shares',
+    'project user notification-status':
+      'Check whether a user silenced notifications',
     'project webhook egress-address':
       'List the addresses webhooks are sent from'
   },
@@ -209,6 +241,26 @@ export const NAME_TABLE: NameTable = {
     },
     countSpaces: { kind: 'generated' },
     countUsers: { kind: 'generated' },
+    // The production test can't delete a destination it creates: delete
+    // asks first, so the test skips it.
+    createDeveloperOtelExportDestination: {
+      command: ['project', 'telemetry', 'export-destination', 'create'],
+      examples: [
+        '$ project telemetry export-destination create --name collector --endpoint https://otlp.example.com --headers-file headers.json'
+      ],
+      kind: 'generated',
+      needs: 'a way to delete the destination it creates',
+      secrets: ['headers']
+    },
+    createEmailInbox: {
+      examples: [
+        '$ project platform email inbox create --domain bots.love --local-part concierge',
+        '$ project platform email inbox create --domain bots.love --no-wait'
+      ],
+      kind: 'generated',
+      needs:
+        'an address it can claim for good, since one released is never assigned again'
+    },
     createOrGetSpace: { kind: 'generated' },
     createOrGetUser: { kind: 'generated' },
     createOrganization: {
@@ -240,6 +292,15 @@ export const NAME_TABLE: NameTable = {
     createWhatsappSharedLineAssignment: { kind: 'generated' },
     // account delete names the account and asks for its email.
     deleteAccount: { kind: 'hand-written' },
+    deleteDeveloperOtelExportDestination: {
+      command: ['project', 'telemetry', 'export-destination', 'delete'],
+      kind: 'generated'
+    },
+    deleteEmailInbox: {
+      consequence: 'Its address is never assigned again.',
+      kind: 'generated',
+      needs: 'an Email inbox'
+    },
     deleteMessage: { kind: 'generated' },
     deleteServiceIdentityCredential: {
       kind: 'generated',
@@ -284,12 +345,23 @@ export const NAME_TABLE: NameTable = {
       needs:
         'an OAuth grant or a Service Identity credential, and the test signs in as a person'
     },
+    getDeveloperOtelExportDestination: {
+      command: ['project', 'telemetry', 'export-destination', 'view'],
+      kind: 'generated',
+      needs: 'a trace export destination'
+    },
     getDeveloperOtelQuerySchema: {
       command: ['project', 'telemetry', 'schema'],
       kind: 'generated'
     },
     getDeveloperTrace: { kind: 'hand-written' },
     getEmailDeliveryMetrics: { kind: 'generated' },
+    getEmailInbox: { kind: 'generated', needs: 'an Email inbox' },
+    getEmailInboxOperation: {
+      kind: 'generated',
+      needs: 'an Email inbox operation'
+    },
+    getEmailReputation: { kind: 'generated' },
     getEmailSendingPolicies: { kind: 'generated' },
     getEventQuerySchema: {
       command: ['project', 'events', 'schema'],
@@ -363,6 +435,7 @@ export const NAME_TABLE: NameTable = {
       command: ['project', 'closure', 'view'],
       kind: 'generated'
     },
+    getProjectEmailPlatform: { kind: 'generated' },
     getProjectSubscription: { kind: 'generated' },
     getProjectWhatsappPlatform: { kind: 'generated' },
     getServiceIdentity: {
@@ -407,6 +480,16 @@ export const NAME_TABLE: NameTable = {
       kind: 'generated',
       needs: 'a User, and project user create asks before it runs'
     },
+    // The User's platform answers live, asked through one of the project's
+    // agent lines, which the production test's new project doesn't have.
+    getUserLocation: {
+      kind: 'generated',
+      needs: "a User and one of the project's agent lines"
+    },
+    getUserNotificationStatus: {
+      kind: 'generated',
+      needs: "a User and one of the project's agent lines"
+    },
     getWebhookEventSchema: {
       command: ['project', 'webhook', 'event-type', 'schema'],
       kind: 'generated'
@@ -422,6 +505,18 @@ export const NAME_TABLE: NameTable = {
     },
     listBillingPlans: {
       command: ['project', 'billing', 'plan', 'list'],
+      kind: 'generated'
+    },
+    listDeveloperOtelExportDestinations: {
+      columns: [
+        'id',
+        'name',
+        'endpoint',
+        'enabled',
+        'contentMode',
+        'headerNames'
+      ],
+      command: ['project', 'telemetry', 'export-destination', 'list'],
       kind: 'generated'
     },
     // Hand-written for the --from and --to range and filters they check
@@ -479,6 +574,14 @@ export const NAME_TABLE: NameTable = {
         'a Service Identity, and the API has no way to remove one the test creates'
     },
     listServiceIdentityPermissions: { kind: 'generated' },
+    // Every field in the table, where the default columns would leave out
+    // the nullable ones. Coordinates print as JSON, as a view prints an
+    // object.
+    listSpaceLocations: {
+      columns: ['userId', 'address', 'coordinates', 'locatedAt'],
+      kind: 'generated',
+      needs: "a Space with one of the project's agent lines in it"
+    },
     listSpaces: {
       columns: ['id', 'platform', 'kind', 'createdAt', 'updatedAt'],
       kind: 'generated'
@@ -511,12 +614,14 @@ export const NAME_TABLE: NameTable = {
       kind: 'generated',
       needs: 'a Space, and project space create asks before it runs'
     },
+    notifyMessage: { kind: 'generated' },
     // Photon counts a delivery only when the endpoint answers with a 2xx
-    // status, so only such an answer is a ping that worked.
+    // status, so only such an answer is a ping that worked. The production
+    // test pings the destination it keeps disabled, which Photon refuses.
     pingWebhookDestination: {
       command: ['project', 'webhook', 'ping'],
+      expectError: 'WEBHOOK_DESTINATION_DISABLED',
       kind: 'generated',
-      needs: 'a webhook destination, whose URL the ping reaches',
       steps: {
         WEBHOOK_DESTINATION_DISABLED: [
           {
@@ -646,6 +751,16 @@ export const NAME_TABLE: NameTable = {
     // it back. Its 202 leads to the subscription, whose subscribing state
     // the generated poller doesn't know.
     subscribeSso: { confirm: true, kind: 'hand-written' },
+    // The destination confirms it accepted the span only with success, and
+    // any other answer exits 1, as project webhook ping does. The production
+    // test has no destination to test.
+    testDeveloperOtelExportDestination: {
+      command: ['project', 'telemetry', 'export-destination', 'test'],
+      kind: 'generated',
+      needs: 'a trace export destination whose endpoint accepts OTLP spans',
+      succeeds: { success: true },
+      unrecorded: true
+    },
     // org transfer-ownership names the organization and the new Owner in its
     // question and sends the organization's current version.
     transferOrganizationOwnership: { kind: 'hand-written' },
@@ -658,6 +773,30 @@ export const NAME_TABLE: NameTable = {
       ignoredIdempotencyKey: true,
       kind: 'generated',
       line: 'resourceId'
+    },
+    // An edit can replace the stored headers, whose values Photon never
+    // returns, so the old ones can't be read back or put back: it asks first,
+    // as the contract marks it destructive.
+    updateDeveloperOtelExportDestination: {
+      command: ['project', 'telemetry', 'export-destination', 'edit'],
+      confirm: true,
+      kind: 'generated',
+      secrets: ['headers'],
+      steps: {
+        PRECONDITION_FAILED: [
+          {
+            description:
+              'It changed after the CLI read it. See its current settings, then edit it again',
+            run: 'project telemetry export-destination view {exportDestinationId}'
+          }
+        ]
+      }
+    },
+    updateMessage: {
+      examples: [
+        '$ project message edit <message-id> --content \'{"type":"text","format":"plain","text":"It ships tomorrow."}\''
+      ],
+      kind: 'generated'
     },
     updateOAuthGrant: {
       command: ['account', 'oauth', 'connection', 'edit'],
@@ -727,40 +866,5 @@ export const NAME_TABLE: NameTable = {
     shareSpaceProfile:
       'The Messages API replaced it with profile content on sendMessage. `project space profile share` goes: share the line\'s profile with `project message create --content \'{"type":"profile"}\'`. The old words say so and exit 2.'
   },
-  withoutCommand: {
-    createDeveloperOtelExportDestination:
-      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
-    createEmailInbox:
-      "Its 202 response doesn't require status, so a generated command can't tell whether the inbox is still being created. Add the Email inbox commands together once it does.",
-    deleteDeveloperOtelExportDestination:
-      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
-    deleteEmailInbox:
-      "Its 202 response doesn't require status, so a generated command can't tell whether the inbox is still being deleted. Add the Email inbox commands together once it does.",
-    getDeveloperOtelExportDestination:
-      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
-    getEmailInbox:
-      "The CLI has no Email inbox commands yet. Add the reads with createEmailInbox and deleteEmailInbox, whose 202 responses don't require status yet.",
-    getEmailInboxOperation:
-      "The CLI has no Email inbox commands yet. Add the reads with createEmailInbox and deleteEmailInbox, whose 202 responses don't require status yet.",
-    getEmailReputation:
-      'The CLI has no Email reputation command yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
-    getProjectEmailPlatform:
-      "The CLI has no Email inbox commands yet. Add the reads with createEmailInbox and deleteEmailInbox, whose 202 responses don't require status yet.",
-    getUserLocation:
-      'The CLI has no shared-location commands yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
-    getUserNotificationStatus:
-      'The CLI has no notification status command yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
-    listDeveloperOtelExportDestinations:
-      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
-    listSpaceLocations:
-      'The CLI has no shared-location commands yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
-    notifyMessage:
-      'The CLI has no command to alert a recipient who silenced notifications yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.',
-    testDeveloperOtelExportDestination:
-      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
-    updateDeveloperOtelExportDestination:
-      'The CLI has no trace export destination commands yet. ENG-8157 gives all six generated commands under project telemetry together.',
-    updateMessage:
-      'The CLI has no command to update a sent Message yet. ENG-8366 adds commands for the six operations @photon-ai/api 0.14.0 added.'
-  }
+  withoutCommand: {}
 }

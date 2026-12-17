@@ -766,6 +766,28 @@ const webhooks = async (
   const destinationId = context.value(created, 'id')
   context.defer(webhook('delete', destinationId, '--yes'))
   await context.photon(webhook('view', destinationId))
+  // Photon refuses to ping the disabled destination, and the refusal's next
+  // steps enable it and then ping it again.
+  const projectId = context.value(created, 'projectId')
+  const refusal = await context.refused(webhook('ping', destinationId, '--yes'))
+  context.check(
+    refusal,
+    'the refused ping says to enable the destination, then ping it again',
+    (json) => {
+      const runs = listAt(json, 'next').map(({ run }) => String(run))
+      const enable = runs.findIndex((run) =>
+        run.endsWith(
+          ` project webhook edit ${destinationId} --status enabled --project ${projectId}`
+        )
+      )
+      const ping = runs.findIndex((run) =>
+        run.endsWith(
+          ` project webhook ping ${destinationId} --project ${projectId}`
+        )
+      )
+      return enable !== -1 && enable < ping
+    }
+  )
   const listed = await context.photon(webhook('list'))
   context.check(
     listed,
@@ -805,8 +827,10 @@ const webhooks = async (
 }
 
 // The developer telemetry query schema describes the tables any project's
-// telemetry has. The test's own requests can leave traces in the new
-// project's last hour, so the lists and the count check only their shape.
+// telemetry has. The test creates no trace export destination, because it
+// can't delete one: export-destination delete asks first. So it checks that
+// the new project lists none. The test's own requests can leave traces in the
+// new project's last hour, so the lists and the count check only their shape.
 const telemetryReads = async (
   context: ScenarioContext,
   inProject: (...argv: string[]) => string[]
@@ -840,6 +864,14 @@ const telemetryReads = async (
     const rows = fieldOf(json, 'rows')
     return Array.isArray(rows) && rows.length === 1
   })
+  const destinations = await context.photon(
+    telemetry('export-destination', 'list')
+  )
+  context.check(
+    destinations,
+    'a new project has no trace export destinations',
+    (json) => listAt(json, 'destinations').length === 0
+  )
 }
 
 // A new project has no message events, so a count of them is zero.
@@ -952,6 +984,7 @@ const platformReads = async (
   for (const argv of [
     ['list'],
     ['email', 'list'],
+    ['email', 'view'],
     ['imessage', 'list'],
     ['imessage', 'view'],
     ['imessage', 'profile-sharing', 'view'],
@@ -964,6 +997,7 @@ const platformReads = async (
     ['whatsapp', 'view'],
     ['whatsapp', 'assignment', 'list'],
     ['email', 'metrics', 'view'],
+    ['email', 'reputation', 'view'],
     ['email', 'sending-policy', 'view'],
     ['email', 'recommendation', 'list'],
     ['sms', 'number', 'country', 'list'],

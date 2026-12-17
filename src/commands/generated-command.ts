@@ -6,7 +6,13 @@ import { invalidInput, validateCalendarDate } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
 import { idempotencyKeyArg, ignoredIdempotencyKeyArg, yesArg } from './args.ts'
 import { beta } from './beta.ts'
-import { type ProductionTest, runs, skip, tested } from './production-test.ts'
+import {
+  expectError,
+  type ProductionTest,
+  runs,
+  skip,
+  tested
+} from './production-test.ts'
 import { paginationArgs } from './project/args.ts'
 import type { PhotonCommandParams } from './types.ts'
 
@@ -47,6 +53,12 @@ export interface GeneratedOption {
   readonly nullable?: true
   readonly pattern?: string
   readonly required?: true
+  /**
+   * A body field that holds a secret: its flag takes a file, or - for
+   * standard input, never the value itself, and the value read is redacted
+   * wherever credentials are.
+   */
+  readonly secret?: true
   readonly type:
     | 'boolean'
     | 'date'
@@ -76,6 +88,11 @@ export interface GeneratedAccepted {
   readonly path: string
   /** The field's values while the work runs. */
   readonly pending: readonly string[]
+  /**
+   * The success statuses besides 202 whose response is the same work, as a
+   * keyed retry of work that already ended answers 200 (ADS-0004).
+   */
+  readonly statuses?: readonly number[]
 }
 
 /**
@@ -109,6 +126,11 @@ export interface GeneratedWrite {
    * name table marks, and never when it's read-only.
    */
   readonly confirm: boolean
+  /**
+   * For a write that asks first: what follows from it that its action doesn't
+   * say, which its question says.
+   */
+  readonly consequence?: string
   /** For a write that charges money: what it costs, which its question says. */
   readonly cost?: string
   /**
@@ -120,6 +142,13 @@ export interface GeneratedWrite {
   readonly deletes?: true
   /** The contract's name for the Idempotency-Key header, when it takes one. */
   readonly idempotencyKey?: string
+  /**
+   * For an update that takes If-Match: the generated read at its path, and
+   * the field of that read's response holding the entity tag. Just before it
+   * writes, it reads the resource and sends the tag, so Photon refuses the
+   * write if someone changed the resource since.
+   */
+  readonly ifMatch?: GeneratedIfMatch
   /**
    * The contract dropped its Idempotency-Key: --idempotency-key stays,
    * hidden, and warns that it's ignored.
@@ -165,6 +194,12 @@ export interface GeneratedWrite {
    */
   readonly unrecorded?: true
   readonly view?: GeneratedView
+}
+
+/** Where an update's If-Match comes from. */
+export interface GeneratedIfMatch {
+  readonly field: string
+  readonly operationId: string
 }
 
 /** A step a write's error adds for one problem code. */
@@ -216,6 +251,11 @@ export interface GeneratedOperation {
    * command without the CLI's name.
    */
   readonly examples?: readonly string[]
+  /**
+   * The problem code Photon answers the command with in the production test,
+   * which runs it and expects that refusal.
+   */
+  readonly expectError?: string
   readonly items?: string
   /**
    * The fields the contract types as an amount of money, by the name of the
@@ -347,6 +387,19 @@ const optionType = (option: GeneratedOption) => {
   return { type: option.type === 'json' ? ('string' as const) : option.type }
 }
 
+const secretOrJsonHelp = (option: GeneratedOption): string[] => {
+  if (option.secret === true) {
+    return [
+      option.type === 'json'
+        ? 'Takes JSON from a file, or - for standard input, never inline, and never prints it.'
+        : 'Takes it from a file, or - for standard input, never inline, and never prints it.'
+    ]
+  }
+  return option.type === 'json'
+    ? ['Takes JSON: inline, @path for a file, or @- for standard input.']
+    : []
+}
+
 // A required body field isn't required of Gunshi: --input can give it.
 // The contract's description, then what a person can't tell from it: how a
 // JSON flag takes its value, which flag sends null for a nullable field, and
@@ -357,9 +410,7 @@ const helpOf = (option: GeneratedOption): string => {
     SENTENCE_END.test(option.description)
       ? option.description
       : `${option.description}.`,
-    ...(option.type === 'json'
-      ? ['Takes JSON: inline, @path for a file, or @- for standard input.']
-      : []),
+    ...secretOrJsonHelp(option),
     ...(clear === undefined
       ? []
       : [
@@ -475,8 +526,12 @@ export const generatedArgs = (operation: GeneratedOperation): Args => ({
 
 // The production test runs in a new project and can't answer a question, so
 // a command that needs what the project doesn't have, or a write that asks
-// first, is skipped.
+// first, is skipped. One it expects Photon to refuse runs with --yes, since
+// the refusal changes nothing.
 const productionTestOf = (operation: GeneratedOperation): ProductionTest => {
+  if (operation.expectError !== undefined) {
+    return expectError(operation.expectError)
+  }
   if (operation.needs !== undefined) {
     return skip(`needs ${operation.needs}`)
   }
