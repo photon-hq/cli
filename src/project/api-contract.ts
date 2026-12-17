@@ -1,6 +1,20 @@
 import { z } from 'zod'
 import type { CreateProjectApiKeyInput } from '#sdk-operations'
+import { apiProtocolError } from '../core/sdk-error.ts'
 import { invalidInput } from '../core/validation.ts'
+
+export const agentAvatarSchema = z.object({
+  avatarUrl: z.string().readonly()
+})
+export type AgentProfileAvatar = z.infer<typeof agentAvatarSchema>
+
+export const agentAvatarResult = (value: unknown): AgentProfileAvatar => {
+  const parsed = agentAvatarSchema.safeParse(value)
+  if (!parsed.success) {
+    throw apiProtocolError({ detail: 'Expected the agent avatar URL.' })
+  }
+  return parsed.data
+}
 
 export const API_KEY_PERMISSIONS = [
   'insights:read',

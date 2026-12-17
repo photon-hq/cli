@@ -18,6 +18,7 @@ import {
   serviceIdentityCredentialSecretRotationDetails,
   serviceIdentityM2MClientDetails
 } from '../../organization/presenter.ts'
+import { agentAvatarResult } from '../../project/api-contract.ts'
 import { sendOn } from '../../project/message.ts'
 import {
   API_KEY_SECRET_WARNING,
@@ -560,6 +561,16 @@ const presentSpecialReplay = async (
     return true
   }
   if (presentWhatsappBusinessNumberDeleteReplay(photon, result)) {
+    return true
+  }
+  if (
+    result.operation.kind === 'agent-avatar.upload' ||
+    result.operation.kind === 'agent-avatar.reset'
+  ) {
+    photon.output.success(
+      result,
+      inert(agentAvatarResult(result.result).avatarUrl)
+    )
     return true
   }
   if (result.operation.kind === 'account.delete') {
