@@ -5,7 +5,6 @@ import { stripVTControlCharacters } from 'node:util'
 import { ApiError } from '@photon-ai/api'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type {
-  CommitAgentProfileAvatarOutput,
   CountProjectsOutput,
   CreateAgentProfileAvatarUploadOutput,
   GetAgentProfileOutput,
@@ -26,12 +25,12 @@ import type {
   ListSharedLineAssignmentsOutput,
   PreviewProjectBillingChangeOutput,
   ReleaseSharedLineAssignmentOutput,
-  ResetAgentProfileAvatarOutput,
   UpdateAgentProfileOutput
 } from '#sdk-operations'
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
+import type { AgentProfileAvatar } from '../src/project/api-contract.ts'
 import type { Declared } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
@@ -410,10 +409,9 @@ const createScope = () => {
   const scope = {
     agentProfile: {
       commitAvatar: vi.fn(() =>
-        Promise.resolve(
-          projectFixture('pho_prj_00000000000000000000000001', 'Alpha')
-            .agentProfile satisfies Declared<CommitAgentProfileAvatarOutput>
-        )
+        Promise.resolve({
+          avatarUrl: 'https://images.example.test/agent.png'
+        } satisfies AgentProfileAvatar)
       ),
       createAvatarUpload: vi.fn(() =>
         Promise.resolve({
@@ -430,10 +428,9 @@ const createScope = () => {
         )
       ),
       resetAvatar: vi.fn(() =>
-        Promise.resolve(
-          projectFixture('pho_prj_00000000000000000000000001', 'Alpha')
-            .agentProfile satisfies Declared<ResetAgentProfileAvatarOutput>
-        )
+        Promise.resolve({
+          avatarUrl: 'https://images.example.test/default.png'
+        } satisfies AgentProfileAvatar)
       ),
       update: vi.fn(() =>
         Promise.resolve(
@@ -923,10 +920,10 @@ describe('project CLI command tree', () => {
         ['project', 'agent-profile', 'avatar', 'upload', avatarFile, '--yes'],
         stored
       )
-    ).resolves.toHaveProperty('avatarUrl')
+    ).resolves.toEqual({ avatarUrl: 'https://images.example.test/agent.png' })
     await expect(
       run(['project', 'agent-profile', 'avatar', 'reset', '--yes'], stored)
-    ).resolves.toHaveProperty('avatarUrl')
+    ).resolves.toEqual({ avatarUrl: 'https://images.example.test/default.png' })
     await expect(
       run(['project', 'billing', 'overview'])
     ).resolves.toHaveProperty('billing')

@@ -4,7 +4,6 @@ import { ApiError } from '@photon-ai/api'
 import type {
   CancelOperationOutput,
   ChangeProjectSubscriptionPlanOutput,
-  CommitAgentProfileAvatarOutput,
   CommitWhatsappLineProfilePictureOutput,
   CountProjectsOutput,
   CreateProjectApiKeyOutput,
@@ -43,7 +42,6 @@ import type {
   PreviewProjectBillingChangeOutput,
   QueryEventsInput,
   QueryEventsOutput,
-  ResetAgentProfileAvatarOutput,
   RetryWebhookDeliveryOutput,
   RevokeProjectApiKeyOutput,
   RotateWebhookSigningSecretOutput,
@@ -88,7 +86,12 @@ import {
   responseBody
 } from '../core/sdk-error.ts'
 import { CLI_NAME } from '../meta.ts'
-import type { ApiKeyPermission, SmsPurchaseInput } from './api-contract.ts'
+import {
+  type AgentProfileAvatar,
+  type ApiKeyPermission,
+  agentAvatarResult,
+  type SmsPurchaseInput
+} from './api-contract.ts'
 import {
   type EmailDomainAutomaticSetup,
   type EmailDomainDnsRecord,
@@ -112,6 +115,10 @@ export type ProjectRawScope = PhotonRawNamespaces['projects']
  * and checks what it reads itself.
  */
 export interface ProjectTolerantScope {
+  readonly agentProfile: Pick<
+    ProjectScope['agentProfile'],
+    'commitAvatar' | 'resetAvatar'
+  >
   readonly platforms: Pick<
     ProjectScope['platforms'],
     'listEmailRecommendations'
@@ -966,13 +973,14 @@ export class ProjectService {
   async commitAgentAvatar(
     projectId: string,
     uploadId: string
-  ): Promise<CommitAgentProfileAvatarOutput> {
-    return await this.#execute((options) =>
-      this.#scope.agentProfile.commitAvatar(
+  ): Promise<AgentProfileAvatar> {
+    const avatar = await this.#execute((options) =>
+      this.#tolerantScope.agentProfile.commitAvatar(
         { body: { uploadId }, path: { projectId } },
         options
       )
     )
+    return agentAvatarResult(avatar)
   }
 
   async commitWhatsappLineProfilePicture(
@@ -2879,12 +2887,14 @@ export class ProjectService {
     )
   }
 
-  async resetAgentAvatar(
-    projectId: string
-  ): Promise<ResetAgentProfileAvatarOutput> {
-    return await this.#execute((options) =>
-      this.#scope.agentProfile.resetAvatar({ path: { projectId } }, options)
+  async resetAgentAvatar(projectId: string): Promise<AgentProfileAvatar> {
+    const avatar = await this.#execute((options) =>
+      this.#tolerantScope.agentProfile.resetAvatar(
+        { path: { projectId } },
+        options
+      )
     )
+    return agentAvatarResult(avatar)
   }
 
   async updateApiKey(
@@ -2983,7 +2993,7 @@ export class ProjectService {
     projectId: string,
     fileOrPath: AvatarFile | string,
     beforeCommit?: (uploadId: string) => Promise<void>
-  ): Promise<CommitAgentProfileAvatarOutput> {
+  ): Promise<AgentProfileAvatar> {
     const file =
       typeof fileOrPath === 'string'
         ? await prepareAvatarFile(fileOrPath)

@@ -2,8 +2,6 @@ import { z } from 'zod'
 import {
   type CheckProjectSlugAvailabilityOutput,
   CheckProjectSlugAvailabilityOutputSchema,
-  type CommitAgentProfileAvatarOutput,
-  CommitAgentProfileAvatarOutputSchema,
   type CountProjectsOutput,
   CountProjectsOutputSchema,
   type CreateAgentProfileAvatarUploadOutput,
@@ -23,8 +21,6 @@ import {
   ListProjectApiKeysOutputSchema,
   type ListProjectsOutput,
   ListProjectsOutputSchema,
-  type ResetAgentProfileAvatarOutput,
-  ResetAgentProfileAvatarOutputSchema,
   type RevokeProjectApiKeyOutput,
   RevokeProjectApiKeyOutputSchema,
   type UpdateAgentProfileOutput,
@@ -38,9 +34,14 @@ import {
 } from '#sdk-operations'
 import { ID_FORMATS } from '../../src/core/photon-id.ts'
 import { CLI_NAME } from '../../src/meta.ts'
+import {
+  type AgentProfileAvatar,
+  agentAvatarSchema
+} from '../../src/project/api-contract.ts'
 import { photonKey } from '../key-support.ts'
 import {
   API,
+  buildsDocument,
   CWD,
   type Declared,
   type FakeRoute,
@@ -188,15 +189,22 @@ const editedProfile = withNewField({
   lastName: 'Hopper'
 } satisfies Declared<UpdateAgentProfileOutput>)
 
-const resetProfile = withNewField({
-  ...agentProfile,
-  avatarUrl: 'https://images.example.test/agents/default.png'
-} satisfies Declared<ResetAgentProfileAvatarOutput>)
+const resetAvatar = {
+  body: {
+    avatarUrl: 'https://images.example.test/agents/default.png'
+  } satisfies AgentProfileAvatar,
+  method: 'DELETE',
+  path: `${AGENT_PROFILE}/avatar`
+} as const
 
-const uploadedProfile = withNewField({
-  ...agentProfile,
-  avatarUrl: 'https://images.example.test/agents/ada-2.png'
-} satisfies Declared<CommitAgentProfileAvatarOutput>)
+const commitAvatar = {
+  body: {
+    avatarUrl: 'https://images.example.test/agents/ada-2.png'
+  } satisfies AgentProfileAvatar,
+  method: 'PUT',
+  path: `${AGENT_PROFILE}/avatar`,
+  requestBody: { uploadId: UPLOAD_ID }
+} as const
 
 const avatarUpload = withNewField({
   expiresAt: updatedAt,
@@ -591,30 +599,30 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
     schema: UpdateAgentProfileOutputSchema,
     shows: editedProfile.lastName
   }),
-  printsResponse({
+  buildsDocument({
     args: [...PROJECT, '--yes'],
+    build: ({ avatarUrl }: AgentProfileAvatar) => ({ avatarUrl }),
     command: 'project agent-profile avatar reset',
-    route: {
-      body: resetProfile,
-      method: 'DELETE',
-      path: `${AGENT_PROFILE}/avatar`
-    },
-    schema: ResetAgentProfileAvatarOutputSchema,
-    shows: 'Reset the agent avatar.',
+    from: [resetAvatar],
+    routes: [resetAvatar],
+    schema: agentAvatarSchema,
+    shows: resetAvatar.body.avatarUrl,
     showsNoApiText: true
   }),
-  {
+  buildsDocument({
     args: [`${CWD}/avatar.png`, ...PROJECT, '--yes'],
+    build: ({ avatarUrl }: AgentProfileAvatar) => ({ avatarUrl }),
     command: 'project agent-profile avatar upload',
-    document: uploadedProfile,
     files: { 'avatar.png': PNG },
+    from: [commitAvatar],
     routes: [
       {
         body: avatarUpload,
         method: 'POST',
         path: `${AGENT_PROFILE}/avatar/uploads`,
         requestBody: { contentType: 'image/png' },
-        status: 201
+        status: 201,
+        unshown: true
       },
       {
         method: 'POST',
@@ -622,16 +630,12 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
         requestBody: { ...avatarUpload.formFields, file: 'avatar.png' },
         status: 204
       },
-      {
-        body: uploadedProfile,
-        method: 'PUT',
-        path: `${AGENT_PROFILE}/avatar`,
-        requestBody: { uploadId: UPLOAD_ID }
-      }
+      commitAvatar
     ],
-    schema: CommitAgentProfileAvatarOutputSchema,
-    shows: uploadedProfile.avatarUrl
-  },
+    schema: agentAvatarSchema,
+    shows: commitAvatar.body.avatarUrl,
+    showsNoApiText: true
+  }),
   printsResponse({
     args: [
       `${CWD}/notes.txt`,
