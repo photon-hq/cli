@@ -26,6 +26,11 @@ const sendArgs = {
     type: 'string'
   },
   idempotencyKey: idempotencyKeyArg,
+  imessage: {
+    description:
+      'iMessage options, such as a send effect, as JSON: inline, @path for a file, or @- for standard input. Only with --platform imessage: Photon refuses them on any other platform',
+    type: 'string'
+  },
   parentMessageId: {
     description:
       'ID of an earlier message in the same space that this one replies to or acts on. For email, the message to reply to',
@@ -71,6 +76,8 @@ const sendDefinition = defineWithTypes<MessageSendParams>()({
     `$ ${CLI_NAME} project message send --to +14155550123 --platform sms --sender-id <agent-user-id> --text "Hello"`,
     '# Send any content the API takes, with an email subject:',
     `$ ${CLI_NAME} project message send --to ada@example.com --platform email --sender-id <agent-user-id> --content @message.json --email '{"subject":"Hello"}'`,
+    '# Send an iMessage with a full-screen effect:',
+    `$ ${CLI_NAME} project message send --to +14155550123 --platform imessage --sender-id <agent-user-id> --text "Happy birthday" --imessage '{"sendEffect":"confetti"}'`,
     '# What a send costs, after any included allowance:',
     ...[SEND_COSTS.sms, SEND_COSTS.email, SEND_COSTS.noUsageFee].map(
       (cost) => `# ${cost}`

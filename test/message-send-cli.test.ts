@@ -393,6 +393,118 @@ describe('project message send', () => {
     })
   })
 
+  test("sends --imessage as sendMessage's imessage, inline or from a file", async () => {
+    const api = await startApi([...SENT, ok(delivered), ...SENT, ok(delivered)])
+    const app = {
+      app: { bundleId: 'com.example.app', name: 'Example', teamId: 'TEAM123' }
+    }
+    await writeFile(join(api.folder, 'imessage.json'), JSON.stringify(app))
+
+    const inline = await api.run(
+      send(
+        '--platform',
+        'imessage',
+        '--text',
+        'Hello',
+        '--imessage',
+        '{"sendEffect":"confetti"}',
+        '--yes'
+      )
+    )
+    const fromFile = await api.run(
+      send(
+        '--platform',
+        'imessage',
+        '--text',
+        'Hello',
+        '--imessage',
+        `@${join(api.folder, 'imessage.json')}`,
+        '--yes'
+      )
+    )
+
+    expect(inline.exitCodes, inline.stdout).toEqual([])
+    expect(fromFile.exitCodes, fromFile.stdout).toEqual([])
+    expect(api.requests[2]?.body).toEqual({
+      content: { format: 'plain', text: 'Hello', type: 'text' },
+      imessage: { sendEffect: 'confetti' },
+      senderId: SENDER_ID,
+      spaceId: SPACE_ID
+    })
+    expect(api.requests[6]?.body).toMatchObject({ imessage: app })
+  })
+
+  test.each([
+    { detail: "--imessage isn't valid JSON.", value: '{"sendEffect":' },
+    { detail: '--imessage must be a JSON object.', value: '"confetti"' }
+  ])(
+    'refuses --imessage $value, naming the flag, before any request',
+    async ({ detail, value }) => {
+      const api = await startApi([])
+
+      const result = await api.run(
+        send(
+          '--platform',
+          'imessage',
+          '--text',
+          'Hello',
+          '--imessage',
+          value,
+          '--yes'
+        )
+      )
+
+      expect(result.exitCodes).toEqual([2])
+      expect(errorOf(result.stdout)).toMatchObject({
+        code: 'ARGUMENT_VALIDATION',
+        detail: expect.stringContaining(detail)
+      })
+      expect(api.requests).toEqual([])
+    }
+  )
+
+  test('refuses --imessage before it asks', async () => {
+    const api = await startApi([])
+
+    const result = await api.run(
+      send('--platform', 'imessage', '--text', 'Hello', '--imessage', '[]'),
+      { answer: true, json: false }
+    )
+
+    expect(result.exitCodes).toEqual([2])
+    expect(result.questions).toEqual([])
+    expect(result.stderr).toContain('--imessage must be a JSON object.')
+    expect(api.requests).toEqual([])
+  })
+
+  test('sends --imessage on any platform as given, and exits 1 with the INVALID_REQUEST Photon answers', async () => {
+    const invalidRequest: Answer = {
+      body: {
+        code: 'INVALID_REQUEST',
+        detail: 'imessage options apply only to iMessage Spaces.',
+        status: 400,
+        title: 'Invalid Request'
+      },
+      headers: { 'content-type': 'application/problem+json' },
+      status: 400
+    }
+    const api = await startApi([
+      ok(recipient, 201),
+      ok(space, 201),
+      invalidRequest
+    ])
+
+    const result = await api.run(
+      smsText('--imessage', '{"sendEffect":"confetti"}', '--yes')
+    )
+
+    expect(result.exitCodes).toEqual([1])
+    expect(errorOf(result.stdout)).toMatchObject({ code: 'INVALID_REQUEST' })
+    expect(api.requests[2]?.body).toMatchObject({
+      imessage: { sendEffect: 'confetti' }
+    })
+  })
+
   test.each(['to', 'cc', 'bcc'])(
     'refuses --email that adds recipients in %s, before any request',
     async (field) => {
@@ -739,6 +851,47 @@ describe('project message send', () => {
     )
   })
 
+  test('records --imessage, and a replay sends it again', async () => {
+    const api = await startApi([
+      ok(recipient, 201),
+      ok(space, 201),
+      unavailable,
+      ok(recipient),
+      ok(space),
+      accepted(dispatched),
+      ok(delivered)
+    ])
+
+    const failedSend = await api.run(
+      smsText(
+        '--imessage',
+        '{"sendEffect":"confetti"}',
+        '--idempotency-key',
+        'message-send-imessage',
+        '--yes'
+      )
+    )
+    expect(failedSend.exitCodes).toEqual([1])
+    const { operationId } = errorOf(failedSend.stdout) as {
+      operationId: string
+    }
+
+    const replayed = await api.run([
+      'operation',
+      'replay',
+      operationId,
+      '--yes'
+    ])
+    expect(replayed.exitCodes, replayed.stdout).toEqual([])
+    expect(api.requests[5]?.body).toEqual(api.requests[2]?.body)
+    expect(api.requests[5]?.body).toMatchObject({
+      imessage: { sendEffect: 'confetti' }
+    })
+    expect(api.requests[5]?.headers['idempotency-key']).toBe(
+      'message-send-imessage'
+    )
+  })
+
   test('refuses a --parent-message-id that is not a Message ID, naming the flag, before any request', async () => {
     const api = await startApi([])
 
@@ -863,6 +1016,37 @@ describe('project message create', () => {
       `POST ${PROJECT}/messages`,
       `GET ${PROJECT}/spaces/${SPACE_ID}`
     ])
+  })
+
+  test("sends --imessage as sendMessage's imessage", async () => {
+    const api = await startApi([accepted(dispatched), ok(delivered)])
+
+    const result = await api.run(
+      create('--imessage', '{"sendEffect":"confetti"}', '--yes')
+    )
+
+    expect(result.exitCodes, result.stdout).toEqual([])
+    expect(api.requests[0]?.body).toEqual({
+      content: { format: 'plain', text: 'Hello', type: 'text' },
+      imessage: { sendEffect: 'confetti' },
+      senderId: SENDER_ID,
+      spaceId: SPACE_ID
+    })
+  })
+
+  test("refuses --imessage that isn't JSON, naming the flag, before any request", async () => {
+    const api = await startApi([])
+
+    const result = await api.run(
+      create('--imessage', '{"sendEffect":', '--yes')
+    )
+
+    expect(result.exitCodes).toEqual([2])
+    expect(errorOf(result.stdout)).toMatchObject({
+      code: 'ARGUMENT_VALIDATION',
+      detail: expect.stringContaining('--imessage')
+    })
+    expect(api.requests).toEqual([])
   })
 
   test('sends with --yes without looking the Space up', async () => {

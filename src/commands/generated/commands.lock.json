@@ -1260,6 +1260,7 @@
       "content",
       "email",
       "idempotency-key",
+      "imessage",
       "input",
       "no-wait",
       "parent-message-id",
