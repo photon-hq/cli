@@ -35,6 +35,13 @@ export const sendMessage = generatedCommand({
       "type": "json"
     },
     {
+      "description": "Options for Spaces whose platform is imessage. A send to any other Space with this field returns INVALID_REQUEST.",
+      "field": "imessage",
+      "in": "body",
+      "name": "imessage",
+      "type": "json"
+    },
+    {
       "description": "An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.",
       "field": "parentMessageId",
       "in": "body",

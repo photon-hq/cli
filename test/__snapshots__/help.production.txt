@@ -2699,6 +2699,7 @@ OPTIONS:
   --project <project>                              Project ID for this command (or set PHOTON_PROJECT_ID)
   --content <content>                              What to send. The Space's platform determines which types and combinations it accepts. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.
   --email <email>                                  Options for Spaces whose platform is email. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
+  --imessage <imessage>                            Options for Spaces whose platform is imessage. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
   --parent-message-id <parent-message-id>          An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.
   --sender-id <sender-id>                          User that sends the Message: one of the Project's Agents, and a participant in the Space. Required unless --input gives the whole body.
   --space-id <space-id>                            Space to send the Message in. Required unless --input gives the whole body.
@@ -2736,6 +2737,7 @@ OPTIONS:
   --content <content>                              What to send, as the API's content JSON, such as an attachment: inline, @path for a file, or @- for standard input. Give this or --text
   --email <email>                                  Email options, such as the subject, as JSON: inline, @path for a file, or @- for standard input. No recipients: send sends to --to alone
   --idempotency-key <idempotency-key>              Identify or continue the same logical request
+  --imessage <imessage>                            iMessage options, such as a send effect, as JSON: inline, @path for a file, or @- for standard input. Only with --platform imessage: Photon refuses them on any other platform
   --parent-message-id <parent-message-id>          ID of an earlier message in the same space that this one replies to or acts on. For email, the message to reply to
   --platform <platform>                            Platform to send on. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with photon project message create (choices: sms | email | whatsapp | whatsapp_business | imessage)
   --sender-id <sender-id>                          User ID of the project's agent that sends the message
@@ -2750,6 +2752,8 @@ EXAMPLES:
   $ photon project message send --to +14155550123 --platform sms --sender-id <agent-user-id> --text "Hello"
   # Send any content the API takes, with an email subject:
   $ photon project message send --to ada@example.com --platform email --sender-id <agent-user-id> --content @message.json --email '{"subject":"Hello"}'
+  # Send an iMessage with a full-screen effect:
+  $ photon project message send --to +14155550123 --platform imessage --sender-id <agent-user-id> --text "Happy birthday" --imessage '{"sendEffect":"confetti"}'
   # What a send costs, after any included allowance:
   # SMS costs $0.01, $0.008 or $0.007 per part, and MMS $0.02, $0.02 or $0.018 per message, on the Free, Pro and Business plans (US/Canada), plus SMS and MMS carrier fees at cost.
   # Email costs $0.001, $0.0009 or $0.0008 on the Free, Pro and Business plans.

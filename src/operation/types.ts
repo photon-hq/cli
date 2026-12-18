@@ -713,12 +713,13 @@ const generatedIntentSchema = z.strictObject({
 export type GeneratedIntent = z.infer<typeof generatedIntentSchema>
 
 // A send to a handle: the recipient, the platform, the sending Agent and the
-// request's content, email options and parent Message, as sent. A replay
-// finds or creates the same User and Space again, which returns the ones the
-// first send made, and sends the same Message with the same key.
+// request's content, email and iMessage options and parent Message, as sent.
+// A replay finds or creates the same User and Space again, which returns the
+// ones the first send made, and sends the same Message with the same key.
 const messageSendIntentSchema = z.strictObject({
   content: generatedFieldsSchema,
   email: generatedFieldsSchema.optional(),
+  imessage: generatedFieldsSchema.optional(),
   kind: z.literal('message.send'),
   parentMessageId: z.string().regex(ID_FORMATS.message.pattern).optional(),
   platform: z.enum(MESSAGE_PLATFORMS),

@@ -30,7 +30,7 @@ const EMAIL_RECIPIENTS = ['to', 'cc', 'bcc'] as const
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-// --content's or --email's JSON, an object as the contract's are.
+// --content's, --email's or --imessage's JSON, an object as the contract's are.
 const jsonObject = async (
   photon: PhotonCommandServices,
   flag: string,
@@ -126,6 +126,7 @@ export const sendToHandle = async (
       body: {
         content: intent.content,
         ...(intent.email === undefined ? {} : { email: intent.email }),
+        ...(intent.imessage === undefined ? {} : { imessage: intent.imessage }),
         ...(intent.parentMessageId === undefined
           ? {}
           : { parentMessageId: intent.parentMessageId }),
@@ -146,6 +147,7 @@ export const runSend: CommandRunner<MessageSendParams> = async (context) => {
     content,
     email,
     idempotencyKey,
+    imessage,
     parentMessageId,
     platform,
     senderId,
@@ -167,6 +169,10 @@ export const runSend: CommandRunner<MessageSendParams> = async (context) => {
       `--email can't add recipients (${recipients.join(', ')}): send sends to the one recipient in --to.`
     )
   }
+  const imessageOptions =
+    imessage === undefined
+      ? undefined
+      : await jsonObject(photon, '--imessage', imessage, sources)
   const projectId = await resolveProjectId(photon)
   const channel = CHANNELS[platform]
   const cost = PLATFORM_COSTS[platform]
@@ -185,6 +191,13 @@ export const runSend: CommandRunner<MessageSendParams> = async (context) => {
     ...(emailOptions === undefined
       ? {}
       : { email: emailOptions as NonNullable<MessageSendIntent['email']> }),
+    ...(imessageOptions === undefined
+      ? {}
+      : {
+          imessage: imessageOptions as NonNullable<
+            MessageSendIntent['imessage']
+          >
+        }),
     kind: 'message.send',
     ...(parentMessageId === undefined ? {} : { parentMessageId }),
     platform,

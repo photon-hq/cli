@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.0 (2026-12-18)
+
+
+### Features
+
+* **cli:** set iMessage send options on project message send and create (ENG-8489)
+
 ## 3.9.0 (2026-12-17)
 
 
