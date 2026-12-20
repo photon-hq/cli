@@ -1659,12 +1659,13 @@ USAGE:
   photon project platform imessage <COMMAND> [OPTIONS]
 
 COMMANDS:
-  assignment               Manage iMessage shared-line assignments
-  list                     List project iMessage resources and provisioning
-  profile-sharing          View and set automatic iMessage contact profile sharing
-  purchase                 Purchase a dedicated iMessage line
-  release                  Release dedicated iMessage line (beta)
-  view                     View project iMessage configuration
+  assignment                Manage iMessage shared-line assignments
+  fallback-message          View and set the SMS reply for when a line can't use iMessage
+  list                      List project iMessage resources and provisioning
+  profile-sharing           View and set automatic iMessage contact profile sharing
+  purchase                  Purchase a dedicated iMessage line
+  release                   Release dedicated iMessage line (beta)
+  view                      View project iMessage configuration
 
 OPTIONS:
   -h, --help                   Display this help message
@@ -1690,6 +1691,29 @@ COMMANDS:
   list             List shared-line assignments
   release          Release a shared-line assignment
   view             View a shared-line assignment
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform imessage fallback-message --help
+View and set the SMS reply for when a line can't use iMessage
+
+USAGE:
+  photon project platform imessage fallback-message <COMMAND> [OPTIONS]
+
+COMMANDS:
+  set           Set iMessage fallback message (beta)
+  view          Get iMessage fallback message (beta)
 
 OPTIONS:
   -h, --help                   Display this help message

@@ -75,6 +75,12 @@ export const webhookStatus = (status: string) =>
     ? { disabledReason: { code: 'turned_off' }, status: 'disabled' as const }
     : { status: 'enabled' as const }
 
+/**
+ * An SSO subscription's failure detail, which the internal SDK requires and
+ * the public SDK doesn't declare yet.
+ */
+export const SSO_SUBSCRIPTION_FAILURE_DETAIL = { failureDetail: null }
+
 /** The value with NEW_API_FIELD added, as a newer API would send it. */
 export const withNewField = <Value extends object>(
   value: Value

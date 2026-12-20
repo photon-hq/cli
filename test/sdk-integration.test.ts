@@ -147,7 +147,6 @@ describe('generated Photon SDK integration', () => {
             lastName: null
           },
           createdAt: '2026-08-08T18:00:00.000Z',
-          deletedAt: null,
           managedBy: null,
           name: 'Redirected Project',
           organizationId: 'pho_org_00000000000000000000000001',

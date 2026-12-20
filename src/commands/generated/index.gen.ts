@@ -74,6 +74,8 @@ import { getEmailSendingPolicies } from './get-email-sending-policies.gen.ts'
 import { getProjectEmailPlatform } from './get-project-email-platform.gen.ts'
 import { countFilteredVerificationCodes } from './count-filtered-verification-codes.gen.ts'
 import { listFilteredVerificationCodes } from './list-filtered-verification-codes.gen.ts'
+import { setImessageFallbackMessage } from './set-imessage-fallback-message.gen.ts'
+import { getImessageFallbackMessage } from './get-imessage-fallback-message.gen.ts'
 import { setImessageProfileSharing } from './set-imessage-profile-sharing.gen.ts'
 import { getImessageProfileSharing } from './get-imessage-profile-sharing.gen.ts'
 import { releaseImessageDedicatedLine } from './release-imessage-dedicated-line.gen.ts'
@@ -194,6 +196,8 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   getProjectEmailPlatform,
   countFilteredVerificationCodes,
   listFilteredVerificationCodes,
+  setImessageFallbackMessage,
+  getImessageFallbackMessage,
   setImessageProfileSharing,
   getImessageProfileSharing,
   releaseImessageDedicatedLine,
@@ -438,6 +442,15 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "filtered-otp"
     ],
     "description": "See the verification codes Photon kept from dedicated lines"
+  },
+  {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "fallback-message"
+    ],
+    "description": "View and set the SMS reply for when a line can't use iMessage"
   },
   {
     "command": [

@@ -216,7 +216,6 @@ describe('commands', () => {
       lastName: null
     },
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name: PLANTED,
     organizationId: TEST_ORGANIZATION_ID,

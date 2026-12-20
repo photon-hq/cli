@@ -49,8 +49,7 @@ const projectDetails = (
     { label: 'Organization', value: project.organizationId },
     { label: 'Billing', value: project.billingInitialization },
     { label: 'Created', value: project.createdAt },
-    { label: 'Updated', value: project.updatedAt },
-    { label: 'Deleted', value: project.deletedAt }
+    { label: 'Updated', value: project.updatedAt }
   ])
 
 const filterValues = (values: {
@@ -264,10 +263,16 @@ export const runDelete: CommandRunner<ProjectDeleteParams> = async (
     cancelled(photon)
     return
   }
-  const { result: project } = await photon.operations.execute(
+  // DELETE answers 204 with no body (ENG-6328), so the result is the same
+  // { deleted, projectId } a replay prints, and the name comes from the read
+  // before the delete.
+  const { result } = await photon.operations.execute(
     { kind: 'project.delete', projectId },
     undefined,
-    async () => await photon.projects.delete(projectId)
+    async () => {
+      await photon.projects.delete(projectId)
+      return { deleted: true, projectId }
+    }
   )
   try {
     await photon.projectContext.clearIfActive(projectId)
@@ -277,8 +282,11 @@ export const runDelete: CommandRunner<ProjectDeleteParams> = async (
     )
   }
   photon.output.success(
-    project,
-    photon.output.style('green', inert(`Deleted project ${project.name}.`))
+    result,
+    photon.output.style(
+      'green',
+      inert(`Deleted project ${projectBeforeDelete.name}.`)
+    )
   )
 }
 

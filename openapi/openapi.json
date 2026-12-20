@@ -11398,6 +11398,9 @@
             "$ref": "#/components/schemas/SharedLineCapExceededProblem"
           },
           {
+            "$ref": "#/components/schemas/SharedLineHandleLimitReachedProblem"
+          },
+          {
             "$ref": "#/components/schemas/AssignmentExistsProblem"
           },
           {
@@ -11913,6 +11916,16 @@
           }
         ]
       },
+      "CreateVoiceProfileBadRequestProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InvalidApiVersionProblem"
+          },
+          {
+            "$ref": "#/components/schemas/IdempotencyKeyInvalidProblem"
+          }
+        ]
+      },
       "CreateVoiceProfileConflictProblem": {
         "oneOf": [
           {
@@ -11920,6 +11933,9 @@
           },
           {
             "$ref": "#/components/schemas/VoiceDefaultProfileRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/IdempotencyRequestInProgressProblem"
           }
         ]
       },
@@ -11983,6 +11999,26 @@
           "protocol"
         ],
         "type": "object"
+      },
+      "CreateVoiceProfileServiceUnavailableProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/IdempotencyUnavailableProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+          }
+        ]
+      },
+      "CreateVoiceProfileUnprocessableEntityProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ValidationFailedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+          }
+        ]
       },
       "CreateWebhookDestinationBadRequestProblem": {
         "oneOf": [
@@ -12139,6 +12175,9 @@
           },
           {
             "$ref": "#/components/schemas/SharedLineCapExceededProblem"
+          },
+          {
+            "$ref": "#/components/schemas/SharedLineHandleLimitReachedProblem"
           },
           {
             "$ref": "#/components/schemas/AssignmentExistsProblem"
@@ -20615,6 +20654,42 @@
           }
         ]
       },
+      "GetImessageFallbackMessageForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ImessageFallbackMessageNotAvailableProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          }
+        ]
+      },
+      "GetImessageFallbackMessageGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "GetImessageFallbackMessageInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
       "GetImessageProfileSharingForbiddenProblem": {
         "oneOf": [
           {
@@ -23878,6 +23953,37 @@
         ],
         "type": "object"
       },
+      "ImageReactionContent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "not": {}
+          },
+          "attachmentId": {
+            "$ref": "#/components/schemas/AttachmentId",
+            "description": "The image of the reaction, by its canonical API-owned pho_att ID."
+          },
+          "kind": {
+            "const": "image",
+            "description": "An image used as the reaction, such as an iMessage image Tapback.",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ContentMetadata"
+          },
+          "type": {
+            "const": "reaction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "attachmentId"
+        ],
+        "title": "Image reaction",
+        "type": "object"
+      },
       "ImessageAppContent": {
         "additionalProperties": false,
         "properties": {
@@ -23931,7 +24037,7 @@
       },
       "ImessageAppExtension": {
         "additionalProperties": false,
-        "description": "The iMessage app extension that renders an app card. Required with app content, and accepted only with it.",
+        "description": "The iMessage app extension that renders an app card. Accepted only with app content; defaults to Spectrum's.",
         "properties": {
           "appStoreId": {
             "maximum": 9007199254740991,
@@ -24034,6 +24140,96 @@
             "$ref": "#/components/schemas/VoiceMetadata"
           }
         },
+        "type": "object"
+      },
+      "ImessageFallbackMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Whether the project's dedicated lines reply to people who text them by SMS while the number cannot use iMessage. Off until set.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The reply text, or `null` when none is stored.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the setting last changed, or `null` if it never has.",
+            "example": "2030-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "enabled",
+          "message",
+          "updatedAt"
+        ],
+        "type": "object",
+        "x-photon-resource": {
+          "type": "platforms.imessage-fallback-message"
+        }
+      },
+      "ImessageFallbackMessageNotAvailableProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "IMESSAGE_FALLBACK_MESSAGE_NOT_AVAILABLE",
+          "status": 403,
+          "title": "iMessage Fallback Message Not Available",
+          "type": "https://photon.codes/docs/problems/imessage-fallback-message-not-available"
+        },
+        "properties": {
+          "code": {
+            "const": "IMESSAGE_FALLBACK_MESSAGE_NOT_AVAILABLE",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
+            "type": "number"
+          },
+          "title": {
+            "const": "iMessage Fallback Message Not Available",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/imessage-fallback-message-not-available",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
         "type": "object"
       },
       "ImessageGroupContent": {
@@ -30729,6 +30925,35 @@
         ],
         "type": "object"
       },
+      "NamedReactionContent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "not": {}
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReactionKind"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ContentMetadata"
+          },
+          "reaction": {
+            "description": "The emoji, or the platform's name for a native reaction.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "const": "reaction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reaction"
+        ],
+        "title": "Emoji or native reaction",
+        "type": "object"
+      },
       "NotAuthenticatedProblem": {
         "additionalProperties": {
           "$ref": "#/components/schemas/JsonValue"
@@ -35592,19 +35817,6 @@
             "readOnly": true,
             "type": "string"
           },
-          "deletedAt": {
-            "anyOf": [
-              {
-                "example": "2026-01-01T00:00:00.000Z",
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "readOnly": true
-          },
           "managedBy": {
             "anyOf": [
               {
@@ -35641,7 +35853,6 @@
         "required": [
           "agentProfile",
           "createdAt",
-          "deletedAt",
           "managedBy",
           "name",
           "organizationId",
@@ -36750,30 +36961,22 @@
         "type": "object"
       },
       "ReactionContent": {
-        "additionalProperties": false,
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NamedReactionContent"
+          },
+          {
+            "$ref": "#/components/schemas/ImageReactionContent"
+          }
+        ],
         "properties": {
-          "action": {
-            "not": {}
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ReactionKind"
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/ContentMetadata"
-          },
-          "reaction": {
-            "description": "The emoji, or the platform's name for a native reaction.",
-            "minLength": 1,
-            "type": "string"
-          },
           "type": {
             "const": "reaction",
             "type": "string"
           }
         },
         "required": [
-          "type",
-          "reaction"
+          "type"
         ],
         "type": "object"
       },
@@ -36916,7 +37119,8 @@
             "x-photon-platforms": {
               "imessage": [
                 {
-                  "contentType": "text"
+                  "contentType": "text",
+                  "note": "format says how to read text: \"plain\" when it has no formatting, \"markdown\" for bold, italic and strikethrough, and \"xml\" for underline, text effects or mentions. There is no separate plain-text copy; read the text by its format. The text can be sent back as it is, except one that mentions the sending line itself or nests one effect in another, which a send refuses."
                 },
                 {
                   "contentType": "attachment"
@@ -37635,7 +37839,6 @@
             },
             {
               "lineType": "dedicated",
-              "note": "Receive only.",
               "spaceKind": "group"
             }
           ]
@@ -40771,11 +40974,11 @@
               "email": [
                 {
                   "format": "plain",
-                  "note": "The serialized content JSON, including attachment references, can be up to 32 KiB in UTF-8. The entire MIME-encoded email, including attachments, can be up to 10 MiB."
+                  "note": "The serialized content JSON, including attachment references, can be up to 32 KiB (32,768 bytes) in UTF-8, or 32,767 bytes with an xml body. The entire MIME-encoded email, including attachments, can be up to 10 MiB."
                 },
                 {
-                  "format": "html",
-                  "note": "The serialized content JSON, including attachment references, can be up to 32 KiB in UTF-8. The entire MIME-encoded email, including attachments, can be up to 10 MiB."
+                  "format": "xml",
+                  "note": "An HTML body. The serialized content JSON, including attachment references, can be up to 32 KiB (32,768 bytes) in UTF-8, or 32,767 bytes with an xml body. The entire MIME-encoded email, including attachments, can be up to 10 MiB."
                 }
               ],
               "imessage": [
@@ -40783,7 +40986,12 @@
                   "format": "plain"
                 },
                 {
-                  "format": "markdown"
+                  "format": "markdown",
+                  "note": "Ordinary formatting. Text effects need xml. A [Name](mention:…) link still mentions until 2027-01-03; write new mentions in xml."
+                },
+                {
+                  "format": "xml",
+                  "note": "<b>, <i>, <u>, <s>, <effect name=\"…\"> (big, bloom, explode, jitter, nod, ripple, shake, small), <mention handle=\"…\"> or <mention user=\"…\">, and <emoji id> for up to 10 still PNG images of at most 10 MB and 1,024 px a side."
                 }
               ],
               "sms": [
@@ -40803,7 +41011,8 @@
                   "format": "markdown"
                 },
                 {
-                  "format": "html"
+                  "format": "xml",
+                  "note": "Telegram's HTML tags, such as <b>, <a href>, and <tg-spoiler>."
                 }
               ],
               "whatsapp": [
@@ -40828,7 +41037,7 @@
           {
             "$ref": "#/components/schemas/SendAttachmentContent",
             "x-photon-platforms": {
-              "email": "Use an uploaded attachment. For a body plus files use group. The serialized content JSON, including attachment references, can be up to 32 KiB in UTF-8. The entire MIME-encoded email, including attachments, can be up to 10 MiB.",
+              "email": "Use an uploaded attachment. For a body plus files use group. The serialized content JSON, including attachment references, can be up to 32 KiB (32,768 bytes) in UTF-8, or 32,767 bytes with an xml body. The entire MIME-encoded email, including attachments, can be up to 10 MiB.",
               "imessage": "Up to 100,000,000 bytes.",
               "sms": "Eligible files via MMS.",
               "telegram": "Optional caption and file presentation."
@@ -40869,13 +41078,13 @@
           {
             "$ref": "#/components/schemas/SendReactionContent",
             "x-photon-platforms": {
-              "imessage": "Native Tapback or a single emoji."
+              "imessage": "Native Tapback, a single emoji, or an image (iMessage only, PNG or APNG up to 10,000,000 bytes and 1,024 pixels per side)."
             }
           },
           {
             "$ref": "#/components/schemas/SendMessageReadContent",
             "x-photon-platforms": {
-              "whatsapp": "Send a read receipt for one incoming Message. Requires parentMessageId."
+              "whatsapp": "Send a read receipt for one incoming Message in a direct Space. Requires parentMessageId."
             }
           },
           {
@@ -40916,7 +41125,7 @@
           {
             "$ref": "#/components/schemas/SendGroupContent",
             "x-photon-platforms": {
-              "email": "At most one plain and one HTML body, up to ten files. The serialized content JSON, including attachment references, can be up to 32 KiB in UTF-8. The entire MIME-encoded email, including attachments, can be up to 10 MiB.",
+              "email": "At most one plain and one xml body, up to ten files. The serialized content JSON, including attachment references, can be up to 32 KiB (32,768 bytes) in UTF-8, or 32,767 bytes with an xml body. The entire MIME-encoded email, including attachments, can be up to 10 MiB.",
               "imessage": "2–10 attachments, no text.",
               "sms": "Optional leading text, then 1–10 media items.",
               "telegram": "2–10 media attachments. Do not mix audio or documents with other album types."
@@ -40934,7 +41143,7 @@
                   "format": "plain"
                 },
                 {
-                  "format": "html"
+                  "format": "xml"
                 }
               ],
               "sms": [
@@ -41082,6 +41291,34 @@
           "type",
           "parts"
         ],
+        "type": "object"
+      },
+      "SendImageReactionContent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "not": {}
+          },
+          "attachmentId": {
+            "$ref": "#/components/schemas/AttachmentId",
+            "description": "The image of the reaction, by its canonical API-owned pho_att ID."
+          },
+          "kind": {
+            "const": "image",
+            "description": "An image used as the reaction, such as an iMessage image Tapback.",
+            "type": "string"
+          },
+          "type": {
+            "const": "reaction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "attachmentId"
+        ],
+        "title": "Image reaction",
         "type": "object"
       },
       "SendImessageOptions": {
@@ -41408,6 +41645,32 @@
           }
         ]
       },
+      "SendNamedReactionContent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "not": {}
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReactionKind"
+          },
+          "reaction": {
+            "description": "The emoji, or the platform's name for a native reaction.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "const": "reaction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reaction"
+        ],
+        "title": "Emoji or native reaction",
+        "type": "object"
+      },
       "SendPollContent": {
         "additionalProperties": false,
         "properties": {
@@ -41486,27 +41749,22 @@
         "type": "object"
       },
       "SendReactionContent": {
-        "additionalProperties": false,
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SendNamedReactionContent"
+          },
+          {
+            "$ref": "#/components/schemas/SendImageReactionContent"
+          }
+        ],
         "properties": {
-          "action": {
-            "not": {}
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ReactionKind"
-          },
-          "reaction": {
-            "description": "The emoji, or the platform's name for a native reaction.",
-            "minLength": 1,
-            "type": "string"
-          },
           "type": {
             "const": "reaction",
             "type": "string"
           }
         },
         "required": [
-          "type",
-          "reaction"
+          "type"
         ],
         "type": "object"
       },
@@ -42408,6 +42666,63 @@
         ],
         "type": "object"
       },
+      "SetImessageFallbackMessageForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ImessageFallbackMessageNotAvailableProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          }
+        ]
+      },
+      "SetImessageFallbackMessageGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "SetImessageFallbackMessageInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
+      "SetImessageFallbackMessageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Whether the project's dedicated lines reply to people who text them by SMS while the number cannot use iMessage.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "What the lines reply over SMS, 1 to 320 characters after trimming. Kept while the reply is off, so send the current message to keep it; `null` removes it. Required to turn the reply on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "message"
+        ],
+        "type": "object"
+      },
       "SetImessageProfileSharingForbiddenProblem": {
         "oneOf": [
           {
@@ -42733,6 +43048,61 @@
         },
         "required": [
           "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "SharedLineHandleLimitReachedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "SHARED_LINE_HANDLE_LIMIT_REACHED",
+          "remediation": {
+            "action": "Use an existing project for this handle or contact support@photon.codes to request more shared lines."
+          },
+          "status": 409,
+          "title": "Shared Line Limit Reached for Handle",
+          "type": "https://photon.codes/docs/problems/shared-line-handle-limit-reached"
+        },
+        "properties": {
+          "code": {
+            "const": "SHARED_LINE_HANDLE_LIMIT_REACHED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Shared Line Limit Reached for Handle",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/shared-line-handle-limit-reached",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
           "status",
           "title",
           "type"
@@ -48399,14 +48769,75 @@
           "role": "patch"
         }
       },
+      "UpdateAttachmentContent": {
+        "additionalProperties": false,
+        "properties": {
+          "attachmentId": {
+            "$ref": "#/components/schemas/AttachmentId"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/UpdateAttachmentContentMetadata"
+          },
+          "type": {
+            "const": "attachment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "attachmentId"
+        ],
+        "type": "object"
+      },
+      "UpdateAttachmentContentMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "caption": {
+            "$ref": "#/components/schemas/UpdateCaption",
+            "x-photon-platforms": {}
+          }
+        },
+        "type": "object"
+      },
+      "UpdateCaption": {
+        "additionalProperties": false,
+        "description": "The new caption. Leave it out to remove the caption; the file is never replaced.",
+        "properties": {
+          "format": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "text"
+        ],
+        "type": "object"
+      },
       "UpdateContent": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/SendTextContent",
+            "$ref": "#/components/schemas/UpdateTextContent",
             "x-photon-platforms": {
-              "imessage": true,
+              "imessage": [
+                {
+                  "targetContentType": "text"
+                }
+              ],
               "telegram": true
             }
+          },
+          {
+            "$ref": "#/components/schemas/UpdateAttachmentContent",
+            "x-photon-platforms": {}
+          },
+          {
+            "$ref": "#/components/schemas/UpdateVoiceContent",
+            "x-photon-platforms": {}
           },
           {
             "$ref": "#/components/schemas/SendAppContent",
@@ -48415,7 +48846,12 @@
           {
             "$ref": "#/components/schemas/UpdatePollContent",
             "x-photon-platforms": {
-              "imessage": "Adds choices. Existing choices keep their IDs, order and text."
+              "imessage": [
+                {
+                  "note": "Adds choices. Existing choices keep their IDs, order and text.",
+                  "targetContentType": "poll"
+                }
+              ]
             }
           },
           {
@@ -50542,6 +50978,58 @@
             "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
           }
         ]
+      },
+      "UpdateTextContent": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "const": "text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "type": "object"
+      },
+      "UpdateVoiceContent": {
+        "additionalProperties": false,
+        "properties": {
+          "attachmentId": {
+            "$ref": "#/components/schemas/AttachmentId"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/UpdateVoiceContentMetadata"
+          },
+          "type": {
+            "const": "voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "attachmentId"
+        ],
+        "type": "object"
+      },
+      "UpdateVoiceContentMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "caption": {
+            "$ref": "#/components/schemas/UpdateCaption",
+            "x-photon-platforms": {}
+          }
+        },
+        "type": "object"
       },
       "UpdateVoiceProfileConflictProblem": {
         "oneOf": [
@@ -121793,7 +122281,7 @@
     },
     "/v1/projects/{projectId}": {
       "delete": {
-        "description": "Starts deletion of the identified project using a credential authorized for project management. Inspect the documented response and use getProjectClosureStatus with the organization and project identifiers to read closure progress. A project API key is not an accepted credential for this operation.",
+        "description": "Deletes the identified project using a credential authorized for project management, and returns no body. The project is unavailable as soon as this succeeds, and deleting it again also succeeds. Cleanup of what the project used continues afterwards; use getProjectClosureStatus with the organization and project identifiers to read its progress. A project API key is not an accepted credential for this operation.",
         "operationId": "deleteProject",
         "parameters": [
           {
@@ -121816,15 +122304,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Project"
-                }
-              }
-            },
-            "description": "The deleted project tombstone.",
+          "204": {
+            "description": "The project is deleted.",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -144998,6 +145479,11 @@
               "lineType": "dedicated",
               "note": "Can start a conversation. Your project must own the line.",
               "spaceKind": "direct"
+            },
+            {
+              "lineType": "dedicated",
+              "note": "Text only, to a group Space that lists the line; WhatsApp refuses a group the line has left. Your project must own the line.",
+              "spaceKind": "group"
             }
           ],
           "whatsapp_business": [
@@ -157877,7 +158363,7 @@
                 }
               }
             },
-            "description": "PROJECT_INITIALIZING: Project Initializing; PROJECT_CLOSING: Project Is Closing; IMESSAGE_MODE_DEDICATED: iMessage Mode Is Dedicated; SHARED_LINE_CAP_EXCEEDED: Shared Line Cap Exceeded; ASSIGNMENT_EXISTS: Assignment Exists; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "description": "PROJECT_INITIALIZING: Project Initializing; PROJECT_CLOSING: Project Is Closing; IMESSAGE_MODE_DEDICATED: iMessage Mode Is Dedicated; SHARED_LINE_CAP_EXCEEDED: Shared Line Cap Exceeded; SHARED_LINE_HANDLE_LIMIT_REACHED: Shared Line Limit Reached for Handle; ASSIGNMENT_EXISTS: Assignment Exists; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -160776,6 +161262,1161 @@
         "x-required-permissions": [
           "platforms:write"
         ]
+      }
+    },
+    "/v1/projects/{projectId}/platforms/imessage/fallback-message": {
+      "get": {
+        "description": "Reads the project's fallback message: what its dedicated lines reply to people who text them by SMS while the number cannot use iMessage, such as during a number migration, and whether they do. Whatever the setting, a line replies only while its `detail.imessageHealth.imessageOnPhoneNumber.status` is `unavailable`. Shared lines have none. Off with no message until set. The fallback message is offered only to organizations Photon has enabled for it; for any other organization this answers 403 IMESSAGE_FALLBACK_MESSAGE_NOT_AVAILABLE. Requires platforms:read bound to the path project.",
+        "operationId": "getImessageFallbackMessage",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImessageFallbackMessage"
+                }
+              }
+            },
+            "description": "The project's fallback message.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "ETag": {
+                "description": "Hash of this representation, set by the framework when the response is not `no-store`, has no `Content-Encoding`, has an eligible content type and fits the size limit. Send it in If-None-Match to get 304 when the representation is unchanged.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. Sent only when If-None-Match matches the ETag of an earlier 200 response for the same representation; no body.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "ETag": {
+                "description": "Hash of this representation, set by the framework when the response is not `no-store`, has no `Content-Encoding`, has an eligible content type and fits the size limit. Send it in If-None-Match to get 304 when the representation is unchanged.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetImessageFallbackMessageForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; IMESSAGE_FALLBACK_MESSAGE_NOT_AVAILABLE: iMessage Fallback Message Not Available\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetImessageFallbackMessageInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamFailureProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetImessageFallbackMessageGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:read"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:read"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:read"
+            ]
+          }
+        ],
+        "summary": "Get iMessage fallback message",
+        "tags": [
+          "iMessage"
+        ],
+        "x-photon-behavior": {
+          "destructive": false,
+          "idempotent": true,
+          "openWorld": false,
+          "readOnly": true
+        }
+      },
+      "put": {
+        "description": "Replaces the project's fallback message, which every dedicated line of the project uses. Turning it on needs a message; turning it off keeps the message you send, and `null` removes it. Each line picks up its setting on its own schedule, so a change takes effect within minutes rather than at once. Writing the current value changes nothing, so a repeated request needs no Idempotency-Key. The fallback message is offered only to organizations Photon has enabled for it; for any other organization this answers 403 IMESSAGE_FALLBACK_MESSAGE_NOT_AVAILABLE. Requires platforms:write bound to the path project.",
+        "operationId": "setImessageFallbackMessage",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetImessageFallbackMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImessageFallbackMessage"
+                }
+              }
+            },
+            "description": "The project's fallback message.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetImessageFallbackMessageForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; IMESSAGE_FALLBACK_MESSAGE_NOT_AVAILABLE: iMessage Fallback Message Not Available\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetImessageFallbackMessageInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamFailureProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetImessageFallbackMessageGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:write"
+            ]
+          }
+        ],
+        "summary": "Set iMessage fallback message",
+        "tags": [
+          "iMessage"
+        ],
+        "x-photon-behavior": {
+          "destructive": true,
+          "idempotent": true,
+          "openWorld": false,
+          "readOnly": false
+        }
       }
     },
     "/v1/projects/{projectId}/platforms/imessage/profile-sharing": {
@@ -174859,7 +176500,7 @@
         ]
       },
       "post": {
-        "description": "Creates a direction-neutral additional Voice profile. The project default must already exist. Requires platforms:write bound to the path project.",
+        "description": "Creates a direction-neutral additional Voice profile. The project default must already exist. Idempotency-Key is optional and retained for 24 hours from completion: a retry with the same key and body returns the profile it created without creating another (404 VOICE_PROFILE_NOT_FOUND once that profile is deleted), and the same key with a different body answers 422 IDEMPOTENCY_KEY_REUSED. Requires platforms:write bound to the path project.",
         "operationId": "createVoiceProfile",
         "parameters": [
           {
@@ -174869,6 +176510,18 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "Identifies one logical mutation across retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[\\x21-\\x7e]{1,255}$",
+              "type": "string"
             }
           },
           {
@@ -174905,6 +176558,9 @@
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
               },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              },
               "Link": {
                 "$ref": "#/components/headers/Link"
               },
@@ -174938,11 +176594,11 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                  "$ref": "#/components/schemas/CreateVoiceProfileBadRequestProblem"
                 }
               }
             },
-            "description": "INVALID_API_VERSION: Invalid API Version",
+            "description": "INVALID_API_VERSION: Invalid API Version; IDEMPOTENCY_KEY_INVALID: Idempotency Key Invalid",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -175081,6 +176737,42 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileNotFoundProblem"
+                }
+              }
+            },
+            "description": "VOICE_PROFILE_NOT_FOUND: Voice Profile Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -175089,7 +176781,7 @@
                 }
               }
             },
-            "description": "PROJECT_CLOSING: Project Is Closing; VOICE_DEFAULT_PROFILE_REQUIRED: Voice Default Profile Required",
+            "description": "PROJECT_CLOSING: Project Is Closing; VOICE_DEFAULT_PROFILE_REQUIRED: Voice Default Profile Required; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -175157,11 +176849,11 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                  "$ref": "#/components/schemas/CreateVoiceProfileUnprocessableEntityProblem"
                 }
               }
             },
-            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "description": "VALIDATION_FAILED: Request Validation Failed; IDEMPOTENCY_KEY_REUSED: Idempotency Key Reused",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -175328,11 +177020,11 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                  "$ref": "#/components/schemas/CreateVoiceProfileServiceUnavailableProblem"
                 }
               }
             },
-            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable; IDEMPOTENCY_UNAVAILABLE: Idempotency Unavailable\n\nUPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
             "headers": {
               "Deprecation": {
                 "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
@@ -188014,7 +189706,7 @@
                 }
               }
             },
-            "description": "PROJECT_INITIALIZING: Project Initializing; PROJECT_CLOSING: Project Is Closing; WHATSAPP_MODE_DEDICATED: WhatsApp Mode Is Dedicated; SHARED_LINE_CAP_EXCEEDED: Shared Line Cap Exceeded; ASSIGNMENT_EXISTS: Assignment Exists; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "description": "PROJECT_INITIALIZING: Project Initializing; PROJECT_CLOSING: Project Is Closing; WHATSAPP_MODE_DEDICATED: WhatsApp Mode Is Dedicated; SHARED_LINE_CAP_EXCEEDED: Shared Line Cap Exceeded; SHARED_LINE_HANDLE_LIMIT_REACHED: Shared Line Limit Reached for Handle; ASSIGNMENT_EXISTS: Assignment Exists; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"

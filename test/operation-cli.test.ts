@@ -19,7 +19,6 @@ import type {
   CreateOrganizationInvitationOutput,
   CreateProjectApiKeyOutput,
   CreateSharedLineAssignmentOutput,
-  DeleteProjectOutput,
   GetAccountOutput,
   GetAgentProfileOutput,
   GetOperationOutput,
@@ -125,7 +124,6 @@ const projectFixture = {
     lastName: null
   },
   createdAt: timestamp,
-  deletedAt: null,
   managedBy: null,
   name: 'Alpha',
   organizationId: 'pho_org_00000000000000000000000001',
@@ -430,7 +428,7 @@ const interruptedPollClock = (): PollClock => ({
   wallNow: () => TEST_NOW
 })
 
-const failsOnceThen = (response: object) =>
+const failsOnceThen = (response: object | undefined) =>
   vi.fn().mockRejectedValueOnce(unavailable()).mockResolvedValue(response)
 
 type ReplayCall = ReturnType<typeof failsOnceThen>
@@ -3855,10 +3853,12 @@ describe('recoverable operation CLI', () => {
         '--yes'
       ],
       kind: 'project.delete',
-      response: {
-        ...newerProject,
-        deletedAt: timestamp
-      } satisfies Declared<DeleteProjectOutput>,
+      // DELETE answers 204 with no body; the command prints this instead.
+      prints: {
+        deleted: true,
+        projectId: 'pho_prj_00000000000000000000000001'
+      },
+      response: undefined,
       scopes: (call: ReplayCall) => ({
         projectScope: asProjectScope({
           delete: call,
@@ -4184,10 +4184,11 @@ describe('recoverable operation CLI', () => {
     }
   ])(
     'replays $kind with the response the command prints',
-    async ({ args, kind, response, scopes, setUp }) => {
+    async ({ args, kind, prints, response, scopes, setUp }) => {
       const authenticated = await createAuthenticatedConfig()
       await setUp?.(authenticated.configDirectory)
       const call = failsOnceThen(response)
+      const printed = prints ?? response
       const { projectScope, ...overrides } = scopes(call)
       const invoke = cliInvoker(
         authenticated.configDirectory,
@@ -4210,9 +4211,9 @@ describe('recoverable operation CLI', () => {
           operationId: failedOperationId(failed.stdout),
           status: 'resolved'
         },
-        result: response
+        result: printed
       })
-      expect(JSON.parse(direct.stdout)).toEqual(response)
+      expect(JSON.parse(direct.stdout)).toEqual(printed)
       expect(call).toHaveBeenCalledTimes(3)
       await authenticated.remove()
     }

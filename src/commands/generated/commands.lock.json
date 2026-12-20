@@ -466,6 +466,16 @@
       "event-type"
     ]
   },
+  "getImessageFallbackMessage": {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "fallback-message",
+      "view"
+    ],
+    "flags": []
+  },
   "getImessageProfileSharing": {
     "command": [
       "project",
@@ -1268,6 +1278,23 @@
       "space-id",
       "telegram",
       "wait",
+      "yes"
+    ]
+  },
+  "setImessageFallbackMessage": {
+    "command": [
+      "project",
+      "platform",
+      "imessage",
+      "fallback-message",
+      "set"
+    ],
+    "flags": [
+      "clear-message",
+      "enabled",
+      "input",
+      "message",
+      "no-enabled",
       "yes"
     ]
   },

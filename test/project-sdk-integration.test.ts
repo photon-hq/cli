@@ -10,7 +10,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type {
   CreateAgentProfileAvatarUploadOutput,
-  DeleteProjectOutput,
   DeviceTokenOutput,
   GetOperationOutput,
   GetProjectBillingOperationOutput,
@@ -164,7 +163,6 @@ const declaredProject = (projectId: string, name = projectId) =>
       lastName: null
     },
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name,
     organizationId: 'pho_org_00000000000000000000000001',
@@ -377,10 +375,8 @@ describe('generated project SDK integration', () => {
         url.pathname === '/v1/projects/pho_prj_00000000000000000000000001' &&
         method === 'DELETE'
       ) {
-        writeJson(response, {
-          ...project('pho_prj_00000000000000000000000001'),
-          deletedAt: timestamp
-        } satisfies Declared<DeleteProjectOutput>)
+        response.writeHead(204)
+        response.end()
         return
       }
       if (
@@ -994,8 +990,8 @@ describe('generated project SDK integration', () => {
         '--yes'
       ])
     ).resolves.toEqual({
-      ...project('pho_prj_00000000000000000000000001'),
-      deletedAt: timestamp
+      deleted: true,
+      projectId: 'pho_prj_00000000000000000000000001'
     })
 
     const listRequests = captured.filter(

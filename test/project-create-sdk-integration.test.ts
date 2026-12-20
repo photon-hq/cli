@@ -33,7 +33,6 @@ const project = (billingInitialization: BillingInitialization) =>
     },
     billingInitialization,
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name: 'Alpha Project',
     organizationId: ORGANIZATION_ID,

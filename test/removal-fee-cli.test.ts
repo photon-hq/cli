@@ -45,7 +45,6 @@ const projectFixture = {
     lastName: 'Agent'
   },
   createdAt: TIMESTAMP,
-  deletedAt: null,
   flags: ['beta'],
   managedBy: null,
   name: 'Alpha Project',
@@ -184,9 +183,7 @@ const createScope = (options: {
     pageIndex += 1
     return Promise.resolve(page)
   })
-  const deleteProject = vi.fn(() =>
-    Promise.resolve({ ...projectFixture, deletedAt: TIMESTAMP })
-  )
+  const deleteProject = vi.fn(() => Promise.resolve(undefined))
   const changePlan = vi.fn(() => Promise.resolve(billingOperation))
   const previewProjectBillingChange = vi.fn(() =>
     Promise.resolve(
