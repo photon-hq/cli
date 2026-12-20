@@ -119,7 +119,6 @@ const fakeApi = async (total: number): Promise<FakeApi> => {
           lastName: null
         },
         createdAt: timestamp,
-        deletedAt: null,
         managedBy: null,
         name: 'Alpha',
         organizationId,

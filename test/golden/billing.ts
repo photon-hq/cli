@@ -90,7 +90,6 @@ const project = {
   },
   billingInitialization: 'completed',
   createdAt,
-  deletedAt: null,
   managedBy: null,
   name: 'Acme Support',
   organizationId: ORGANIZATION_ID,

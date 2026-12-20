@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest'
 import type {
   CreateOrganizationInvitationOutput,
   CreateWebhookDestinationOutput,
-  DeleteProjectOutput,
   GetProjectOutput,
   ListOrganizationsOutput,
   RevokeProjectApiKeyOutput
@@ -32,7 +31,6 @@ const project = {
     lastName: null
   },
   createdAt: timestamp,
-  deletedAt: null,
   managedBy: null,
   name: 'Support line',
   organizationId: 'pho_org_00000000000000000000000001',
@@ -75,10 +73,8 @@ const invitation = (organizationId: string) =>
 // A fake Photon API: each route answers one fixed response.
 const ROUTES: Record<string, { body: unknown; status?: number }> = {
   'DELETE /v1/projects/pho_prj_00000000000000000000000001': {
-    body: {
-      ...project,
-      deletedAt: timestamp
-    } satisfies Declared<DeleteProjectOutput>
+    body: null,
+    status: 204
   },
   [`DELETE /v1/projects/pho_prj_00000000000000000000000001/api-keys/${apiKeyId}`]:
     {
@@ -146,9 +142,14 @@ const invoker =
       const route = `${request.method} ${new URL(request.url).pathname}`
       events.push(`request ${route}`)
       const response = ROUTES[route]
+      if (response === undefined) {
+        return Promise.resolve(
+          Response.json({ code: 'NOT_FOUND' }, { status: 404 })
+        )
+      }
       return Promise.resolve(
-        response === undefined
-          ? Response.json({ code: 'NOT_FOUND' }, { status: 404 })
+        response.status === 204
+          ? new Response(null, { status: 204 })
           : Response.json(response.body, { status: response.status ?? 200 })
       )
     }

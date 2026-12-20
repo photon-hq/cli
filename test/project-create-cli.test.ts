@@ -50,7 +50,6 @@ const project = (billingInitialization: BillingInitialization) =>
     },
     billingInitialization,
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name: 'Acme Support',
     organizationId: TEST_ORGANIZATION_ID,

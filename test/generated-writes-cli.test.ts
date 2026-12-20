@@ -365,7 +365,6 @@ const projectRead = {
         },
         billingInitialization: 'completed',
         createdAt: timestamp,
-        deletedAt: null,
         managedBy: null,
         name: 'Acme Support',
         organizationId,

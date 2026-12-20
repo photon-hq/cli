@@ -40,7 +40,6 @@ const projectResource = (projectId: string) =>
       lastName: null
     },
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name: `Project ${projectId.slice(-1)}`,
     organizationId: ORGANIZATION_ID,

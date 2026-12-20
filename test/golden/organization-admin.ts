@@ -59,6 +59,7 @@ import {
   type Declared,
   type GoldenCase,
   printsResponse,
+  SSO_SUBSCRIPTION_FAILURE_DETAIL,
   STORAGE_ORIGIN,
   withNewField
 } from './support.ts'
@@ -162,6 +163,7 @@ const subscription = (
   currency: 'usd',
   currentPeriodEnd: periodEnd,
   failureCode: null,
+  ...SSO_SUBSCRIPTION_FAILURE_DETAIL,
   firstChargeAt: null,
   interval: 'monthly',
   nextRenewalAt: periodEnd,

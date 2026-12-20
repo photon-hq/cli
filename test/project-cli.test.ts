@@ -8,7 +8,6 @@ import type {
   CommitAgentProfileAvatarOutput,
   CountProjectsOutput,
   CreateAgentProfileAvatarUploadOutput,
-  DeleteProjectOutput,
   GetAgentProfileOutput,
   GetOperationOutput,
   GetProjectBillingOperationOutput,
@@ -71,7 +70,6 @@ const projectFixture = (projectId: string, name: string) =>
       lastName: 'Agent'
     },
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name,
     organizationId: 'pho_org_00000000000000000000000001',
@@ -498,15 +496,7 @@ const createScope = () => {
         Promise.resolve(planChangePreviewFixture('period_end', []))
       )
     },
-    delete: vi.fn(() =>
-      Promise.resolve({
-        ...projectFixture(
-          'pho_prj_00000000000000000000000001',
-          'Alpha Project'
-        ),
-        deletedAt: timestamp
-      } satisfies Declared<DeleteProjectOutput>)
-    ),
+    delete: vi.fn(() => Promise.resolve(undefined)),
     get,
     platforms: {
       cancelOperation: vi.fn((input: { path: { operationId: string } }) =>
@@ -1264,7 +1254,7 @@ describe('project CLI command tree', () => {
     await expect(
       run(['project', 'delete', 'pho_prj_00000000000000000000000001', '--yes'])
     ).resolves.toMatchObject({
-      deletedAt: timestamp,
+      deleted: true,
       projectId: 'pho_prj_00000000000000000000000001'
     })
     // Deleting pho_prj_00000000000000000000000001 clears the active project, so unlink has nothing left to remove.
@@ -2309,7 +2299,7 @@ describe('project CLI command tree', () => {
     )
 
     expect(JSON.parse(deleteStdout.value())).toMatchObject({
-      deletedAt: timestamp,
+      deleted: true,
       projectId: 'pho_prj_00000000000000000000000001'
     })
     expect(deleteStderr.value()).toContain(
@@ -2560,7 +2550,7 @@ describe('project CLI command tree', () => {
       expect(result.deletes).toEqual(['pho_prj_00000000000000000000000001'])
       expect(result.exitCodes).toEqual([])
       expect(JSON.parse(result.stdout)).toMatchObject({
-        deletedAt: timestamp,
+        deleted: true,
         projectId: 'pho_prj_00000000000000000000000001'
       })
     }

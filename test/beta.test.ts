@@ -125,6 +125,8 @@ const BETA_COMMANDS = [
   'project platform email view',
   'project platform filtered-otp count',
   'project platform filtered-otp list',
+  'project platform imessage fallback-message set',
+  'project platform imessage fallback-message view',
   'project platform imessage profile-sharing set',
   'project platform imessage profile-sharing view',
   'project platform imessage release',

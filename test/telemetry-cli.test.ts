@@ -55,7 +55,6 @@ const project = {
     lastName: null
   },
   createdAt: timestamp,
-  deletedAt: null,
   managedBy: null,
   name: 'Alpha Project',
   organizationId: TEST_ORGANIZATION_ID,

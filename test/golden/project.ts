@@ -11,8 +11,6 @@ import {
   CreateProjectApiKeyOutputSchema,
   type CreateProjectOutput,
   CreateProjectOutputSchema,
-  type DeleteProjectOutput,
-  DeleteProjectOutputSchema,
   type GetAgentProfileOutput,
   GetAgentProfileOutputSchema,
   type GetProjectApiKeyOutput,
@@ -79,7 +77,6 @@ const project = {
   agentProfile: withNewField(agentProfile),
   billingInitialization: 'completed',
   createdAt,
-  deletedAt: null,
   managedBy: null,
   name: 'Acme Support',
   organizationId: ORGANIZATION_ID,
@@ -179,10 +176,11 @@ const updatedProject = withNewField({
   name: 'Acme Helpdesk'
 } satisfies Declared<UpdateProjectOutput>)
 
-const deletedProject = withNewField({
-  ...project,
-  deletedAt: updatedAt
-} satisfies Declared<DeleteProjectOutput>)
+// DELETE answers 204 with no body (ENG-6328), so the command prints this.
+const DeletedProjectSchema = z.strictObject({
+  deleted: z.literal(true),
+  projectId: z.string()
+})
 
 const editedProfile = withNewField({
   ...agentProfile,
@@ -489,12 +487,18 @@ export const PROJECT_GOLDENS: readonly GoldenCase[] = [
   {
     args: [PROJECT_ID, '--yes'],
     command: 'project delete',
-    document: deletedProject,
+    document: { deleted: true, projectId: PROJECT_ID },
     routes: [
-      { body: viewedProject, method: 'GET', path: PROJECT_PATH },
-      { body: deletedProject, method: 'DELETE', path: PROJECT_PATH }
+      {
+        body: viewedProject,
+        method: 'GET',
+        path: PROJECT_PATH,
+        planted: { ...viewedProject, name: `a${PLANTED}${project.name}` },
+        plantedOn: 'stdout'
+      },
+      { method: 'DELETE', path: PROJECT_PATH, status: 204 }
     ],
-    schema: DeleteProjectOutputSchema,
+    schema: DeletedProjectSchema,
     shows: `Deleted project ${project.name}.`
   },
   {

@@ -165,6 +165,8 @@ export const NAME_TABLE: NameTable = {
       'View email sending limits and pauses',
     'project platform filtered-otp':
       'See the verification codes Photon kept from dedicated lines',
+    'project platform imessage fallback-message':
+      "View and set the SMS reply for when a line can't use iMessage",
     'project platform imessage profile-sharing':
       'View and set automatic iMessage contact profile sharing',
     'project platform resource': 'Inspect one platform resource',
@@ -370,6 +372,12 @@ export const NAME_TABLE: NameTable = {
     getEventTypeSchema: {
       command: ['event-type', 'schema'],
       kind: 'generated'
+    },
+    // Photon answers only for organizations it offers the setting to, and
+    // the production test's organization may not be one.
+    getImessageFallbackMessage: {
+      kind: 'generated',
+      needs: 'an organization Photon offers the iMessage fallback message to'
     },
     getImessageProfileSharing: { kind: 'generated' },
     getMessage: {
@@ -728,6 +736,25 @@ export const NAME_TABLE: NameTable = {
         '$ project message send --to +14155550123 --platform sms --sender-id <agent-user-id> --text "Hello"',
         "# What each channel costs is in send's help:",
         '$ project message send --help'
+      ],
+      kind: 'generated'
+    },
+    // A PUT asks only when the name table marks it. This one replaces what
+    // every dedicated line of the project replies over SMS to the people who
+    // text it, and Photon keeps no copy of the message it replaces, so that
+    // message can't be put back: it asks first, as the contract marks it
+    // destructive.
+    setImessageFallbackMessage: {
+      command: ['project', 'platform', 'imessage', 'fallback-message', 'set'],
+      confirm: true,
+      consequence: 'Every dedicated line in the project uses it.',
+      examples: [
+        "# The project's dedicated lines reply over SMS while their number can't use iMessage:",
+        '$ project platform imessage fallback-message set --enabled --message "Thanks for your message. We\'re moving this number and will reply soon."',
+        '# They stop replying, and keep the message, which set sends again:',
+        '$ project platform imessage fallback-message set --no-enabled --message "Thanks for your message. We\'re moving this number and will reply soon."',
+        '# They stop replying, and the message is removed:',
+        '$ project platform imessage fallback-message set --no-enabled --clear-message'
       ],
       kind: 'generated'
     },

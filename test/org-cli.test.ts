@@ -124,7 +124,6 @@ const projectFixture = (projectId: string) =>
       lastName: null
     },
     createdAt: timestamp,
-    deletedAt: null,
     managedBy: null,
     name: projectId,
     organizationId: 'pho_org_00000000000000000000000001',

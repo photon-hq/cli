@@ -2680,13 +2680,13 @@ export class OperationService {
           projectChangesOf(intent)
         )
       case 'project.delete': {
-        const project = await this.#projects.delete(intent.projectId)
+        await this.#projects.delete(intent.projectId)
         await this.#projectContext.clearIfActive(intent.projectId).catch(() => {
           this.#warning(
             'The project was deleted, but Photon could not remove the .photon/project.json that names it.'
           )
         })
-        return project
+        return { deleted: true, projectId: intent.projectId }
       }
       default:
         return

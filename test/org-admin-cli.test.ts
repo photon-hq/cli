@@ -21,7 +21,10 @@ import type { ReadableInput } from '../src/core/input.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
-import type { Declared } from './golden/support.ts'
+import {
+  type Declared,
+  SSO_SUBSCRIPTION_FAILURE_DETAIL
+} from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectScope,
@@ -57,6 +60,7 @@ const subscription = (fields: Partial<Subscription> = {}): Subscription => ({
   currency: 'usd',
   currentPeriodEnd: periodEnd,
   failureCode: null,
+  ...SSO_SUBSCRIPTION_FAILURE_DETAIL,
   firstChargeAt: null,
   interval: 'monthly',
   nextRenewalAt: periodEnd,

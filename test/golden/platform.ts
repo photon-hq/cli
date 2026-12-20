@@ -4,6 +4,8 @@ import {
   CancelOperationOutputSchema,
   type CreateSharedLineAssignmentOutput,
   CreateSharedLineAssignmentOutputSchema,
+  type GetImessageFallbackMessageOutput,
+  GetImessageFallbackMessageOutputSchema,
   type GetImessageProfileSharingOutput,
   GetImessageProfileSharingOutputSchema,
   type GetOperationOutput,
@@ -20,6 +22,7 @@ import {
   ListSharedLineAssignmentsOutputSchema,
   type ReleaseSharedLineAssignmentOutput,
   ReleaseSharedLineAssignmentOutputSchema,
+  SetImessageFallbackMessageOutputSchema,
   SetImessageProfileSharingOutputSchema
 } from '#sdk-operations'
 import { selectEmailDomainOperationDetail } from '../../src/project/email-domain.ts'
@@ -183,6 +186,13 @@ const profileSharing = withNewField({
   automatic: true
 }) satisfies Declared<GetImessageProfileSharingOutput>
 
+const fallbackMessage = withNewField({
+  enabled: false,
+  message:
+    "Thanks for your message. We're moving this number and will reply soon.",
+  updatedAt: createdAt
+}) satisfies Declared<GetImessageFallbackMessageOutput>
+
 const assignment = {
   assignedPhoneNumber: '+14155550124',
   createdAt,
@@ -287,6 +297,37 @@ export const PLATFORM_GOLDENS: readonly GoldenCase[] = [
     schema: GetProjectImessagePlatformOutputSchema,
     shows: 'shared',
     showsNoApiText: true
+  }),
+  printsResponse({
+    args: PROJECT,
+    command: 'project platform imessage fallback-message view',
+    route: {
+      body: fallbackMessage,
+      method: 'GET',
+      path: `${PLATFORMS}/imessage/fallback-message`
+    },
+    schema: GetImessageFallbackMessageOutputSchema,
+    shows: 'moving this number'
+  }),
+  // Writing the value the project has changes nothing, so the PUT takes no
+  // Idempotency-Key. It asks first, so the golden run confirms with --yes.
+  printsResponse({
+    args: [
+      '--no-enabled',
+      '--message',
+      fallbackMessage.message,
+      ...PROJECT,
+      '--yes'
+    ],
+    command: 'project platform imessage fallback-message set',
+    route: {
+      body: fallbackMessage,
+      method: 'PUT',
+      path: `${PLATFORMS}/imessage/fallback-message`,
+      requestBody: { enabled: false, message: fallbackMessage.message }
+    },
+    schema: SetImessageFallbackMessageOutputSchema,
+    shows: 'moving this number'
   }),
   printsResponse({
     args: PROJECT,

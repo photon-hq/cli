@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.11.0 (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** follow public API 0.16.0, with the Project without deletedAt and the 204 project delete (ENG-6328)
+
+### Features
+
+* **cli:** add commands for the two iMessage fallback message operations @photon-ai/api 0.16.0 added (ENG-8621)
+
+
+### Bug Fixes
+
+* **cli:** follow public API 0.16.0, with the Project without deletedAt and the 204 project delete (ENG-6328)
+
 ## 3.10.0 (2026-12-18)
 
 
