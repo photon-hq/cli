@@ -4278,6 +4278,7 @@
           "payment_declined",
           "payment_method_expired",
           "payment_method_invalid",
+          "payment_method_not_accepted",
           "payment_timeout",
           "plan_activation_timeout",
           "plan_not_found",
@@ -4306,6 +4307,7 @@
           "payment_declined": "The payment was declined and Photon cannot disclose further details.",
           "payment_method_expired": "The payment method on file has expired.",
           "payment_method_invalid": "The issuer rejected the payment method details, or it cannot be used for this charge.",
+          "payment_method_not_accepted": "The card on file can't pay for purchases: it failed its security code check. Add another card.",
           "payment_timeout": "The payment did not complete in time.",
           "plan_activation_timeout": "The paid plan did not activate in time.",
           "plan_not_found": "No plan has this code.",
@@ -5552,6 +5554,7 @@
       "BillingPurchaseIneligibilityReason": {
         "enum": [
           "payment_method_required",
+          "payment_method_not_accepted",
           "billing_not_ready",
           "billing_restricted"
         ],
@@ -5559,6 +5562,7 @@
         "x-enumDescriptions": {
           "billing_not_ready": "Organization billing is still initializing; retry shortly.",
           "billing_restricted": "Paid purchases are paused while the organization has overdue or disputed charges.",
+          "payment_method_not_accepted": "The card on file can't pay for purchases: it failed its security code check. Add another card.",
           "payment_method_required": "A card must be added on file before purchasing."
         }
       },
@@ -7789,6 +7793,88 @@
           },
           {
             "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+          }
+        ]
+      },
+      "CommitWhatsappLineProfilePictureBadGatewayProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UpstreamFailureProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileNotAppliedProblem"
+          }
+        ]
+      },
+      "CommitWhatsappLineProfilePictureConflictProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProjectClosingProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileChangeInProgressProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileNotCustomProblem"
+          }
+        ]
+      },
+      "CommitWhatsappLineProfilePictureForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ResourceMismatchProblem"
+          }
+        ]
+      },
+      "CommitWhatsappLineProfilePictureGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "CommitWhatsappLineProfilePictureInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
+      "CommitWhatsappLineProfilePictureRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "uploadId": {
+            "description": "The `uploadId` the upload request returned, `pho_upl_…`, after the file was sent to its `uploadUrl`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uploadId"
+        ],
+        "type": "object"
+      },
+      "CommitWhatsappLineProfilePictureUnprocessableEntityProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ValidationFailedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfilePictureInvalidProblem"
           }
         ]
       },
@@ -12151,6 +12237,54 @@
             "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
           }
         ]
+      },
+      "CreateWhatsappLineProfilePictureUploadForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ResourceMismatchProblem"
+          }
+        ]
+      },
+      "CreateWhatsappLineProfilePictureUploadGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "CreateWhatsappLineProfilePictureUploadInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
+      "CreateWhatsappLineProfilePictureUploadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contentType": {
+            "$ref": "#/components/schemas/WhatsappLineProfilePictureContentType"
+          }
+        },
+        "required": [
+          "contentType"
+        ],
+        "type": "object"
       },
       "CreateWhatsappSharedLineAssignmentBadRequestProblem": {
         "oneOf": [
@@ -22831,6 +22965,12 @@
               "null"
             ]
           },
+          "failureDetail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "firstChargeAt": {
             "anyOf": [
               {
@@ -22872,6 +23012,7 @@
           "currency",
           "currentPeriodEnd",
           "failureCode",
+          "failureDetail",
           "firstChargeAt",
           "interval",
           "nextRenewalAt",
@@ -23558,6 +23699,78 @@
           },
           {
             "$ref": "#/components/schemas/WhatsappVerificationWindowExpiredProblem"
+          }
+        ]
+      },
+      "GetWhatsappLineProfileForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ResourceMismatchProblem"
+          }
+        ]
+      },
+      "GetWhatsappLineProfileGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "GetWhatsappLineProfileInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
+      "GetWhatsappLineProfilePictureForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ResourceMismatchProblem"
+          }
+        ]
+      },
+      "GetWhatsappLineProfilePictureGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "GetWhatsappLineProfilePictureInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
           }
         ]
       },
@@ -38642,6 +38855,62 @@
           }
         ]
       },
+      "RemoveWhatsappLineProfilePictureBadGatewayProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UpstreamFailureProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileNotAppliedProblem"
+          }
+        ]
+      },
+      "RemoveWhatsappLineProfilePictureConflictProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProjectClosingProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileChangeInProgressProblem"
+          }
+        ]
+      },
+      "RemoveWhatsappLineProfilePictureForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ResourceMismatchProblem"
+          }
+        ]
+      },
+      "RemoveWhatsappLineProfilePictureGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "RemoveWhatsappLineProfilePictureInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
       "RequestTimeoutProblem": {
         "additionalProperties": {
           "$ref": "#/components/schemas/JsonValue"
@@ -40929,7 +41198,7 @@
       },
       "SendAttachmentCaption": {
         "additionalProperties": false,
-        "description": "Text shown with the attachment. Accepted on: telegram.",
+        "description": "Text shown with the attachment. Accepted on: whatsapp, telegram.",
         "properties": {
           "format": {
             "minLength": 1,
@@ -41040,7 +41309,13 @@
               "email": "Use an uploaded attachment. For a body plus files use group. The serialized content JSON, including attachment references, can be up to 32 KiB (32,768 bytes) in UTF-8, or 32,767 bytes with an xml body. The entire MIME-encoded email, including attachments, can be up to 10 MiB.",
               "imessage": "Up to 100,000,000 bytes.",
               "sms": "Eligible files via MMS.",
-              "telegram": "Optional caption and file presentation."
+              "telegram": "Optional caption and file presentation.",
+              "whatsapp": [
+                {
+                  "note": "One file, with an optional caption of up to 1,024 characters. image/jpeg and image/png are sent as images (up to 5 MiB); video/mp4 and video/3gpp as video (up to 16 MiB); audio/aac, audio/amr, audio/mp4, audio/mpeg and audio/ogg as audio files (up to 16 MiB), which take no caption; any other type as a document (up to 100 MiB). The 1,024-character limit applies to the caption as written, and again to the text WhatsApp receives after Markdown is converted to WhatsApp formatting, so a Markdown caption near the limit is refused when conversion adds characters. A JPEG or PNG image over 5 MiB is refused, not sent as a document.",
+                  "spaceKind": "direct"
+                }
+              ]
             }
           },
           {
@@ -41048,7 +41323,13 @@
             "x-photon-platforms": {
               "imessage": "AAC in M4A up to 100,000,000 bytes. A voice Message can't be sent as a reply, but you can reply or react to one.",
               "sms": "Converted to an MMS attachment.",
-              "telegram": "Voice note without a caption on send."
+              "telegram": "Voice note without a caption on send.",
+              "whatsapp": [
+                {
+                  "note": "A push-to-talk voice note: audio/ogg encoded with Opus, up to 16 MiB, sent unchanged. No caption.",
+                  "spaceKind": "direct"
+                }
+              ]
             }
           },
           {
@@ -42835,6 +43116,127 @@
           "canonical": "#/components/schemas/BillingContact",
           "role": "replace"
         }
+      },
+      "SetWhatsappLineProfileBadGatewayProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UpstreamFailureProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileNotAppliedProblem"
+          }
+        ]
+      },
+      "SetWhatsappLineProfileConflictProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProjectClosingProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileChangeInProgressProblem"
+          }
+        ]
+      },
+      "SetWhatsappLineProfileCustomRequest": {
+        "additionalProperties": false,
+        "description": "Shows the line's own name. Entering custom mode starts without a picture; staying in custom mode keeps it.",
+        "properties": {
+          "mode": {
+            "const": "custom",
+            "description": "Shows the line's own name and picture.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name people see for the line: 1 to 25 characters after trimming, the limit WhatsApp gives for a profile name, without control or format characters.",
+            "maxLength": 25,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SetWhatsappLineProfileForbiddenProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ForbiddenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientScopeProblem"
+          },
+          {
+            "$ref": "#/components/schemas/OrganizationSsoRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ResourceMismatchProblem"
+          }
+        ]
+      },
+      "SetWhatsappLineProfileGatewayTimeoutProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestTimeoutProblem"
+          },
+          {
+            "$ref": "#/components/schemas/UpstreamTimeoutProblem"
+          }
+        ]
+      },
+      "SetWhatsappLineProfileInternalServerErrorProblem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InternalErrorProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidAuthContextProblem"
+          }
+        ]
+      },
+      "SetWhatsappLineProfileNoneRequest": {
+        "additionalProperties": false,
+        "description": "The line shows nothing of the project: its own phone number as its name, and no photo.",
+        "properties": {
+          "mode": {
+            "const": "none",
+            "description": "Shows the line's phone number and no photo.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "SetWhatsappLineProfileProjectRequest": {
+        "additionalProperties": false,
+        "description": "The line shows the project's agent profile: its name and avatar.",
+        "properties": {
+          "mode": {
+            "const": "project",
+            "description": "Shows the project's agent profile.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "SetWhatsappLineProfileRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SetWhatsappLineProfileProjectRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SetWhatsappLineProfileNoneRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SetWhatsappLineProfileCustomRequest"
+          }
+        ]
       },
       "SharedLineAssignment": {
         "additionalProperties": false,
@@ -45777,6 +46179,11 @@
             "description": "The currentPeriodEnd getSsoSubscription quoted, exactly as it returned it. A quote that changed since returns 409.",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "promotionCode": {
+            "description": "A promotion code to redeem with this purchase. A code that is refused ends the purchase with failureCode promotion_code_rejected and the reason in failureDetail; retry without it, or with another code, under a new idempotency key.",
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -48794,7 +49201,9 @@
         "properties": {
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           }
         },
         "type": "object"
@@ -48833,11 +49242,15 @@
           },
           {
             "$ref": "#/components/schemas/UpdateAttachmentContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           },
           {
             "$ref": "#/components/schemas/UpdateVoiceContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           },
           {
             "$ref": "#/components/schemas/SendAppContent",
@@ -51026,7 +51439,9 @@
         "properties": {
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           }
         },
         "type": "object"
@@ -55318,6 +55733,440 @@
           ]
         }
       },
+      "WhatsappLineNoneResolvedProfile": {
+        "additionalProperties": false,
+        "description": "The name and picture none mode gives the line: its own phone number, and no picture.",
+        "properties": {
+          "name": {
+            "description": "The line's own phone number in E.164 format, which it shows as its name.",
+            "type": "string"
+          },
+          "pictureUrl": {
+            "description": "Always null: the line shows no picture.",
+            "type": "null"
+          }
+        },
+        "readOnly": true,
+        "required": [
+          "name",
+          "pictureUrl"
+        ],
+        "type": "object"
+      },
+      "WhatsappLineProfile": {
+        "description": "What a dedicated WhatsApp line shows people as its profile: the setting the line last confirmed.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileProject"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileNone"
+          },
+          {
+            "$ref": "#/components/schemas/WhatsappLineProfileCustom"
+          }
+        ],
+        "x-photon-resource": {
+          "type": "platforms.whatsapp-line-profile"
+        }
+      },
+      "WhatsappLineProfileChangeInProgressProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WHATSAPP_LINE_PROFILE_CHANGE_IN_PROGRESS",
+          "status": 409,
+          "title": "WhatsApp Line Profile Change In Progress",
+          "type": "https://photon.codes/docs/problems/whatsapp-line-profile-change-in-progress"
+        },
+        "properties": {
+          "code": {
+            "const": "WHATSAPP_LINE_PROFILE_CHANGE_IN_PROGRESS",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "WhatsApp Line Profile Change In Progress",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/whatsapp-line-profile-change-in-progress",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "WhatsappLineProfileCustom": {
+        "additionalProperties": false,
+        "description": "The line shows its own name, and the picture at its profile-picture path if one is set.",
+        "properties": {
+          "mode": {
+            "const": "custom",
+            "description": "Shows the line's own name and picture.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name people see for the line: 1 to 25 characters after trimming, the limit WhatsApp gives for a profile name, without control or format characters.",
+            "maxLength": 25,
+            "minLength": 1,
+            "type": "string"
+          },
+          "resolvedProfile": {
+            "$ref": "#/components/schemas/WhatsappLineResolvedProfile"
+          }
+        },
+        "required": [
+          "mode",
+          "name",
+          "resolvedProfile"
+        ],
+        "type": "object",
+        "x-photon-resource": {
+          "type": "platforms.whatsapp-line-profile-custom"
+        }
+      },
+      "WhatsappLineProfileNone": {
+        "additionalProperties": false,
+        "description": "The line shows nothing of the project: its own phone number as its name, and no photo.",
+        "properties": {
+          "mode": {
+            "const": "none",
+            "description": "Shows the line's phone number and no photo.",
+            "type": "string"
+          },
+          "resolvedProfile": {
+            "$ref": "#/components/schemas/WhatsappLineNoneResolvedProfile"
+          }
+        },
+        "required": [
+          "mode",
+          "resolvedProfile"
+        ],
+        "type": "object",
+        "x-photon-resource": {
+          "type": "platforms.whatsapp-line-profile-none"
+        }
+      },
+      "WhatsappLineProfileNotAppliedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WHATSAPP_LINE_PROFILE_NOT_APPLIED",
+          "reason": "picture_not_applied",
+          "status": 502,
+          "title": "WhatsApp Line Profile Not Applied",
+          "type": "https://photon.codes/docs/problems/whatsapp-line-profile-not-applied"
+        },
+        "properties": {
+          "code": {
+            "const": "WHATSAPP_LINE_PROFILE_NOT_APPLIED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/WhatsappLineProfileNotAppliedReason"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 502,
+            "type": "number"
+          },
+          "title": {
+            "const": "WhatsApp Line Profile Not Applied",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/whatsapp-line-profile-not-applied",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "WhatsappLineProfileNotAppliedReason": {
+        "description": "What the line refused: picture_not_applied (upload another picture, or in project mode give the agent profile another avatar). The line is unchanged, and the line's change may be used, so the next write can answer 429. More values may be added: treat one you do not know like the code alone.",
+        "enum": [
+          "picture_not_applied"
+        ],
+        "type": "string"
+      },
+      "WhatsappLineProfileNotCustomProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WHATSAPP_LINE_PROFILE_NOT_CUSTOM",
+          "status": 409,
+          "title": "WhatsApp Line Profile Not Custom",
+          "type": "https://photon.codes/docs/problems/whatsapp-line-profile-not-custom"
+        },
+        "properties": {
+          "code": {
+            "const": "WHATSAPP_LINE_PROFILE_NOT_CUSTOM",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "WhatsApp Line Profile Not Custom",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/whatsapp-line-profile-not-custom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "WhatsappLineProfilePicture": {
+        "additionalProperties": false,
+        "description": "The custom picture a line in custom mode shows.",
+        "properties": {
+          "url": {
+            "description": "Where the picture can be read. Immutable: a different picture has a different URL.",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object",
+        "x-photon-resource": {
+          "type": "platforms.whatsapp-line-profile-picture"
+        }
+      },
+      "WhatsappLineProfilePictureContentType": {
+        "description": "The media type of the picture you will upload.",
+        "enum": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
+        ],
+        "type": "string"
+      },
+      "WhatsappLineProfilePictureInvalidProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WHATSAPP_LINE_PROFILE_PICTURE_INVALID",
+          "reason": "too_large",
+          "status": 422,
+          "title": "WhatsApp Line Profile Picture Invalid",
+          "type": "https://photon.codes/docs/problems/whatsapp-line-profile-picture-invalid"
+        },
+        "properties": {
+          "code": {
+            "const": "WHATSAPP_LINE_PROFILE_PICTURE_INVALID",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/WhatsappLineProfilePictureInvalidReason"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "WhatsApp Line Profile Picture Invalid",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/whatsapp-line-profile-picture-invalid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "WhatsappLineProfilePictureInvalidReason": {
+        "description": "Why the upload cannot become the picture: unsupported_type (send JPEG, PNG or WebP), too_large (at most 5 MiB), dimensions_too_large (at most 4096 px a side), upload_not_found (the upload is missing, expired or already used: create a new upload). More values may be added: treat one you do not know like the code alone.",
+        "enum": [
+          "unsupported_type",
+          "too_large",
+          "dimensions_too_large",
+          "upload_not_found"
+        ],
+        "type": "string"
+      },
+      "WhatsappLineProfilePictureUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "example": "2030-01-01T00:10:00.000Z",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "formFields": {
+            "$ref": "#/components/schemas/WhatsappLineProfilePictureUploadFormFields"
+          },
+          "uploadId": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "formFields",
+          "uploadId",
+          "uploadUrl"
+        ],
+        "type": "object"
+      },
+      "WhatsappLineProfilePictureUploadFormFields": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "Form fields to send with the file, unchanged.",
+        "propertyNames": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "WhatsappLineProfileProject": {
+        "additionalProperties": false,
+        "description": "The line shows the project's agent profile: its name and avatar.",
+        "properties": {
+          "mode": {
+            "const": "project",
+            "description": "Shows the project's agent profile.",
+            "type": "string"
+          },
+          "resolvedProfile": {
+            "$ref": "#/components/schemas/WhatsappLineResolvedProfile"
+          }
+        },
+        "required": [
+          "mode",
+          "resolvedProfile"
+        ],
+        "type": "object",
+        "x-photon-resource": {
+          "type": "platforms.whatsapp-line-profile-project"
+        }
+      },
+      "WhatsappLineResolvedProfile": {
+        "additionalProperties": false,
+        "description": "The name and picture this setting gives the line. In project mode it is the project's agent profile as it is now, so a change to the agent profile shows here on the next read.",
+        "properties": {
+          "name": {
+            "description": "The name the line shows people: in project mode the agent profile's first and last name, cut to at most 25 characters without splitting an emoji or an accented letter, as WhatsApp shows it; in custom mode the line's own name.",
+            "type": "string"
+          },
+          "pictureUrl": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The picture the line shows people, or null when it shows none."
+          }
+        },
+        "readOnly": true,
+        "required": [
+          "name",
+          "pictureUrl"
+        ],
+        "type": "object"
+      },
       "WhatsappMessage": {
         "oneOf": [
           {
@@ -57766,7 +58615,8 @@
           "caption": {
             "$ref": "#/components/schemas/SendAttachmentCaption",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": true,
+              "whatsapp": true
             }
           }
         },
@@ -130930,7 +131780,7 @@
     },
     "/v1/projects/{projectId}/attachments/{attachmentId}": {
       "get": {
-        "description": "Returns an Attachment's metadata. Use the content endpoint to download its bytes. If its metadata is unavailable after ten seconds, returns ATTACHMENT_NOT_READY with Retry-After: 5.",
+        "description": "Returns an Attachment's metadata. Use the content endpoint to download its bytes. If its metadata is unavailable after fifteen seconds, returns ATTACHMENT_NOT_READY with Retry-After: 5.",
         "operationId": "getAttachment",
         "parameters": [
           {
@@ -131574,7 +132424,7 @@
     },
     "/v1/projects/{projectId}/attachments/{attachmentId}/content": {
       "get": {
-        "description": "Downloads an Attachment's bytes. If unavailable after ten seconds, returns ATTACHMENT_NOT_READY with Retry-After: 5.",
+        "description": "Downloads an Attachment's bytes. If unavailable after fifteen seconds, returns ATTACHMENT_NOT_READY with Retry-After: 5.",
         "operationId": "downloadAttachment",
         "parameters": [
           {
@@ -192605,6 +193455,3897 @@
         "x-required-permissions": [
           "platforms:write"
         ]
+      }
+    },
+    "/v1/projects/{projectId}/platforms/whatsapp/lines/{resourceId}/profile": {
+      "get": {
+        "description": "Reads what the dedicated WhatsApp line is set to show people: the project's agent profile, its own name, or nothing of the project, and in resolvedProfile the name and picture that gives it. A line with no setting shows nothing of the project. This is the setting the line last confirmed: a write is stored only once the line applied it. In project mode resolvedProfile is the agent profile as it is now, which the line takes on in the background, usually within minutes and up to 24 hours when the line has used its changes; when the agent profile can't be read, the request answers 503. Requires platforms:read bound to the path project.",
+        "operationId": "getWhatsappLineProfile",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource's ID, `pho_res_…`, as `GET /v1/projects/{projectId}/platforms/resources` lists it.",
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappLineProfile"
+                }
+              }
+            },
+            "description": "The line profile.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "ETag": {
+                "description": "Opaque strong entity-tag of the profile as returned. Send it in If-Match to make a profile write conditional. It changes whenever the profile does, not only on a profile write: when a picture is committed or removed, and in project mode when the agent profile changes. Read the profile again before the next conditional write. In project mode the read and a write that needs the agent profile can answer 503 when it can't be read; retry later.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWhatsappLineProfileForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceNotFoundProblem"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND: Resource Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWhatsappLineProfileInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamFailureProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWhatsappLineProfileGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:read"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:read"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:read"
+            ]
+          }
+        ],
+        "summary": "Get WhatsApp line profile",
+        "tags": [
+          "Dedicated WhatsApp lines"
+        ],
+        "x-photon-behavior": {
+          "destructive": false,
+          "idempotent": true,
+          "openWorld": false,
+          "readOnly": true
+        }
+      },
+      "put": {
+        "description": "Sets what the dedicated WhatsApp line shows people, and answers once the line applied it, within about 20 seconds. Project and none remove the custom name and picture. Writing the current setting changes nothing and answers at once, unless another change to the line is pending (409). The line takes at most one change an hour and three in 24 hours, counting changes Photon makes itself, such as an agent profile change reaching a line in project mode: without one left the request answers 429 with Retry-After. 502 when the line refused the change or confirmed only part of it: after a refusal the line is unchanged and the line's change may be used, and after a partial change Photon checks what the line shows and puts it right; either way a repeat starts a new change and can answer 429. 503 when Photon couldn't put the change on the line right now; the line is unchanged. 409 with Retry-After while another change to the line is being applied, even to a write that would change nothing. 504 when the line did not confirm the change in time: nothing is stored until it does, and repeating the request joins the change while it is still being applied; once the change has ended, Photon checks what the line shows and puts it right, and a repeat starts a new change. A write that sets project, or one with If-Match to a line in project mode, reads the agent profile before it compares If-Match; when it can't be read, the request answers 503 and changes nothing. Requires platforms:write bound to the path project.",
+        "operationId": "setWhatsappLineProfile",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource's ID, `pho_res_…`, as `GET /v1/projects/{projectId}/platforms/resources` lists it.",
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional entity-tag from an earlier ETag, sent exactly as received. It is compared strongly, so a weak tag never matches. When it no longer matches, the write is refused with 412 and nothing changes. A repeat of the picture commit that made the current picture is not compared: it answers that picture, or 409 when another change to the line is pending. Some failures that don't depend on the tag are answered before the comparison, such as 409 when the line is not in custom mode and 503 when the agent profile can't be read.",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetWhatsappLineProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappLineProfile"
+                }
+              }
+            },
+            "description": "The line profile, which the line shows.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "ETag": {
+                "description": "Opaque strong entity-tag of the profile as returned. Send it in If-Match to make a profile write conditional. It changes whenever the profile does, not only on a profile write: when a picture is committed or removed, and in project mode when the agent profile changes. Read the profile again before the next conditional write. In project mode the read and a write that needs the agent profile can answer 503 when it can't be read; retry later.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetWhatsappLineProfileForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceNotFoundProblem"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND: Resource Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetWhatsappLineProfileConflictProblem"
+                }
+              }
+            },
+            "description": "PROJECT_CLOSING: Project Is Closing; WHATSAPP_LINE_PROFILE_CHANGE_IN_PROGRESS: WhatsApp Line Profile Change In Progress",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreconditionFailedProblem"
+                }
+              }
+            },
+            "description": "PRECONDITION_FAILED: Precondition Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetWhatsappLineProfileInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetWhatsappLineProfileBadGatewayProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure; WHATSAPP_LINE_PROFILE_NOT_APPLIED: WhatsApp Line Profile Not Applied",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetWhatsappLineProfileGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:write"
+            ]
+          }
+        ],
+        "summary": "Set WhatsApp line profile",
+        "tags": [
+          "Dedicated WhatsApp lines"
+        ],
+        "x-photon-behavior": {
+          "destructive": true,
+          "idempotent": true,
+          "openWorld": true,
+          "readOnly": false
+        }
+      }
+    },
+    "/v1/projects/{projectId}/platforms/whatsapp/lines/{resourceId}/profile/profile-picture": {
+      "delete": {
+        "description": "Removes the custom picture and keeps the name, and answers once the line applied it, within about 20 seconds, with the same failures as setting the profile. If-Match compares the picture's entity-tag; a line with no picture has none, so a removal with If-Match then answers 412, even while another change to the line is pending. Without If-Match a removal succeeds at once when there is no picture, unless another change to the line is pending (409). Requires platforms:write bound to the path project.",
+        "operationId": "removeWhatsappLineProfilePicture",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource's ID, `pho_res_…`, as `GET /v1/projects/{projectId}/platforms/resources` lists it.",
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional entity-tag from an earlier ETag, sent exactly as received. It is compared strongly, so a weak tag never matches. When it no longer matches, the write is refused with 412 and nothing changes. A repeat of the picture commit that made the current picture is not compared: it answers that picture, or 409 when another change to the line is pending. Some failures that don't depend on the tag are answered before the comparison, such as 409 when the line is not in custom mode and 503 when the agent profile can't be read.",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The picture is removed and the line shows none.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveWhatsappLineProfilePictureForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceNotFoundProblem"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND: Resource Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveWhatsappLineProfilePictureConflictProblem"
+                }
+              }
+            },
+            "description": "PROJECT_CLOSING: Project Is Closing; WHATSAPP_LINE_PROFILE_CHANGE_IN_PROGRESS: WhatsApp Line Profile Change In Progress",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreconditionFailedProblem"
+                }
+              }
+            },
+            "description": "PRECONDITION_FAILED: Precondition Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveWhatsappLineProfilePictureInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveWhatsappLineProfilePictureBadGatewayProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure; WHATSAPP_LINE_PROFILE_NOT_APPLIED: WhatsApp Line Profile Not Applied",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveWhatsappLineProfilePictureGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:write"
+            ]
+          }
+        ],
+        "summary": "Remove WhatsApp line profile picture",
+        "tags": [
+          "Dedicated WhatsApp lines"
+        ],
+        "x-photon-behavior": {
+          "destructive": true,
+          "idempotent": true,
+          "openWorld": true,
+          "readOnly": false
+        }
+      },
+      "get": {
+        "description": "Reads the custom picture of a line in custom mode. 404 when the line has none. Requires platforms:read bound to the path project.",
+        "operationId": "getWhatsappLineProfilePicture",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource's ID, `pho_res_…`, as `GET /v1/projects/{projectId}/platforms/resources` lists it.",
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappLineProfilePicture"
+                }
+              }
+            },
+            "description": "The custom picture.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "ETag": {
+                "description": "Opaque strong entity-tag of the custom picture. Send it in If-Match to make a picture commit or removal conditional.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWhatsappLineProfilePictureForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceNotFoundProblem"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND: Resource Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWhatsappLineProfilePictureInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamFailureProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWhatsappLineProfilePictureGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:read"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:read"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:read"
+            ]
+          }
+        ],
+        "summary": "Get WhatsApp line profile picture",
+        "tags": [
+          "Dedicated WhatsApp lines"
+        ],
+        "x-photon-behavior": {
+          "destructive": false,
+          "idempotent": true,
+          "openWorld": false,
+          "readOnly": true
+        }
+      },
+      "put": {
+        "description": "Validates an uploaded picture and makes it the custom picture of a line in custom mode. 409 when the line is not in custom mode, before If-Match is compared. If-Match compares the picture's entity-tag; a line with no picture has none, so a first commit with If-Match answers 412. Answers once the line applied it, within about 20 seconds, with the same failures as setting the profile; 502 with reason picture_not_applied when the picture was refused: the line is unchanged, the line's change may be used, and the upload can be committed again. Repeating the commit that made the current picture answers it at once without comparing If-Match, unless another change to the line is pending (409); repeating a commit that is still being applied joins it after the same If-Match comparison, so on a line with no picture a repeat with If-Match answers 412. Requires platforms:write bound to the path project.",
+        "operationId": "commitWhatsappLineProfilePicture",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource's ID, `pho_res_…`, as `GET /v1/projects/{projectId}/platforms/resources` lists it.",
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional entity-tag from an earlier ETag, sent exactly as received. It is compared strongly, so a weak tag never matches. When it no longer matches, the write is refused with 412 and nothing changes. A repeat of the picture commit that made the current picture is not compared: it answers that picture, or 409 when another change to the line is pending. Some failures that don't depend on the tag are answered before the comparison, such as 409 when the line is not in custom mode and 503 when the agent profile can't be read.",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappLineProfilePicture"
+                }
+              }
+            },
+            "description": "The custom picture, which the line shows.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "ETag": {
+                "description": "Opaque strong entity-tag of the custom picture. Send it in If-Match to make a picture commit or removal conditional.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceNotFoundProblem"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND: Resource Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureConflictProblem"
+                }
+              }
+            },
+            "description": "PROJECT_CLOSING: Project Is Closing; WHATSAPP_LINE_PROFILE_CHANGE_IN_PROGRESS: WhatsApp Line Profile Change In Progress; WHATSAPP_LINE_PROFILE_NOT_CUSTOM: WhatsApp Line Profile Not Custom",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreconditionFailedProblem"
+                }
+              }
+            },
+            "description": "PRECONDITION_FAILED: Precondition Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureUnprocessableEntityProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed; WHATSAPP_LINE_PROFILE_PICTURE_INVALID: WhatsApp Line Profile Picture Invalid",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureBadGatewayProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure; WHATSAPP_LINE_PROFILE_NOT_APPLIED: WhatsApp Line Profile Not Applied",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitWhatsappLineProfilePictureGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:write"
+            ]
+          }
+        ],
+        "summary": "Commit WhatsApp line profile picture",
+        "tags": [
+          "Dedicated WhatsApp lines"
+        ],
+        "x-photon-behavior": {
+          "destructive": true,
+          "idempotent": true,
+          "openWorld": true,
+          "readOnly": false
+        }
+      }
+    },
+    "/v1/projects/{projectId}/platforms/whatsapp/lines/{resourceId}/profile/profile-picture/uploads": {
+      "post": {
+        "description": "Creates a 10-minute presigned upload for a JPEG, PNG, or WebP picture of at most 5 MiB and 4096 pixels per side. Changes nothing. Send the file as multipart/form-data to uploadUrl with every form field, without Photon credentials, then commit it with commitWhatsappLineProfilePicture. Requires platforms:write bound to the path project.",
+        "operationId": "createWhatsappLineProfilePictureUpload",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "The project's ID, `pho_prj_…`.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource's ID, `pho_res_…`, as `GET /v1/projects/{projectId}/platforms/resources` lists it.",
+            "in": "path",
+            "name": "resourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWhatsappLineProfilePictureUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappLineProfilePictureUpload"
+                }
+              }
+            },
+            "description": "The presigned upload.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
+                }
+              }
+            },
+            "description": "INVALID_API_VERSION: Invalid API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWhatsappLineProfilePictureUploadForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceNotFoundProblem"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND: Resource Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectClosingProblem"
+                }
+              }
+            },
+            "description": "PROJECT_CLOSING: Project Is Closing",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailedProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: Too Many Requests",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWhatsappLineProfilePictureUploadInternalServerErrorProblem"
+                }
+              }
+            },
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamFailureProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWhatsappLineProfilePictureUploadGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "REQUEST_TIMEOUT: Request Timeout; UPSTREAM_TIMEOUT: Upstream Service Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "projectApiKey": [
+              "platforms:write"
+            ]
+          },
+          {
+            "serviceIdentityBearer": [
+              "platforms:write"
+            ]
+          }
+        ],
+        "summary": "Create WhatsApp line profile picture upload",
+        "tags": [
+          "Dedicated WhatsApp lines"
+        ],
+        "x-photon-behavior": {
+          "destructive": false,
+          "idempotent": false,
+          "openWorld": false,
+          "readOnly": false
+        }
       }
     },
     "/v1/projects/{projectId}/spaces": {

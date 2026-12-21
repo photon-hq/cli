@@ -754,6 +754,29 @@
       "event-type"
     ]
   },
+  "getWhatsappLineProfile": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "line",
+      "profile",
+      "view"
+    ],
+    "flags": []
+  },
+  "getWhatsappLineProfilePicture": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "line",
+      "profile",
+      "picture",
+      "view"
+    ],
+    "flags": []
+  },
   "getWhatsappSharedLineAssignment": {
     "command": [
       "project",
@@ -1216,6 +1239,20 @@
       "yes"
     ]
   },
+  "removeWhatsappLineProfilePicture": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "line",
+      "profile",
+      "picture",
+      "remove"
+    ],
+    "flags": [
+      "yes"
+    ]
+  },
   "resendOrganizationInvitation": {
     "command": [
       "org",
@@ -1323,6 +1360,22 @@
     "flags": [
       "input",
       "recipients",
+      "yes"
+    ]
+  },
+  "setWhatsappLineProfile": {
+    "command": [
+      "project",
+      "platform",
+      "whatsapp",
+      "line",
+      "profile",
+      "set"
+    ],
+    "flags": [
+      "input",
+      "mode",
+      "name",
       "yes"
     ]
   },

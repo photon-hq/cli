@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.12.0 (2026-12-21)
+
+
+### Features
+
+* **cli:** add --promotion-code to org sso subscribe and show failureDetail (ENG-8695)
+* **cli:** add the WhatsApp line profile commands (ENG-8652)
+
 ## 3.11.0 (2026-12-20)
 
 

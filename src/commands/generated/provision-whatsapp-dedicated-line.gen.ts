@@ -18,6 +18,8 @@ export const provisionWhatsappDedicatedLine = generatedCommand({
       "description": "A promotion code to apply to this line's charge. Billing takes a fixed amount off the charge. The code is checked and claimed when the request is accepted, even if the line has to wait for inventory: a code that can't be used answers 409 PROMOTION_CODE_REJECTED and starts nothing, and one accepted still applies if it later expires. A purchase that ends without a line gives the code back. Part of the request's identity: repeating the Idempotency-Key with a different code, or none, is refused.",
       "field": "promotionCode",
       "in": "body",
+      "maxLength": 255,
+      "minLength": 1,
       "name": "promotion-code",
       "type": "string"
     }

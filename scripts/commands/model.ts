@@ -399,10 +399,28 @@ const constantOf = (
     : undefined
 }
 
-// The field a body that's a choice of shapes names its shape by (OpenAPI's
-// discriminator), with the value each shape gives it, in the shapes' order.
-// Every shape must require it and allow one value for it, so one flag can
-// take it with the values as its choices.
+// The value each shape gives a field it requires, in the shapes' order, when
+// every shape requires it and allows one value for it.
+const constantsOf = (
+  contract: Contract,
+  shapes: readonly JsonObject[],
+  field: string
+): string[] | undefined => {
+  const values = shapes.map((shape) =>
+    contract.required(shape).has(field)
+      ? constantOf(contract, shape, field)
+      : undefined
+  )
+  return values.every((value) => value !== undefined) ? values : undefined
+}
+
+// The field a body that's a choice of shapes names its shape by, with the
+// value each shape gives it, in the shapes' order. Every shape must require it
+// and allow one value for it, so one flag can take it with the values as its
+// choices. OpenAPI's discriminator names it. Without one, it's the one field
+// whose value tells the shapes apart (a oneOf of two or more shapes that each
+// require it with a value of their own), which JSON Schema validates the same
+// way and TypeScript narrows a union by.
 const discriminatorOf = (
   contract: Contract,
   operation: ContractOperation
@@ -411,20 +429,29 @@ const discriminatorOf = (
   if (schema === undefined) {
     return
   }
-  const { discriminator } = contract.resolve(schema)
-  const field = isObject(discriminator) ? discriminator.propertyName : undefined
-  if (typeof field !== 'string') {
+  const resolved = contract.resolve(schema)
+  const shapes = bodyShapes(contract, operation)
+  const { discriminator } = resolved
+  if (isObject(discriminator)) {
+    const field = discriminator.propertyName
+    if (typeof field !== 'string') {
+      return
+    }
+    const values = constantsOf(contract, shapes, field)
+    return values === undefined ? undefined : { field, values }
+  }
+  if (!Array.isArray(resolved.oneOf) || shapes.length < 2) {
     return
   }
-  const shapes = bodyShapes(contract, operation)
-  const values = shapes.map((shape) =>
-    contract.required(shape).has(field)
-      ? constantOf(contract, shape, field)
-      : undefined
+  const telling = Object.keys(contract.properties(shapes[0] ?? {})).flatMap(
+    (field) => {
+      const values = constantsOf(contract, shapes, field)
+      return values !== undefined && new Set(values).size === values.length
+        ? [{ field, values }]
+        : []
+    }
   )
-  return values.every((value) => value !== undefined)
-    ? { field, values }
-    : undefined
+  return telling.length === 1 ? telling[0] : undefined
 }
 
 // The request body's top-level fields, which become flags of a write: every
@@ -1358,6 +1385,7 @@ const optionOf = (
     description: parameter.description ?? '',
     field: parameter.name,
     in: parameter.in === 'path' ? 'path' : 'query',
+    ...lengthOf(contract, value, parameter.schema),
     ...(value.multiple === undefined ? {} : { multiple: true }),
     name,
     ...(ID_PATTERN.test(pattern) ? { pattern } : {}),
@@ -1369,6 +1397,27 @@ const optionOf = (
 }
 
 const SCALAR_FLAG_TYPES = ['boolean', 'integer', 'number', 'string'] as const
+
+// A string flag's length bounds from the contract, a nullable field's from
+// its string member, which the flag and --input check before the request. A
+// minimum of 0 bounds nothing.
+const lengthOf = (
+  contract: Contract,
+  value: OptionValue,
+  schema: JsonObject
+): { maxLength?: number; minLength?: number } => {
+  if (value.type !== 'string' || value.multiple === true) {
+    return {}
+  }
+  const whole = contract.resolve(schema)
+  const resolved = nonNullMember(contract, whole) ?? whole
+  const maxLength = Number(resolved.maxLength)
+  const minLength = Number(resolved.minLength)
+  return {
+    ...(Number.isSafeInteger(maxLength) && maxLength >= 0 ? { maxLength } : {}),
+    ...(Number.isSafeInteger(minLength) && minLength > 0 ? { minLength } : {})
+  }
+}
 
 // A nullable field's one other member, when the schema is anyOf or oneOf
 // with null: its flag takes that member's value, and its --clear- flag or
@@ -1414,19 +1463,24 @@ const bodyValue = (contract: Contract, field: JsonObject): OptionValue => {
 }
 
 // The discriminator's description: each shape describes its own value, so
-// the flag's help gives every shape's description.
+// the flag's help gives every shape's description, after the value it
+// describes.
 const shapeDescriptions = (
   contract: Contract,
   operation: ContractOperation,
-  field: string
+  discriminator: { readonly field: string; readonly values: string[] }
 ): string =>
   [
     ...new Set(
-      bodyShapes(contract, operation).flatMap((shape) => {
-        const property = contract.properties(shape)[field]
+      bodyShapes(contract, operation).flatMap((shape, index) => {
+        const property = contract.properties(shape)[discriminator.field]
         const description =
           property === undefined ? undefined : contract.description(property)
-        return description === undefined ? [] : [description]
+        const value = discriminator.values[index]
+        if (description === undefined) {
+          return []
+        }
+        return [value === undefined ? description : `${value}: ${description}`]
       })
     )
   ].join(' ')
@@ -1463,7 +1517,7 @@ const bodyOptions = (
         ...(value.choices === undefined ? {} : { choices: value.choices }),
         description:
           field === discriminator?.field
-            ? shapeDescriptions(contract, operation, field)
+            ? shapeDescriptions(contract, operation, discriminator)
             : (contract.description(property) ?? ''),
         field,
         in: 'body',
@@ -1471,6 +1525,7 @@ const bodyOptions = (
         [resolved.type].flat().includes('array')
           ? { maxItems }
           : {}),
+        ...lengthOf(contract, value, resolved),
         name: flagNames[field] ?? kebab(field),
         ...(nullable ? { nullable: true } : {}),
         ...(ID_PATTERN.test(pattern) ? { pattern } : {}),

@@ -492,14 +492,16 @@ const organizationAvatarResetIntentSchema = z.strictObject({
   organizationId: identifier
 })
 
-// The quote the person accepted, sent back as it was read. A replay sends
-// the same quote, so a changed price still fails.
+// The quote the person accepted, sent back as it was read, and the promotion
+// code they gave. A replay sends the same quote, so a changed price still
+// fails.
 const organizationSsoSubscribeIntentSchema = z.strictObject({
   expectedAmount: safeText(64),
   expectedCurrency: z.string().regex(CURRENCY_CODE_PATTERN),
   expectedCurrentPeriodEnd: z.iso.datetime({ offset: true }),
   kind: z.literal('organization-sso.subscribe'),
-  organizationId: identifier
+  organizationId: identifier,
+  promotionCode: z.string().min(1).optional()
 })
 
 const organizationSsoUnsubscribeIntentSchema = z.strictObject({
@@ -617,6 +619,22 @@ const whatsappBusinessNumberDeleteIntentSchema = z.strictObject({
   projectId: identifier,
   resourceId: identifier
 })
+
+// The picture is held as an avatar upload is: its contents until the file is
+// sent, then the upload ID that commits it.
+const whatsappLineProfilePictureSetIntentSchema = z
+  .strictObject({
+    contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    fileContents: avatarContents.optional(),
+    fileDigest: z.string().regex(SHA256_PATTERN),
+    fileName: safeText(1024),
+    kind: z.literal('whatsapp-line-profile-picture.set'),
+    phase: z.enum(['upload', 'commit']),
+    projectId: identifier,
+    resourceId: identifier,
+    uploadId: identifier.optional()
+  })
+  .superRefine(validateStoredAvatar)
 
 const whatsappVoipProvisionIntentSchema = z.strictObject({
   displayName: safeText(256).optional(),
@@ -816,6 +834,7 @@ export const operationIntentSchema = z.discriminatedUnion('kind', [
   voiceProfileOutboundEnableIntentSchema,
   voiceProfileOutboundRotateIntentSchema,
   whatsappBusinessNumberDeleteIntentSchema,
+  whatsappLineProfilePictureSetIntentSchema,
   whatsappVoipProvisionIntentSchema,
   ...internalIntentSchemas
 ])
@@ -1126,6 +1145,11 @@ export const OPERATION_DEFINITIONS = {
     command: 'project platform whatsapp-business number add',
     replayPolicy: 'keyed'
   },
+  'whatsapp-line-profile-picture.set': {
+    command: 'project platform whatsapp line profile picture set',
+    notFoundIsFinal: true,
+    replayPolicy: 'natural'
+  },
   ...TEN_DLC_OPERATION_DEFINITIONS,
   ...INTERNAL_OPERATION_DEFINITIONS
 } as const satisfies Record<
@@ -1172,7 +1196,8 @@ export const requestFingerprint = (intent: OperationIntent): string =>
 const AVATAR_UPLOAD_KINDS = [
   'account-avatar.upload',
   'agent-avatar.upload',
-  'organization-avatar.upload'
+  'organization-avatar.upload',
+  'whatsapp-line-profile-picture.set'
 ] as const
 
 type AvatarUploadIntent = Extract<

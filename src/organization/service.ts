@@ -88,6 +88,11 @@ export interface SsoQuote {
   expectedCurrentPeriodEnd: string
 }
 
+/** What subscribeSso sends: the quote, and a promotion code to redeem. */
+export interface SsoPurchase extends SsoQuote {
+  promotionCode?: string
+}
+
 interface OrganizationServiceOptions {
   fetch?: typeof globalThis.fetch
   request: AuthenticatedRequest
@@ -388,13 +393,13 @@ export class OrganizationService {
 
   async subscribeSso(
     organizationId: string,
-    quote: SsoQuote,
+    purchase: SsoPurchase,
     idempotencyKey: string = randomUUID()
   ): Promise<SubscribeSsoOutput> {
     return await this.#execute((options) =>
       this.#scope.subscribeSso(
         {
-          body: quote,
+          body: purchase,
           headers: { idempotencyKey },
           path: { organizationId }
         },

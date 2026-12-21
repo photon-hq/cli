@@ -2481,7 +2481,7 @@ describe('generated writes', () => {
       ['size', false, undefined]
     ])
     expect(operation?.options[0]?.description).toBe(
-      'A painted widget. A sized widget.'
+      'painted: A painted widget. sized: A sized widget.'
     )
     expect(operation?.write?.shapes).toEqual([
       {
@@ -2513,6 +2513,170 @@ describe('generated writes', () => {
     expect(
       one.generated[0]?.options.find(({ name }) => name === 'shade')?.required
     ).toBe(true)
+  })
+
+  test('infers the discriminator of a oneOf without one: the one field each shape requires with a value of its own', () => {
+    const name = { description: 'Its name', maxLength: 25, ...text }
+    const shape = (mode: string, properties: Json, required: string[]) => ({
+      properties: {
+        mode: { const: mode, description: `Shows the ${mode} profile.` },
+        ...properties
+      },
+      required: ['mode', ...required],
+      type: 'object'
+    })
+    const modes = planFor(
+      createWidget({
+        oneOf: [
+          shape('project', {}, []),
+          shape('none', {}, []),
+          shape('custom', { name }, ['name'])
+        ]
+      }),
+      createTable
+    )
+    expect(modes.errors).toEqual([])
+    const [operation] = modes.generated
+    expect(
+      operation?.options.map(({ choices, name: flag, required }) => [
+        flag,
+        required === true,
+        choices
+      ])
+    ).toEqual([
+      ['mode', false, ['project', 'none', 'custom']],
+      ['name', false, undefined]
+    ])
+    expect(operation?.options[0]?.description).toBe(
+      'project: Shows the project profile. none: Shows the none profile. custom: Shows the custom profile.'
+    )
+    expect(operation?.write?.shapes).toEqual([
+      { fields: ['mode'], required: ['mode'], values: { mode: 'project' } },
+      { fields: ['mode'], required: ['mode'], values: { mode: 'none' } },
+      {
+        fields: ['mode', 'name'],
+        required: ['mode', 'name'],
+        values: { mode: 'custom' }
+      }
+    ])
+  })
+
+  test('infers no discriminator when two fields tell the shapes apart, when two shapes give a field one value, or for an anyOf', () => {
+    const shape = (values: Readonly<Record<string, string | Json>>): Json => ({
+      properties: Object.fromEntries(
+        Object.entries(values).map(([field, value]) => [
+          field,
+          typeof value === 'string'
+            ? { const: value, description: `Its ${field}` }
+            : { description: `Its ${field}`, ...value }
+        ])
+      ),
+      required: Object.keys(values),
+      type: 'object'
+    })
+    const gapOf = (body: Json) =>
+      planFor(createWidget(body), createTable).gaps.get('createWidget')
+    expect(
+      gapOf({
+        oneOf: [
+          shape({ finish: 'painted', kind: 'a' }),
+          shape({ finish: 'sized', kind: 'b' })
+        ]
+      })
+    ).toEqual(['body shapes take different values for: finish, kind'])
+    const [shared] = planFor(
+      createWidget({
+        oneOf: [
+          shape({ finish: 'painted' }),
+          shape({ finish: 'painted', size: text })
+        ]
+      }),
+      createTable
+    ).generated
+    expect(shared?.options.map(({ choices, name }) => [name, choices])).toEqual(
+      [
+        ['finish', undefined],
+        ['size', undefined]
+      ]
+    )
+    expect(shared?.write?.shapes?.map(({ values }) => values)).toEqual([
+      undefined,
+      undefined
+    ])
+    expect(
+      gapOf({
+        anyOf: [shape({ finish: 'painted' }), shape({ finish: 'sized' })]
+      })
+    ).toEqual(['body shapes take different values for: finish'])
+  })
+
+  test("takes a string's length bounds from the contract, a nullable field's from its string member, and no minimum of 0", () => {
+    const result = planFor(
+      {
+        '/v1/projects/{id}/widgets': {
+          post: {
+            operationId: 'createWidget',
+            parameters: [
+              projectScope,
+              described('label', { maxLength: 40, minLength: 2, ...text })
+            ],
+            requestBody: {
+              ...json(
+                object({
+                  name: {
+                    description: 'Its name',
+                    maxLength: 25,
+                    minLength: 1,
+                    ...text
+                  },
+                  nickname: {
+                    anyOf: [
+                      { maxLength: 12, minLength: 1, ...text },
+                      { type: 'null' }
+                    ],
+                    description: 'Its nickname'
+                  },
+                  note: {
+                    anyOf: [{ maxLength: 320, minLength: 0, ...text }, text],
+                    description: 'Its note'
+                  },
+                  size: {
+                    description: 'Its size',
+                    maximum: 9,
+                    type: 'integer'
+                  },
+                  tags: {
+                    description: 'Its tags',
+                    items: { maxLength: 8, ...text },
+                    type: 'array'
+                  }
+                })
+              ),
+              required: true
+            },
+            responses: { 201: json(widget) },
+            summary: 'Create a widget',
+            'x-photon-behavior': MARKED
+          }
+        }
+      },
+      createTable
+    )
+    expect(result.errors).toEqual([])
+    expect(
+      result.generated[0]?.options.map(({ maxLength, minLength, name }) => [
+        name,
+        maxLength,
+        minLength
+      ])
+    ).toEqual([
+      ['label', 40, 2],
+      ['name', 25, 1],
+      ['nickname', 12, 1],
+      ['note', undefined, undefined],
+      ['size', undefined, undefined],
+      ['tags', undefined, undefined]
+    ])
   })
 
   test('reports a field two body shapes take different values for, whatever the order of its keywords', () => {

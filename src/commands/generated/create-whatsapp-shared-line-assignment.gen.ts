@@ -19,6 +19,7 @@ export const createWhatsappSharedLineAssignment = generatedCommand({
       "description": "Where to send the end user an invite, stored lowercase. The invite is sent in the background, and the response never says whether it was sent. Never used as the handle.",
       "field": "email",
       "in": "body",
+      "maxLength": 254,
       "name": "email",
       "type": "string"
     },
@@ -26,6 +27,8 @@ export const createWhatsappSharedLineAssignment = generatedCommand({
       "description": "The end user's first name, 1 to 100 characters, stored with the assignment and used in the invite.",
       "field": "firstName",
       "in": "body",
+      "maxLength": 100,
+      "minLength": 1,
       "name": "first-name",
       "type": "string"
     },
@@ -41,6 +44,8 @@ export const createWhatsappSharedLineAssignment = generatedCommand({
       "description": "The end user's last name, 1 to 100 characters, stored with the assignment.",
       "field": "lastName",
       "in": "body",
+      "maxLength": 100,
+      "minLength": 1,
       "name": "last-name",
       "type": "string"
     }

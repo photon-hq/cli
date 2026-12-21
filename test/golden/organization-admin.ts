@@ -59,7 +59,6 @@ import {
   type Declared,
   type GoldenCase,
   printsResponse,
-  SSO_SUBSCRIPTION_FAILURE_DETAIL,
   STORAGE_ORIGIN,
   withNewField
 } from './support.ts'
@@ -163,7 +162,7 @@ const subscription = (
   currency: 'usd',
   currentPeriodEnd: periodEnd,
   failureCode: null,
-  ...SSO_SUBSCRIPTION_FAILURE_DETAIL,
+  failureDetail: null,
   firstChargeAt: null,
   interval: 'monthly',
   nextRenewalAt: periodEnd,
@@ -482,6 +481,46 @@ export const ORGANIZATION_ADMIN_GOLDENS: readonly GoldenCase[] = [
           expectedAmount: '220.00',
           expectedCurrency: 'usd',
           expectedCurrentPeriodEnd: periodEnd
+        },
+        status: 202,
+        unshown: true
+      },
+      { body: subscribed, method: 'GET', path: SUBSCRIPTION }
+    ],
+    schema: SubscribedSchema,
+    shows: 'Subscribed the organization to SSO.'
+  },
+  // --promotion-code goes into the body beside the quote, as the contract
+  // names it.
+  {
+    args: [
+      ...ORGANIZATION,
+      '--promotion-code',
+      'SSO-SPRING',
+      '--yes',
+      '--idempotency-key',
+      'golden-sso-subscribe-promotion'
+    ],
+    command: 'org sso subscribe',
+    document: subscribed,
+    routes: [
+      { body: quote, method: 'GET', path: SUBSCRIPTION, unshown: true },
+      {
+        body: organization,
+        method: 'GET',
+        path: ORGANIZATION_PATH,
+        unshown: true
+      },
+      {
+        body: { accepted: true } satisfies Declared<SubscribeSsoOutput>,
+        headers: { location: SUBSCRIPTION },
+        method: 'POST',
+        path: SUBSCRIPTION,
+        requestBody: {
+          expectedAmount: '220.00',
+          expectedCurrency: 'usd',
+          expectedCurrentPeriodEnd: periodEnd,
+          promotionCode: 'SSO-SPRING'
         },
         status: 202,
         unshown: true

@@ -44,6 +44,12 @@ export interface GeneratedOption {
   readonly in: 'body' | 'path' | 'query'
   /** An array field's most items, from the contract. */
   readonly maxItems?: number
+  /**
+   * A string's most and fewest characters, from the contract, counted as
+   * JSON Schema counts them: in Unicode code points.
+   */
+  readonly maxLength?: number
+  readonly minLength?: number
   readonly multiple?: true
   readonly name: string
   /**
@@ -341,6 +347,32 @@ export const exactFormat =
       pattern: new RegExp(pattern, 'u')
     })
 
+/**
+ * Checks a string's length against the contract's bounds, in code points, as
+ * a flag's parser and an --input field's check do. Some of Photon's checks
+ * trim the value first, so the maximum counts the trimmed value and the
+ * minimum the whole one: the check never refuses a value Photon accepts, and
+ * leaves the rest of the rules to Photon.
+ */
+export const boundedLength =
+  (option: Pick<GeneratedOption, 'maxLength' | 'minLength'>, label: string) =>
+  (value: string): string => {
+    const { length } = [...value]
+    const trimmed = [...value.trim()].length
+    const { maxLength, minLength } = option
+    if (minLength !== undefined && length < minLength) {
+      throw invalidInput(
+        minLength === 1
+          ? `${label} cannot be empty.`
+          : `${label} must be at least ${minLength} characters.`
+      )
+    }
+    if (maxLength !== undefined && trimmed > maxLength) {
+      throw invalidInput(`${label} cannot exceed ${maxLength} characters.`)
+    }
+    return value
+  }
+
 const integer =
   (label: string) =>
   (value: string): number => {
@@ -424,15 +456,31 @@ const helpOf = (option: GeneratedOption): string => {
 
 // A value that goes in the URL's path, or an ID, keeps the contract's
 // pattern, or, without one, can't be "." or ".." or end the path segment.
-const pathSafety = (option: GeneratedOption) => {
+const pathSafety = (
+  option: GeneratedOption
+): ((value: string) => string) | undefined => {
   const label = `--${option.name}`
   if (option.pattern !== undefined) {
-    return { parse: exactFormat(option.pattern, label) }
+    return exactFormat(option.pattern, label)
   }
   return option.type === 'string' &&
     (option.in === 'path' || ID_OPTION.test(option.name))
-    ? { parse: (value: string) => validateOpaqueId(value, label) }
-    : {}
+    ? (value: string) => validateOpaqueId(value, label)
+    : undefined
+}
+
+// A string flag's value keeps the contract's length bounds, after the path
+// safety checks.
+const valueChecks = (option: GeneratedOption) => {
+  const safety = pathSafety(option)
+  if (option.maxLength === undefined && option.minLength === undefined) {
+    return safety === undefined ? {} : { parse: safety }
+  }
+  const bounded = boundedLength(option, `--${option.name}`)
+  return {
+    parse: (value: string) =>
+      bounded(safety === undefined ? value : safety(value))
+  }
 }
 
 const optionSchema = (option: GeneratedOption) => {
@@ -447,7 +495,7 @@ const optionSchema = (option: GeneratedOption) => {
       ? {}
       : { required: true as const }),
     ...(option.type === 'boolean' ? { negatable: true } : {}),
-    ...pathSafety(option)
+    ...valueChecks(option)
   }
 }
 

@@ -451,6 +451,12 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
       withoutFlag: { expectedVersion: readVersion('Voice profile') }
     }
   },
+  'project platform whatsapp line profile picture set': {
+    commitWhatsappLineProfilePicture: { withoutFlag: { uploadId: UPLOAD_ID } },
+    createWhatsappLineProfilePictureUpload: {
+      withoutFlag: { contentType: CONTENT_TYPE }
+    }
+  },
   'project platform whatsapp-business number add': {
     createWhatsappVoipSender: {},
     purchaseSmsNumber: {

@@ -90,6 +90,10 @@ import { createWhatsappSharedLineAssignment } from './create-whatsapp-shared-lin
 import { listWhatsappSharedLineAssignments } from './list-whatsapp-shared-line-assignments.gen.ts'
 import { releaseWhatsappSharedLineAssignment } from './release-whatsapp-shared-line-assignment.gen.ts'
 import { getWhatsappSharedLineAssignment } from './get-whatsapp-shared-line-assignment.gen.ts'
+import { removeWhatsappLineProfilePicture } from './remove-whatsapp-line-profile-picture.gen.ts'
+import { getWhatsappLineProfilePicture } from './get-whatsapp-line-profile-picture.gen.ts'
+import { setWhatsappLineProfile } from './set-whatsapp-line-profile.gen.ts'
+import { getWhatsappLineProfile } from './get-whatsapp-line-profile.gen.ts'
 import { provisionWhatsappDedicatedLine } from './provision-whatsapp-dedicated-line.gen.ts'
 import { releaseWhatsappDedicatedLine } from './release-whatsapp-dedicated-line.gen.ts'
 import { getProjectWhatsappPlatform } from './get-project-whatsapp-platform.gen.ts'
@@ -212,6 +216,10 @@ export const generatedCommands: readonly GeneratedCommand[] = [
   listWhatsappSharedLineAssignments,
   releaseWhatsappSharedLineAssignment,
   getWhatsappSharedLineAssignment,
+  removeWhatsappLineProfilePicture,
+  getWhatsappLineProfilePicture,
+  setWhatsappLineProfile,
+  getWhatsappLineProfile,
   provisionWhatsappDedicatedLine,
   releaseWhatsappDedicatedLine,
   getProjectWhatsappPlatform,
@@ -525,14 +533,6 @@ export const generatedGroups: readonly GeneratedGroup[] = [
       "country"
     ],
     "description": "List the countries to purchase in"
-  },
-  {
-    "command": [
-      "project",
-      "platform",
-      "whatsapp"
-    ],
-    "description": "Inspect and manage project WhatsApp"
   },
   {
     "command": [

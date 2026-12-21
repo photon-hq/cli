@@ -18,6 +18,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "First line of the street address. Null or an empty string clears it.",
       "field": "addressLine1",
       "in": "body",
+      "maxLength": 255,
       "name": "address-line1",
       "nullable": true,
       "type": "string"
@@ -26,6 +27,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "Second line of the street address. Null or an empty string clears it.",
       "field": "addressLine2",
       "in": "body",
+      "maxLength": 255,
       "name": "address-line2",
       "nullable": true,
       "type": "string"
@@ -34,6 +36,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "City or locality. Null or an empty string clears it.",
       "field": "city",
       "in": "body",
+      "maxLength": 255,
       "name": "city",
       "nullable": true,
       "type": "string"
@@ -42,6 +45,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "Whom invoices are addressed to at the company. Null or an empty string clears it.",
       "field": "contactName",
       "in": "body",
+      "maxLength": 255,
       "name": "contact-name",
       "nullable": true,
       "type": "string"
@@ -58,6 +62,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "The company's legal name. Null or an empty string clears it.",
       "field": "legalName",
       "in": "body",
+      "maxLength": 255,
       "name": "legal-name",
       "nullable": true,
       "type": "string"
@@ -66,6 +71,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "The company's registration number. Null or an empty string clears it.",
       "field": "legalNumber",
       "in": "body",
+      "maxLength": 255,
       "name": "legal-number",
       "nullable": true,
       "type": "string"
@@ -74,6 +80,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "State, province, or region. Null or an empty string clears it.",
       "field": "state",
       "in": "body",
+      "maxLength": 255,
       "name": "state",
       "nullable": true,
       "type": "string"
@@ -82,6 +89,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "The company's tax ID, such as a VAT number. Null or an empty string clears it.",
       "field": "taxIdentificationNumber",
       "in": "body",
+      "maxLength": 255,
       "name": "tax-identification-number",
       "nullable": true,
       "type": "string"
@@ -90,6 +98,7 @@ export const updateOrganizationBillingDetails = generatedCommand({
       "description": "Postal code. Null or an empty string clears it.",
       "field": "zipcode",
       "in": "body",
+      "maxLength": 255,
       "name": "zipcode",
       "nullable": true,
       "type": "string"

@@ -36,6 +36,7 @@ import { validatePagination } from '../project/validation.ts'
 import { warnIgnoredIdempotencyKey } from './args.ts'
 import { getSpace } from './generated/get-space.gen.ts'
 import {
+  boundedLength,
   clearFlagOf,
   exactFormat,
   fieldLabel,
@@ -297,6 +298,9 @@ const checkInputField = (
     if (option.pattern !== undefined && typeof item === 'string') {
       exactFormat(option.pattern, source)(item)
     }
+    if (typeof item === 'string') {
+      boundedLength(option, source)(item)
+    }
   }
 }
 
@@ -362,14 +366,17 @@ const checkShape = (
     const value = values?.[field]
     return value === undefined ? name : `${name} ${value}`
   }
-  // The flags may leave the discriminator out, since the command fills it in.
+  // The flags may leave the discriminator out, since the command fills it in
+  // from the shape's other required fields. A shape that requires nothing
+  // else is named only by its discriminator, so that one is needed.
   const choices = shapes.map(({ fields: own, required, values }) => {
     const inferred = (field: string) =>
       !fromInput && values?.[field] !== undefined
-    const needed = required.filter((field) => !inferred(field))
+    const others = required.filter((field) => !inferred(field))
+    const needed = others.length === 0 ? required : others
     const optional = [
       ...own.filter((field) => !required.includes(field)),
-      ...required.filter(inferred)
+      ...required.filter((field) => !needed.includes(field))
     ]
     return `${needed.map((field) => named(field, values)).join(' and ')}${
       optional.length === 0

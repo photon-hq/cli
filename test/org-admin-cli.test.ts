@@ -21,10 +21,7 @@ import type { ReadableInput } from '../src/core/input.ts'
 import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
-import {
-  type Declared,
-  SSO_SUBSCRIPTION_FAILURE_DETAIL
-} from './golden/support.ts'
+import type { Declared } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectScope,
@@ -44,6 +41,7 @@ const periodEnd = '2026-09-01T00:00:00.000Z'
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
 const ORGANIZATION = `organization "Acme" (${TEST_ORGANIZATION_ID})`
+const FAILURE_DETAIL_ROW = /Failure detail\s+an earlier attempt/u
 const SERVICE_IDENTITY_ID = 'pho_si_01h455vb4pex5vsknk084sn02q'
 const CREDENTIAL_ID = 'pho_scred_01h455vb4pex5vsknk084sn02q'
 const NEW_OWNER_ID = 'pho_acc_00000000000000000000000003'
@@ -60,7 +58,7 @@ const subscription = (fields: Partial<Subscription> = {}): Subscription => ({
   currency: 'usd',
   currentPeriodEnd: periodEnd,
   failureCode: null,
-  ...SSO_SUBSCRIPTION_FAILURE_DETAIL,
+  failureDetail: null,
   firstChargeAt: null,
   interval: 'monthly',
   nextRenewalAt: periodEnd,
@@ -332,10 +330,30 @@ describe('org sso subscribe', () => {
       next: [
         {
           description: 'See the new price and subscribe again',
-          run: `${CLI_NAME} org sso subscribe`
+          run: `${CLI_NAME} org sso subscribe --json --org ${TEST_ORGANIZATION_ID}`
         }
       ]
     })
+
+    mocks.subscribeSso.mockRejectedValueOnce(
+      conflict('ORGANIZATION_VERSION_CONFLICT', 'subscribeSso')
+    )
+    const changedWithCode = await invoke([
+      'org',
+      'sso',
+      'subscribe',
+      '--promotion-code',
+      'SSO-SPRING',
+      '--idempotency-key',
+      'sso-changed-1',
+      '--yes'
+    ])
+    expect(jsonError(changedWithCode.stdout).error.next).toEqual([
+      {
+        description: 'See the new price and subscribe again',
+        run: `${CLI_NAME} org sso subscribe --json --promotion-code SSO-SPRING --org ${TEST_ORGANIZATION_ID}`
+      }
+    ])
 
     mocks.getSsoSubscription
       .mockResolvedValueOnce(subscription({ amount: '240.00' }))
@@ -436,6 +454,211 @@ describe('org sso subscribe', () => {
     })
   })
 
+  test('--promotion-code goes into the question and the request, and a retry with the same --idempotency-key sends it again', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+    mocks.getSsoSubscription
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(subscribed)
+
+    const asked = await terminalInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope,
+      stdin: terminal('y\n')
+    })(['org', 'sso', 'subscribe', '--promotion-code', 'SSO-SPRING'])
+
+    expect(asked.exitCodes).toEqual([])
+    expect(asked.stderr).toBe(
+      `${ONLY_ORGANIZATION_LINE}Subscribe ${ORGANIZATION} to SSO for 220.00 USD a month with promotion code SSO-SPRING? It's billed monthly in advance, and the first charge is prorated to the end of the period on ${periodEnd}. A refused code ends the purchase, and the subscription's failure detail says why. [y/N] `
+    )
+    expect(mocks.subscribeSso).toHaveBeenCalledWith(
+      {
+        body: {
+          expectedAmount: '220.00',
+          expectedCurrency: 'usd',
+          expectedCurrentPeriodEnd: periodEnd,
+          promotionCode: 'SSO-SPRING'
+        },
+        headers: { idempotencyKey: expect.stringMatching(UUID_V4_PATTERN) },
+        path: { organizationId: TEST_ORGANIZATION_ID }
+      },
+      undefined
+    )
+
+    const invoke = cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })
+    mocks.subscribeSso.mockRejectedValueOnce(new TransportError('offline'))
+    mocks.getSsoSubscription.mockResolvedValue(subscription())
+    const keyed = [
+      'org',
+      'sso',
+      'subscribe',
+      '--yes',
+      '--idempotency-key',
+      'sso-promotion-1'
+    ]
+    const offline = await invoke([...keyed, '--promotion-code', 'SSO-SPRING'])
+    expect(jsonError(offline.stdout).error.code).toBe('API_CONNECTION_ERROR')
+    expect(await journal(configDirectory)).toContain(
+      '"promotionCode": "SSO-SPRING"'
+    )
+
+    const otherCode = await invoke([...keyed, '--promotion-code', 'SSO-SUMMER'])
+    expect(otherCode.exitCodes).toEqual([2])
+    expect(jsonError(otherCode.stdout).error.code).toBe(
+      'IDEMPOTENCY_KEY_REUSED'
+    )
+
+    mocks.getSsoSubscription.mockResolvedValue(subscribed)
+    const retried = await invoke([...keyed, '--promotion-code', 'SSO-SPRING'])
+    expect(retried.exitCodes).toEqual([])
+    expect(mocks.subscribeSso).toHaveBeenCalledTimes(3)
+    expect(mocks.subscribeSso.mock.calls[2]).toEqual(
+      mocks.subscribeSso.mock.calls[1]
+    )
+    expect(mocks.subscribeSso).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ promotionCode: 'SSO-SPRING' }),
+        headers: { idempotencyKey: 'sso-promotion-1' }
+      }),
+      undefined
+    )
+  })
+
+  test.each([
+    [
+      'an empty --promotion-code',
+      ['--promotion-code', ''],
+      '--promotion-code cannot be empty.'
+    ],
+    [
+      '--promotion-code=',
+      ['--promotion-code='],
+      '--promotion-code cannot be empty.'
+    ]
+  ])(
+    'refuses %s naming the flag before any request',
+    async (_case, flags, detail) => {
+      const { configDirectory } = await createAuthenticatedConfig()
+      const mocks = adminMocks()
+
+      const result = await cliInvoker(configDirectory, asProjectScope({}), {
+        organizationScope: mocks.scope
+      })(['org', 'sso', 'subscribe', ...flags, '--yes'])
+
+      expect(result.exitCodes).toEqual([2])
+      expect(jsonError(result.stdout).error).toMatchObject({
+        code: 'ARGUMENT_VALIDATION',
+        detail
+      })
+      expect(mocks.getOrganization).not.toHaveBeenCalled()
+      expect(mocks.getSsoSubscription).not.toHaveBeenCalled()
+      expect(mocks.subscribeSso).not.toHaveBeenCalled()
+    }
+  )
+
+  test('a refused promotion code reports failureDetail and the two ways to subscribe again, in --json and in text', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+    const refused = subscription({
+      failureCode: 'promotion_code_rejected',
+      failureDetail: 'promotion_code_not_found',
+      state: 'needs_attention'
+    })
+    mocks.getSsoSubscription
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(refused)
+    const args = [
+      'org',
+      'sso',
+      'subscribe',
+      '--promotion-code',
+      'NO-SUCH-CODE',
+      '--yes'
+    ]
+
+    const json = await cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+
+    expect(json.exitCodes).toEqual([1])
+    expect(jsonError(json.stdout).error).toMatchObject({
+      code: 'SSO_SUBSCRIPTION_FAILED',
+      detail:
+        'The subscription needs attention: promotion_code_rejected (promotion_code_not_found).',
+      message: 'Photon could not start the SSO subscription.',
+      next: [
+        {
+          description: 'Subscribe without the promotion code',
+          run: `${CLI_NAME} org sso subscribe --json --org ${TEST_ORGANIZATION_ID}`
+        },
+        {
+          description: 'Or with another promotion code',
+          run: `${CLI_NAME} org sso subscribe --json --org ${TEST_ORGANIZATION_ID} --promotion-code <code>`
+        },
+        {
+          description: 'See the subscription',
+          run: `${CLI_NAME} org sso subscription --org ${TEST_ORGANIZATION_ID}`
+        }
+      ]
+    })
+
+    const text = await terminalInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+
+    expect(text.exitCodes).toEqual([1])
+    expect(text.stderr).toContain(
+      'Detail: The subscription needs attention: promotion_code_rejected (promotion_code_not_found).'
+    )
+    expect(text.stderr).toContain(
+      `Subscribe without the promotion code: ${CLI_NAME} org sso subscribe --no-color --org ${TEST_ORGANIZATION_ID}`
+    )
+  })
+
+  test('an organization already subscribed sends no request and warns that this run redeemed no promotion code', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+    mocks.getSsoSubscription.mockResolvedValueOnce(subscribed)
+
+    const result = await cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(['org', 'sso', 'subscribe', '--promotion-code', 'SSO-SPRING', '--yes'])
+
+    expect(result.exitCodes).toEqual([])
+    expect(result.stderr).toContain(
+      "Warning: The organization is already subscribed, so this run didn't redeem promotion code SSO-SPRING."
+    )
+    expect(JSON.parse(result.stdout)).toEqual(subscribed)
+    expect(mocks.subscribeSso).not.toHaveBeenCalled()
+  })
+
+  test('prints failureDetail from the subscription it settles on, in text and --json', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+    const withDetail = { ...subscribed, failureDetail: 'an earlier attempt' }
+    mocks.getSsoSubscription
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(withDetail)
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(withDetail)
+    const args = ['org', 'sso', 'subscribe', '--yes']
+
+    const json = await cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      failureDetail: 'an earlier attempt'
+    })
+
+    const text = await terminalInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+    expect(text.stdout).toMatch(FAILURE_DETAIL_ROW)
+  })
+
   test('fails when the wait ends in a state other than subscribed', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = adminMocks()
@@ -453,6 +676,24 @@ describe('org sso subscribe', () => {
       code: 'SSO_SUBSCRIPTION_FAILED',
       detail: 'The subscription is cancelled.',
       message: 'Photon could not start the SSO subscription.'
+    })
+
+    mocks.getSsoSubscription
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(
+        subscription({
+          failureCode: 'promotion_code_rejected',
+          failureDetail: 'promotion_code_expired',
+          state: 'cancelled'
+        })
+      )
+    const withFailure = await cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(['org', 'sso', 'subscribe', '--yes'])
+    expect(jsonError(withFailure.stdout).error).toMatchObject({
+      code: 'SSO_SUBSCRIPTION_FAILED',
+      detail:
+        'The subscription is cancelled: promotion_code_rejected (promotion_code_expired).'
     })
   })
 })
@@ -486,6 +727,57 @@ describe('org sso unsubscribe', () => {
         {
           description: 'See the SSO configuration and its version',
           run: `${CLI_NAME} org sso view`
+        }
+      ]
+    })
+  })
+
+  test('prints failureDetail, and puts it in the error when the cancellation needs attention', async () => {
+    const { configDirectory } = await createAuthenticatedConfig()
+    const mocks = adminMocks()
+    const cancelled = subscription({
+      cancelsAt: periodEnd,
+      failureDetail: 'an earlier attempt',
+      firstChargeAt: timestamp,
+      state: 'cancel_scheduled'
+    })
+    mocks.getSsoSubscription
+      .mockResolvedValueOnce(cancelled)
+      .mockResolvedValueOnce(cancelled)
+      .mockResolvedValueOnce(
+        subscription({
+          failureCode: 'cancellation_failed',
+          failureDetail: 'billing refused the change',
+          firstChargeAt: timestamp,
+          state: 'needs_attention'
+        })
+      )
+    const args = ['org', 'sso', 'unsubscribe', '--yes']
+
+    const json = await cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      failureDetail: 'an earlier attempt'
+    })
+
+    const text = await terminalInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+    expect(text.stdout).toMatch(FAILURE_DETAIL_ROW)
+
+    const failed = await cliInvoker(configDirectory, asProjectScope({}), {
+      organizationScope: mocks.scope
+    })(args)
+    expect(failed.exitCodes).toEqual([1])
+    expect(jsonError(failed.stdout).error).toMatchObject({
+      code: 'SSO_SUBSCRIPTION_FAILED',
+      detail:
+        'The subscription needs attention: cancellation_failed (billing refused the change).',
+      next: [
+        {
+          description: 'See the subscription',
+          run: `${CLI_NAME} org sso subscription --org ${TEST_ORGANIZATION_ID}`
         }
       ]
     })

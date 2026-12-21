@@ -24,6 +24,8 @@ export const previewProjectBillingChange = generatedCommand({
       "description": "Optional promotion code to preview on a quantity increase. Requires project:manage_billing.",
       "field": "promotionCode",
       "in": "body",
+      "maxLength": 255,
+      "minLength": 1,
       "name": "promotion-code",
       "type": "string"
     },
@@ -31,6 +33,8 @@ export const previewProjectBillingChange = generatedCommand({
       "description": "Subscription id, as listProjectSubscriptions returns it.",
       "field": "subscriptionId",
       "in": "body",
+      "maxLength": 128,
+      "minLength": 1,
       "name": "subscription-id",
       "required": true,
       "type": "string"
@@ -40,7 +44,7 @@ export const previewProjectBillingChange = generatedCommand({
         "fixed_charge",
         "plan_change"
       ],
-      "description": "The change to preview: a fixed charge quantity. The change to preview: a plan change.",
+      "description": "fixed_charge: The change to preview: a fixed charge quantity. plan_change: The change to preview: a plan change.",
       "field": "type",
       "in": "body",
       "name": "type",
@@ -58,6 +62,8 @@ export const previewProjectBillingChange = generatedCommand({
       "description": "Target plan to preview.",
       "field": "planId",
       "in": "body",
+      "maxLength": 64,
+      "minLength": 1,
       "name": "plan-code",
       "type": "string"
     }

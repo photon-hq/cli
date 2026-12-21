@@ -2,13 +2,20 @@ import type { CommandRunner } from 'gunshi'
 import type { PhotonCommandServices } from '../../../app/services.ts'
 import { CliError, copyCliError } from '../../../core/errors.ts'
 import type { CliOutput } from '../../../core/output.ts'
-import { detail, inert } from '../../../core/presenter.ts'
+import {
+  type CommandRun,
+  detail,
+  inert,
+  rerunCommand
+} from '../../../core/presenter.ts'
 import { CLI_NAME } from '../../../meta.ts'
 import { resolveOrganizationId } from '../../../organization/command-helpers.ts'
 import type {
   SsoQuote,
   SsoSubscription
 } from '../../../organization/service.ts'
+import { withPromotionCode } from '../../../project/presenter.ts'
+import { boundedLength } from '../../generated-command.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type {
   OrgSsoSubscribeParams,
@@ -21,6 +28,7 @@ const SUBSCRIBING = 'subscribing'
 const SUBSCRIBED = 'subscribed'
 const CANCELLING = 'cancellation_pending'
 const NEEDS_ATTENTION = 'needs_attention'
+const PROMOTION_CODE_REJECTED = 'promotion_code_rejected'
 const CANCELLED: readonly SsoSubscription['state'][] = [
   'cancel_scheduled',
   'cancelled'
@@ -44,7 +52,8 @@ const subscriptionDetails = (
     { label: 'Next renewal', value: subscription.nextRenewalAt },
     { label: 'Cancels at', value: subscription.cancelsAt },
     { label: 'Can set up SSO', value: subscription.canConfigure },
-    { label: 'Failure', value: subscription.failureCode }
+    { label: 'Failure', value: subscription.failureCode },
+    { label: 'Failure detail', value: subscription.failureDetail }
   ])
 
 const settle = async (
@@ -59,31 +68,100 @@ const settle = async (
       await photon.organizations.getSsoSubscription(organizationId)
   })
 
+const failureOf = (subscription: SsoSubscription): string => {
+  const code = subscription.failureCode ?? 'Photon gave no reason'
+  return subscription.failureDetail === null
+    ? code
+    : `${code} (${subscription.failureDetail})`
+}
+
+// Any other state the wait ended in, with the failure Photon recorded on it.
+const endedIn = (subscription: SsoSubscription): string => {
+  const reported = [
+    subscription.failureCode,
+    subscription.failureDetail === null
+      ? null
+      : `(${subscription.failureDetail})`
+  ].filter((part) => part !== null)
+  return reported.length === 0
+    ? `The subscription is ${subscription.state}.`
+    : `The subscription is ${subscription.state}: ${reported.join(' ')}.`
+}
+
+interface NextStep {
+  description: string
+  run: string
+}
+
+// The same subscribe for the same organization, asking again: without --yes,
+// and without the --idempotency-key, so the new purchase gets a new one.
+const subscribeAgain = (
+  command: CommandRun,
+  organizationId: string,
+  without: readonly string[] = []
+): string =>
+  rerunCommand(command, {
+    append: [],
+    scope: { org: organizationId },
+    without: ['idempotencyKey', 'yes', ...without]
+  })
+
+// A refused code ends the purchase. A new one goes without it or with
+// another, under a new idempotency key.
+const afterRefusedCode = (
+  command: CommandRun,
+  organizationId: string
+): NextStep[] => {
+  const withoutCode = subscribeAgain(command, organizationId, ['promotionCode'])
+  return [
+    { description: 'Subscribe without the promotion code', run: withoutCode },
+    {
+      description: 'Or with another promotion code',
+      run: `${withoutCode} --promotion-code <code>`
+    }
+  ]
+}
+
 // The wait succeeds only in a state the command asked for, as AWS CLI
 // waiters and kubectl wait do. A subscription that needs attention failed to
-// charge or to cancel, and failureCode says why.
+// charge or to cancel: failureCode says why, and failureDetail, when Photon
+// gives one, says more.
 const settled = (
   subscription: SsoSubscription,
   wanted: readonly SsoSubscription['state'][],
-  failed: string
+  failed: string,
+  organizationId: string,
+  refusedCode: () => NextStep[] = () => []
 ): SsoSubscription => {
   if (wanted.includes(subscription.state)) {
     return subscription
   }
+  const needsAttention = subscription.state === NEEDS_ATTENTION
   throw new CliError('SSO_SUBSCRIPTION_FAILED', failed, {
-    detail:
-      subscription.state === NEEDS_ATTENTION
-        ? `The subscription needs attention: ${subscription.failureCode ?? 'Photon gave no reason'}.`
-        : `The subscription is ${subscription.state}.`,
+    detail: needsAttention
+      ? `The subscription needs attention: ${failureOf(subscription)}.`
+      : endedIn(subscription),
     next: [
+      ...(needsAttention && subscription.failureCode === PROMOTION_CODE_REJECTED
+        ? refusedCode()
+        : []),
       {
         description: 'See the subscription',
-        run: `${CLI_NAME} org sso subscription`
+        run: `${CLI_NAME} org sso subscription --org ${organizationId}`
       }
     ],
     reason: subscription.failureCode ?? subscription.state
   })
 }
+
+const REFUSED_CODE =
+  " A refused code ends the purchase, and the subscription's failure detail says why."
+
+/** --promotion-code as the contract takes it: at least one character. */
+const validatePromotionCode = (value: string | undefined) =>
+  value === undefined
+    ? undefined
+    : boundedLength({ minLength: 1 }, '--promotion-code')(value)
 
 const paymentMethodRequired = (): CliError =>
   new CliError(
@@ -111,12 +189,15 @@ const quoteOf = (subscription: SsoSubscription): SsoQuote => ({
 const subscribeIntent = async (
   photon: PhotonCommandServices,
   organizationId: string,
-  suppliedIdempotencyKey: string | undefined
+  suppliedIdempotencyKey: string | undefined,
+  promotionCode: string | undefined
 ) => {
   const recorded = await photon.operations.continuationIntent(
     'organization-sso.subscribe',
     suppliedIdempotencyKey,
-    (intent) => intent.organizationId === organizationId
+    (intent) =>
+      intent.organizationId === organizationId &&
+      intent.promotionCode === promotionCode
   )
   if (recorded !== undefined) {
     return { intent: recorded }
@@ -133,14 +214,15 @@ const subscribeIntent = async (
     intent: {
       ...quoteOf(subscription),
       kind: 'organization-sso.subscribe' as const,
-      organizationId
+      organizationId,
+      ...(promotionCode === undefined ? {} : { promotionCode })
     }
   }
 }
 
-// A changed price is a 409: nothing was charged, and a new run reads the new
-// quote.
-const quoteChanged = (error: unknown): unknown =>
+// A changed price is a 409: nothing was charged, and a new run, with the
+// same promotion code, reads the new quote.
+const quoteChanged = (error: unknown, subscribe: string): unknown =>
   error instanceof CliError && error.code === 'ORGANIZATION_VERSION_CONFLICT'
     ? copyCliError(error, {
         detail:
@@ -148,7 +230,7 @@ const quoteChanged = (error: unknown): unknown =>
         next: [
           {
             description: 'See the new price and subscribe again',
-            run: `${CLI_NAME} org sso subscribe`
+            run: subscribe
           }
         ]
       })
@@ -166,13 +248,20 @@ export const runSubscribe: CommandRunner<OrgSsoSubscribeParams> = async (
   context
 ) => {
   const { photon } = context.extensions
+  const promotionCode = validatePromotionCode(context.values.promotionCode)
   const organizationId = await resolveOrganizationId(photon)
   const quote = await subscribeIntent(
     photon,
     organizationId,
-    context.values.idempotencyKey
+    context.values.idempotencyKey,
+    promotionCode
   )
   if ('subscribed' in quote) {
+    if (promotionCode !== undefined) {
+      photon.output.warning(
+        `The organization is already subscribed, so this run didn't redeem promotion code ${promotionCode}.`
+      )
+    }
     photon.output.success(quote.subscribed, [
       inert(`Organization ${organizationId} is already subscribed to SSO.`),
       ...subscriptionDetails(photon.output, quote.subscribed)
@@ -182,8 +271,8 @@ export const runSubscribe: CommandRunner<OrgSsoSubscribeParams> = async (
   const { intent } = quote
   const price = `${intent.expectedAmount} ${intent.expectedCurrency.toUpperCase()}`
   const confirmed = await confirmRiskyAction(context, {
-    action: `subscribe ${await organizationLabel(photon, organizationId)} to SSO for ${price} a month`,
-    consequence: `It's billed monthly in advance, and the first charge is prorated to the end of the period on ${intent.expectedCurrentPeriodEnd}.`,
+    action: `subscribe ${await organizationLabel(photon, organizationId)} to SSO for ${price} a month${withPromotionCode(intent.promotionCode)}`,
+    consequence: `It's billed monthly in advance, and the first charge is prorated to the end of the period on ${intent.expectedCurrentPeriodEnd}.${intent.promotionCode === undefined ? '' : REFUSED_CODE}`,
     scope: { org: organizationId }
   })
   if (!confirmed) {
@@ -204,14 +293,17 @@ export const runSubscribe: CommandRunner<OrgSsoSubscribeParams> = async (
             {
               expectedAmount: intent.expectedAmount,
               expectedCurrency: intent.expectedCurrency,
-              expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd
+              expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd,
+              ...(intent.promotionCode === undefined
+                ? {}
+                : { promotionCode: intent.promotionCode })
             },
             idempotencyKey
           )
       )
     ).result
   } catch (error) {
-    throw quoteChanged(error)
+    throw quoteChanged(error, subscribeAgain(context, organizationId))
   }
   if (context.values.wait === false) {
     photon.output.success(
@@ -225,7 +317,9 @@ export const runSubscribe: CommandRunner<OrgSsoSubscribeParams> = async (
   const subscription = settled(
     await settle(photon, organizationId),
     [SUBSCRIBED],
-    'Photon could not start the SSO subscription.'
+    'Photon could not start the SSO subscription.',
+    organizationId,
+    () => afterRefusedCode(context, organizationId)
   )
   photon.output.success(subscription, [
     photon.output.style('green', 'Subscribed the organization to SSO.'),
@@ -295,7 +389,8 @@ export const runUnsubscribe: CommandRunner<OrgSsoUnsubscribeParams> = async (
   const subscription = settled(
     await settle(photon, organizationId),
     CANCELLED,
-    'Photon could not cancel the SSO subscription.'
+    'Photon could not cancel the SSO subscription.',
+    organizationId
   )
   photon.output.success(subscription, [
     photon.output.style(

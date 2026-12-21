@@ -44,6 +44,8 @@ export const updateDeveloperOtelExportDestination = generatedCommand({
       "description": "Absolute HTTPS OTLP base URL on port 443 or 4318 without userinfo, query, fragment, or blocked IP address. A write accepts an IP address host only if it is a public IPv4 address.",
       "field": "endpoint",
       "in": "body",
+      "maxLength": 2048,
+      "minLength": 1,
       "name": "endpoint",
       "type": "string"
     },
@@ -59,6 +61,8 @@ export const updateDeveloperOtelExportDestination = generatedCommand({
       "description": "Display name of the export destination, 1 to 64 Unicode code points without control characters, unique within the project.",
       "field": "name",
       "in": "body",
+      "maxLength": 64,
+      "minLength": 1,
       "name": "name",
       "type": "string"
     }

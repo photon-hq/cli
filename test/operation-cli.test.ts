@@ -19,6 +19,7 @@ import type {
   CreateOrganizationInvitationOutput,
   CreateProjectApiKeyOutput,
   CreateSharedLineAssignmentOutput,
+  CreateWhatsappLineProfilePictureUploadOutput,
   GetAccountOutput,
   GetAgentProfileOutput,
   GetOperationOutput,
@@ -141,6 +142,18 @@ const agentProfile = {
 const newerProject = { ...projectFixture, futureField: 'from-a-newer-api' }
 
 const newerAgentProfile = { ...agentProfile, futureField: 'from-a-newer-api' }
+const linePicture = {
+  url: 'https://images.example.test/lines/acme-support.png'
+}
+const WHATSAPP_LINE_ID = 'pho_res_01h455vb4pex5vsknk084sn02q'
+const linePictureUpload = (
+  uploadId: string
+): CreateWhatsappLineProfilePictureUploadOutput => ({
+  expiresAt: timestamp,
+  formFields: {},
+  uploadId,
+  uploadUrl: `https://storage.example.test/${uploadId}`
+})
 
 const newerAccount = { ...accountFixture, futureField: 'from-a-newer-api' }
 
@@ -2350,6 +2363,177 @@ describe('recoverable operation CLI', () => {
     await authenticated.remove()
   })
 
+  // A WhatsApp line's picture is held as an avatar is: its contents until the
+  // file is sent, then the upload that commits it. A replay commits that
+  // upload again, which Photon answers with the picture it made, or sends
+  // the file again when it never reached the storage provider.
+  test('resumes an uncertain WhatsApp line picture commit without uploading the file again', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const pictureFile = join(authenticated.configDirectory, 'logo.png')
+    await writeFile(
+      pictureFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+      { mode: 0o600 }
+    )
+    const createWhatsappLineProfilePictureUpload = vi.fn(() =>
+      Promise.resolve(linePictureUpload('pho_upl_01h455vb4pex5vsknk084sn02q'))
+    )
+    const commitWhatsappLineProfilePicture = vi
+      .fn((_input: unknown) => Promise.resolve(linePicture))
+      .mockRejectedValueOnce(unavailable())
+    const uploadFetch = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 }))
+    )
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({
+        platforms: {
+          commitWhatsappLineProfilePicture,
+          createWhatsappLineProfilePictureUpload
+        }
+      }),
+      { fetch: uploadFetch }
+    )
+
+    const failed = await invoke([
+      'project',
+      'platform',
+      'whatsapp',
+      'line',
+      'profile',
+      'picture',
+      'set',
+      WHATSAPP_LINE_ID,
+      pictureFile,
+      ...REPLAY_PROJECT,
+      '--yes'
+    ])
+    const operationId = failedOperationId(failed.stdout)
+    const recorded = JSON.parse(
+      (await invoke(['operation', 'view', operationId])).stdout
+    ) as { operation: { input: Record<string, unknown> } }
+    expect(recorded.operation).toMatchObject({
+      input: {
+        contentType: 'image/png',
+        fileName: 'logo.png',
+        phase: 'commit',
+        projectId: 'pho_prj_00000000000000000000000001',
+        resourceId: WHATSAPP_LINE_ID
+      }
+    })
+    expect(recorded.operation.input).not.toHaveProperty('fileContents')
+
+    const replayed = await invoke(['operation', 'replay', operationId, '--yes'])
+
+    expect(replayed.stderr).toBe('')
+    expect(JSON.parse(replayed.stdout)).toEqual({
+      operation: {
+        kind: 'whatsapp-line-profile-picture.set',
+        operationId,
+        status: 'resolved'
+      },
+      result: linePicture
+    })
+    expect(createWhatsappLineProfilePictureUpload).toHaveBeenCalledOnce()
+    expect(uploadFetch).toHaveBeenCalledOnce()
+    expect(
+      commitWhatsappLineProfilePicture.mock.calls.map(([input]) => input)
+    ).toEqual([
+      {
+        body: { uploadId: 'pho_upl_01h455vb4pex5vsknk084sn02q' },
+        path: {
+          projectId: 'pho_prj_00000000000000000000000001',
+          resourceId: WHATSAPP_LINE_ID
+        }
+      },
+      {
+        body: { uploadId: 'pho_upl_01h455vb4pex5vsknk084sn02q' },
+        path: {
+          projectId: 'pho_prj_00000000000000000000000001',
+          resourceId: WHATSAPP_LINE_ID
+        }
+      }
+    ])
+    await authenticated.remove()
+  })
+
+  test('uploads the WhatsApp line picture again on a replay after its file failed to send', async () => {
+    const authenticated = await createAuthenticatedConfig()
+    const pictureFile = join(authenticated.configDirectory, 'logo.png')
+    await writeFile(
+      pictureFile,
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+      { mode: 0o600 }
+    )
+    const createWhatsappLineProfilePictureUpload = vi
+      .fn()
+      .mockResolvedValueOnce(
+        linePictureUpload('pho_upl_01h455vb4pex5vsknk084sn021')
+      )
+      .mockResolvedValueOnce(
+        linePictureUpload('pho_upl_01h455vb4pex5vsknk084sn022')
+      )
+    const commitWhatsappLineProfilePicture = vi.fn((_input: unknown) =>
+      Promise.resolve(linePicture)
+    )
+    const uploadFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const invoke = cliInvoker(
+      authenticated.configDirectory,
+      asProjectScope({
+        platforms: {
+          commitWhatsappLineProfilePicture,
+          createWhatsappLineProfilePictureUpload
+        }
+      }),
+      { fetch: uploadFetch }
+    )
+
+    const failed = await invoke([
+      'project',
+      'platform',
+      'whatsapp',
+      'line',
+      'profile',
+      'picture',
+      'set',
+      WHATSAPP_LINE_ID,
+      pictureFile,
+      ...REPLAY_PROJECT,
+      '--yes'
+    ])
+    expect(JSON.parse(failed.stdout)).toMatchObject({
+      error: { code: 'PICTURE_UPLOAD_FAILED', replayable: true }
+    })
+    expect(commitWhatsappLineProfilePicture).not.toHaveBeenCalled()
+
+    const replayed = await invoke([
+      'operation',
+      'replay',
+      failedOperationId(failed.stdout),
+      '--yes'
+    ])
+
+    expect(replayed.stderr).toBe('')
+    expect(JSON.parse(replayed.stdout).result).toEqual(linePicture)
+    expect(createWhatsappLineProfilePictureUpload).toHaveBeenCalledTimes(2)
+    expect(uploadFetch).toHaveBeenCalledTimes(2)
+    expect(
+      commitWhatsappLineProfilePicture.mock.calls.map(([input]) => input)
+    ).toEqual([
+      {
+        body: { uploadId: 'pho_upl_01h455vb4pex5vsknk084sn022' },
+        path: {
+          projectId: 'pho_prj_00000000000000000000000001',
+          resourceId: WHATSAPP_LINE_ID
+        }
+      }
+    ])
+    await authenticated.remove()
+  })
+
   // Photon takes no key for an agent avatar commit, so a rerun can't be
   // matched to the lost commit's record: it uploads the file again.
   // `operation replay` still commits the recorded upload.
@@ -3971,6 +4155,44 @@ describe('recoverable operation CLI', () => {
       setUp: async (folder: string) => {
         await writeFile(
           join(folder, 'agent.png'),
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0])
+        )
+      }
+    },
+    {
+      args: (folder: string) => [
+        'project',
+        'platform',
+        'whatsapp',
+        'line',
+        'profile',
+        'picture',
+        'set',
+        WHATSAPP_LINE_ID,
+        join(folder, 'logo.png'),
+        ...REPLAY_PROJECT,
+        '--yes'
+      ],
+      kind: 'whatsapp-line-profile-picture.set',
+      response: { ...linePicture, futureField: 'from-a-newer-api' },
+      scopes: (call: ReplayCall) => ({
+        fetch: vi.fn(() =>
+          Promise.resolve(new Response(null, { status: 204 }))
+        ),
+        projectScope: asProjectScope({
+          platforms: {
+            commitWhatsappLineProfilePicture: call,
+            createWhatsappLineProfilePictureUpload: vi.fn(() =>
+              Promise.resolve(
+                linePictureUpload('pho_upl_01h455vb4pex5vsknk084sn02q')
+              )
+            )
+          }
+        })
+      }),
+      setUp: async (folder: string) => {
+        await writeFile(
+          join(folder, 'logo.png'),
           Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0])
         )
       }

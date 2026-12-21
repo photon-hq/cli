@@ -179,7 +179,6 @@ export const NAME_TABLE: NameTable = {
     'project platform sms number area-code':
       'List the area codes to purchase in',
     'project platform sms number country': 'List the countries to purchase in',
-    'project platform whatsapp': 'Inspect and manage project WhatsApp',
     'project platform whatsapp assignment':
       'Manage WhatsApp shared-line assignments',
     'project platform whatsapp-business account phone-number':
@@ -235,6 +234,11 @@ export const NAME_TABLE: NameTable = {
     // calls, as account avatar upload does, and commits it at the
     // organization's current version.
     commitOrganizationAvatar: { kind: 'hand-written' },
+    // project platform whatsapp line profile picture set creates the upload,
+    // sends the file to its upload URL and commits it, as project
+    // agent-profile avatar upload does. It asks first, as the commit's marks
+    // say, and names the line's phone number.
+    commitWhatsappLineProfilePicture: { kind: 'hand-written' },
     countFilteredVerificationCodes: { kind: 'generated' },
     countMessages: { kind: 'generated' },
     countResourceFilteredVerificationCodes: {
@@ -291,6 +295,7 @@ export const NAME_TABLE: NameTable = {
     createServiceIdentityM2MClient: { kind: 'hand-written' },
     createTenDlcBrand: { kind: 'hand-written' },
     createTenDlcCampaign: { kind: 'hand-written' },
+    createWhatsappLineProfilePictureUpload: { kind: 'hand-written' },
     createWhatsappSharedLineAssignment: { kind: 'generated' },
     // account delete names the account and asks for its email.
     deleteAccount: { kind: 'hand-written' },
@@ -502,6 +507,25 @@ export const NAME_TABLE: NameTable = {
       command: ['project', 'webhook', 'event-type', 'schema'],
       kind: 'generated'
     },
+    getWhatsappLineProfile: {
+      kind: 'generated',
+      needs: 'a dedicated WhatsApp line'
+    },
+    // A line's custom picture is its profile's, so its commands go under
+    // profile, with the picture words the contract's summaries use.
+    getWhatsappLineProfilePicture: {
+      command: [
+        'project',
+        'platform',
+        'whatsapp',
+        'line',
+        'profile',
+        'picture',
+        'view'
+      ],
+      kind: 'generated',
+      needs: 'a dedicated WhatsApp line with a custom picture'
+    },
     getWhatsappSharedLineAssignment: {
       kind: 'generated',
       needs:
@@ -697,6 +721,25 @@ export const NAME_TABLE: NameTable = {
       command: ['project', 'space', 'participant', 'remove'],
       kind: 'generated'
     },
+    removeWhatsappLineProfilePicture: {
+      command: [
+        'project',
+        'platform',
+        'whatsapp',
+        'line',
+        'profile',
+        'picture',
+        'remove'
+      ],
+      consequence:
+        'The line takes at most one profile change an hour, and three in 24 hours.',
+      examples: [
+        '# The line keeps its name and shows no picture:',
+        '$ project platform whatsapp line profile picture remove <resource-id>'
+      ],
+      kind: 'generated',
+      line: 'resourceId'
+    },
     resendOrganizationInvitation: { kind: 'generated' },
     resubmitTenDlcCampaign: { kind: 'hand-written' },
     retryOrganizationConnectionSync: {
@@ -773,6 +816,22 @@ export const NAME_TABLE: NameTable = {
     setOrganizationBillingContact: {
       command: ['org', 'billing', 'contact', 'set'],
       kind: 'generated'
+    },
+    // The body's mode names its shape, so --name alone sets custom mode.
+    setWhatsappLineProfile: {
+      command: ['project', 'platform', 'whatsapp', 'line', 'profile', 'set'],
+      consequence:
+        'The line takes at most one profile change an hour, and three in 24 hours.',
+      examples: [
+        '# The line shows its own name, and a picture once picture set gives it one:',
+        '$ project platform whatsapp line profile set <resource-id> --name "Acme Support"',
+        "# The line shows the project's agent profile, and drops its own name and picture:",
+        '$ project platform whatsapp line profile set <resource-id> --mode project',
+        '# The line shows its phone number and no picture:',
+        '$ project platform whatsapp line profile set <resource-id> --mode none'
+      ],
+      kind: 'generated',
+      line: 'resourceId'
     },
     // org sso subscribe reads the quote, shows it in its question and sends
     // it back. Its 202 leads to the subscription, whose subscribing state

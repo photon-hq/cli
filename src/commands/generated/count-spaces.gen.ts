@@ -42,6 +42,7 @@ export const countSpaces = generatedCommand({
       "description": "Comma-separated public content types to exclude from matching Messages. Requires messageResourceId. A group is excluded when its type or all its parts are excluded.",
       "field": "messageExcludeContentTypes",
       "in": "query",
+      "maxLength": 1024,
       "name": "message-exclude-content-types",
       "type": "string"
     },
@@ -71,6 +72,8 @@ export const countSpaces = generatedCommand({
       "description": "Matches participant phone or email handles case-insensitively, excluding participantId. Phone formatting characters are optional.",
       "field": "participantHandle",
       "in": "query",
+      "maxLength": 320,
+      "minLength": 1,
       "name": "participant-handle",
       "type": "string"
     },
