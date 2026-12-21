@@ -2115,6 +2115,7 @@ USAGE:
 
 COMMANDS:
   assignment          Manage WhatsApp shared-line assignments
+  line                Manage one dedicated WhatsApp line
   purchase            Provision dedicated WhatsApp line (beta)
   release             Release dedicated WhatsApp line (beta)
   view                Get project WhatsApp platform (beta)
@@ -2143,6 +2144,76 @@ COMMANDS:
   list             List WhatsApp shared line assignments (beta)
   release          Release WhatsApp shared line assignment (beta)
   view             Get WhatsApp shared line assignment (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform whatsapp line --help
+Manage one dedicated WhatsApp line
+
+USAGE:
+  photon project platform whatsapp line <COMMAND> [OPTIONS]
+
+COMMANDS:
+  profile          View and set what a dedicated WhatsApp line shows people
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform whatsapp line profile --help
+View and set what a dedicated WhatsApp line shows people
+
+USAGE:
+  photon project platform whatsapp line profile <COMMAND> [OPTIONS]
+
+COMMANDS:
+  picture          View, set and remove a WhatsApp line's custom profile picture
+  set              Set WhatsApp line profile (beta)
+  view             Get WhatsApp line profile (beta)
+
+OPTIONS:
+  -h, --help                   Display this help message
+  -v, --version                Display this version
+  --color                      Use color in terminal output (default: true)
+  --no-color                   Negatable of --color
+  --debug                      Include sanitized HTTP and error diagnostics (default: false)
+  --json                       Print one JSON object instead of human-readable output (default: false)
+  --no-input                   Never ask a question; fail and name the flag instead (default: false)
+  --org <org>                  Organization ID for this command (or set PHOTON_ORGANIZATION_ID)
+  --project <project>          Project ID for this command (or set PHOTON_PROJECT_ID)
+
+Agents and scripts: add --json to any photon command for output a program can read.
+
+$ photon project platform whatsapp line profile picture --help
+View, set and remove a WhatsApp line's custom profile picture
+
+USAGE:
+  photon project platform whatsapp line profile picture <COMMAND> [OPTIONS]
+
+COMMANDS:
+  remove          Remove WhatsApp line profile picture (beta)
+  set             Set a WhatsApp line's custom profile picture (beta)
+  view            Get WhatsApp line profile picture (beta)
 
 OPTIONS:
   -h, --help                   Display this help message

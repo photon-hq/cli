@@ -25,6 +25,8 @@ export const createOrGetSpace = generatedCommand({
       "description": "Optional initial display name for a newly created group Space. Applied only when creating a new group on platforms that support creation-time naming; rejected on direct Spaces and platforms without creation-time naming.",
       "field": "name",
       "in": "body",
+      "maxLength": 512,
+      "minLength": 1,
       "name": "name",
       "type": "string"
     },

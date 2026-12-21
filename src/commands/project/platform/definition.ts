@@ -7,6 +7,7 @@ import type { PhotonCommandParams } from '../../types.ts'
 import { paginationArgs, promotionCodeArg } from '../args.ts'
 import { telegramCommand } from './telegram/definition.ts'
 import { voiceCommand } from './voice/definition.ts'
+import { whatsappCommand } from './whatsapp/definition.ts'
 
 type PlatformParams = PhotonCommandParams
 type PlatformListParams = PhotonCommandParams
@@ -626,6 +627,7 @@ export const platformCommand = defineWithTypes<PlatformParams>()({
     sms: smsCommand,
     telegram: telegramCommand,
     voice: voiceCommand,
+    whatsapp: whatsappCommand,
     'whatsapp-business': whatsappBusinessCommand
   }
 })

@@ -57,6 +57,8 @@ export const updateSpace = generatedCommand({
       "description": "Replacement display name for the Space, or null to clear the name.",
       "field": "name",
       "in": "body",
+      "maxLength": 512,
+      "minLength": 1,
       "name": "name",
       "nullable": true,
       "type": "string"

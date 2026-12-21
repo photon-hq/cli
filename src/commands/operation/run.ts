@@ -647,6 +647,20 @@ const replayRisk = async (
       typed: account.email
     }
   }
+  if (operation.kind === 'whatsapp-line-profile-picture.set') {
+    const { LINE_PROFILE_CONSEQUENCE, namedLine } = await import(
+      '../project/platform/whatsapp/run.ts'
+    )
+    const resourceId = String(operation.input.resourceId)
+    const line =
+      yes === true
+        ? resourceId
+        : await namedLine(photon, String(operation.input.projectId), resourceId)
+    return {
+      action: `${action} for line ${line}`,
+      consequence: LINE_PROFILE_CONSEQUENCE
+    }
+  }
   if (operation.kind === 'message.send') {
     const { channel, cost } = sendOn(String(operation.input.platform))
     return {

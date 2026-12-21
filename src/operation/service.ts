@@ -6,7 +6,11 @@ import {
   isInternalIntent
 } from '#internal'
 import type { AccountService } from '../account/service.ts'
-import { type AvatarFile, prepareAvatarFile } from '../core/avatar.ts'
+import {
+  type AvatarFile,
+  type PreparedAvatarFile,
+  prepareAvatarFile
+} from '../core/avatar.ts'
 import {
   CliError,
   copyCliError,
@@ -227,6 +231,7 @@ const storedAvatarFile = (
         | 'account-avatar.upload'
         | 'agent-avatar.upload'
         | 'organization-avatar.upload'
+        | 'whatsapp-line-profile-picture.set'
     }
   >
 ): AvatarFile => {
@@ -668,7 +673,8 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
         expectedAmount: intent.expectedAmount,
         expectedCurrency: intent.expectedCurrency,
         expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd,
-        organizationId: intent.organizationId
+        organizationId: intent.organizationId,
+        ...promotionCodeInput(intent.promotionCode)
       }
     case 'organization-sso.unsubscribe':
       return { organizationId: intent.organizationId }
@@ -726,6 +732,14 @@ const safeInput = (intent: OperationIntent): Record<string, unknown> => {
     case 'sms-number.delete':
     case 'whatsapp-business-number.delete':
       return { projectId: intent.projectId, resourceId: intent.resourceId }
+    case 'whatsapp-line-profile-picture.set':
+      return {
+        contentType: intent.contentType,
+        fileName: intent.fileName,
+        phase: intent.phase,
+        projectId: intent.projectId,
+        resourceId: intent.resourceId
+      }
     case 'voice-profile-outbound.enable':
       return {
         digestAlgorithm: intent.digestAlgorithm,
@@ -1305,6 +1319,45 @@ export class OperationService {
       async ({ updateIntent }) =>
         await this.#projects.uploadAgentAvatar(
           projectId,
+          file,
+          async (uploadId) => {
+            await updateIntent({
+              ...initialIntent,
+              fileContents: undefined,
+              phase: 'commit',
+              uploadId
+            })
+          }
+        )
+    )
+  }
+
+  async executeWhatsappLineProfilePictureUpload(
+    projectId: string,
+    resourceId: string,
+    file: PreparedAvatarFile
+  ): Promise<
+    OperationExecution<
+      Awaited<ReturnType<ProjectService['uploadWhatsappLineProfilePicture']>>
+    >
+  > {
+    const initialIntent: OperationIntent = {
+      contentType: file.contentType,
+      fileContents: file.encodedContents,
+      fileDigest: file.digest,
+      fileName: safeFileName(file.fileName),
+      kind: 'whatsapp-line-profile-picture.set',
+      phase: 'upload',
+      projectId,
+      resourceId
+    }
+    return await this.execute(
+      initialIntent,
+      undefined,
+      async ({ updateIntent }) =>
+        await this.#projects.uploadWhatsappLineProfilePicture(
+          projectId,
+          resourceId,
           file,
           async (uploadId) => {
             await updateIntent({
@@ -2210,6 +2263,8 @@ export class OperationService {
             requiredIdempotencyKey(record)
           )
         )
+      case 'whatsapp-line-profile-picture.set':
+        return await this.#dispatchLineProfilePicture(intent, updateIntent)
       default:
         throw new CliError(
           'OPERATION_JOURNAL_CORRUPT',
@@ -2559,7 +2614,8 @@ export class OperationService {
           {
             expectedAmount: intent.expectedAmount,
             expectedCurrency: intent.expectedCurrency,
-            expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd
+            expectedCurrentPeriodEnd: intent.expectedCurrentPeriodEnd,
+            ...promotionCodeInput(intent.promotionCode)
           },
           requiredIdempotencyKey(record)
         )
@@ -2769,6 +2825,41 @@ export class OperationService {
       return await this.#account.commitAvatar(intent.uploadId)
     }
     return await this.#account.uploadAvatar(
+      storedAvatarFile(intent),
+      async (uploadId) => {
+        await updateIntent({
+          ...intent,
+          fileContents: undefined,
+          phase: 'commit',
+          uploadId
+        })
+      }
+    )
+  }
+
+  async #dispatchLineProfilePicture(
+    intent: Extract<
+      OperationIntent,
+      { kind: 'whatsapp-line-profile-picture.set' }
+    >,
+    updateIntent: (intent: OperationIntent) => Promise<void>
+  ): Promise<object> {
+    if (intent.phase === 'commit') {
+      if (intent.uploadId === undefined) {
+        throw new CliError(
+          'OPERATION_JOURNAL_CORRUPT',
+          'A commit-phase picture operation is missing its upload ID.'
+        )
+      }
+      return await this.#projects.commitWhatsappLineProfilePicture(
+        intent.projectId,
+        intent.resourceId,
+        intent.uploadId
+      )
+    }
+    return await this.#projects.uploadWhatsappLineProfilePicture(
+      intent.projectId,
+      intent.resourceId,
       storedAvatarFile(intent),
       async (uploadId) => {
         await updateIntent({

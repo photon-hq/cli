@@ -27,6 +27,7 @@ export const createOrganizationInvoicePaymentSession = generatedCommand({
       "description": "URL to return the customer to after hosted payment completion when its origin is allowed.",
       "field": "returnUrl",
       "in": "body",
+      "maxLength": 1024,
       "name": "return-url",
       "type": "string"
     }

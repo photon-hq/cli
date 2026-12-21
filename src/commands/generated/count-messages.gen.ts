@@ -42,6 +42,7 @@ export const countMessages = generatedCommand({
       "description": "Comma-separated content types to exclude from resource-scoped Message lists and counts. Requires resourceId. A group is excluded when group is selected or all of its parts are excluded; retained Messages are unchanged. Supported values: app, attachment, group, location.request, message.delete, message.read, message.update, poll, poll.vote, profile, reaction, space.background.update, space.profile.share, space.typing.update, sticker, text, typing, voice.",
       "field": "excludeContentTypes",
       "in": "query",
+      "maxLength": 1024,
       "name": "exclude-content-types",
       "type": "string"
     },
@@ -116,6 +117,8 @@ export const countMessages = generatedCommand({
       "description": "IANA zone for calendar-day buckets; defaults to UTC; requires interval",
       "field": "timeZone",
       "in": "query",
+      "maxLength": 100,
+      "minLength": 1,
       "name": "time-zone",
       "type": "string"
     }

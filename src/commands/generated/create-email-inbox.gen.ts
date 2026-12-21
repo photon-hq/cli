@@ -24,6 +24,7 @@ export const createEmailInbox = generatedCommand({
       "description": "The hosted domain the address is on: one of inboxDomains from GET /v1/projects/{projectId}/platforms/email, such as bots.love. A domain this environment does not offer returns 422.",
       "field": "domain",
       "in": "body",
+      "maxLength": 253,
       "name": "domain",
       "required": true,
       "type": "string"
@@ -32,6 +33,8 @@ export const createEmailInbox = generatedCommand({
       "description": "The part of the address before the @: 1 to 64 letters and digits, with single dots, hyphens or underscores between them. Stored lowercase, so `Concierge` and `concierge` are the same address. Omit it and Photon picks a random, unused one of 10 lowercase letters and digits. A retry with the same Idempotency-Key must repeat it exactly, case included, or omit it again.",
       "field": "localPart",
       "in": "body",
+      "maxLength": 64,
+      "minLength": 1,
       "name": "local-part",
       "type": "string"
     }

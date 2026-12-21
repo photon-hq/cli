@@ -5,6 +5,7 @@ import type {
   CancelOperationOutput,
   ChangeProjectSubscriptionPlanOutput,
   CommitAgentProfileAvatarOutput,
+  CommitWhatsappLineProfilePictureOutput,
   CountProjectsOutput,
   CreateProjectApiKeyOutput,
   CreateProjectOutput,
@@ -58,6 +59,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request.ts'
 import { type PollClock, systemPollClock } from '../auth/device-flow.ts'
 import {
   type AvatarFile,
+  PROFILE_PICTURE_IMAGE,
   prepareAvatarFile,
   uploadAvatarFile
 } from '../core/avatar.ts'
@@ -968,6 +970,19 @@ export class ProjectService {
     return await this.#execute((options) =>
       this.#scope.agentProfile.commitAvatar(
         { body: { uploadId }, path: { projectId } },
+        options
+      )
+    )
+  }
+
+  async commitWhatsappLineProfilePicture(
+    projectId: string,
+    resourceId: string,
+    uploadId: string
+  ): Promise<CommitWhatsappLineProfilePictureOutput> {
+    return await this.#execute((options) =>
+      this.#scope.platforms.commitWhatsappLineProfilePicture(
+        { body: { uploadId }, path: { projectId, resourceId } },
         options
       )
     )
@@ -2991,6 +3006,36 @@ export class ProjectService {
 
     await beforeCommit?.(upload.uploadId)
     return await this.commitAgentAvatar(projectId, upload.uploadId)
+  }
+
+  async uploadWhatsappLineProfilePicture(
+    projectId: string,
+    resourceId: string,
+    file: AvatarFile,
+    beforeCommit?: (uploadId: string) => Promise<void>
+  ): Promise<CommitWhatsappLineProfilePictureOutput> {
+    const upload = await this.#execute((options) =>
+      this.#scope.platforms.createWhatsappLineProfilePictureUpload(
+        {
+          body: { contentType: file.contentType },
+          path: { projectId, resourceId }
+        },
+        options
+      )
+    )
+    await uploadAvatarFile(upload, file, {
+      fetch: this.#fetch,
+      image: PROFILE_PICTURE_IMAGE,
+      protocolErrorCode: 'PROJECT_PROTOCOL_ERROR',
+      ...(this.#signal === undefined ? {} : { signal: this.#signal }),
+      timeoutMs: this.#timeoutMs
+    })
+    await beforeCommit?.(upload.uploadId)
+    return await this.commitWhatsappLineProfilePicture(
+      projectId,
+      resourceId,
+      upload.uploadId
+    )
   }
 
   async uploadAttachment(

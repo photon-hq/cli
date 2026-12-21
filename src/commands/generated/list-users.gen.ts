@@ -48,6 +48,7 @@ export const listUsers = generatedCommand({
       "description": "Comma-separated public content types to exclude from matching Messages. Requires messageResourceId. A group is excluded when its type or all its parts are excluded.",
       "field": "messageExcludeContentTypes",
       "in": "query",
+      "maxLength": 1024,
       "name": "message-exclude-content-types",
       "type": "string"
     },

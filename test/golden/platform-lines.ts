@@ -1,12 +1,20 @@
+import { z } from 'zod'
 import {
   AssignSmsLineCampaignOutputSchema,
+  type CommitWhatsappLineProfilePictureOutput,
+  CommitWhatsappLineProfilePictureOutputSchema,
   CountFilteredVerificationCodesOutputSchema,
   CountResourceFilteredVerificationCodesOutputSchema,
+  type CreateWhatsappLineProfilePictureUploadOutput,
   CreateWhatsappSharedLineAssignmentOutputSchema,
   DisconnectWhatsappBusinessAccountOutputSchema,
   GetOperationOutputSchema,
   GetProjectWhatsappPlatformOutputSchema,
   GetSmsLineCampaignAssignmentOutputSchema,
+  type GetWhatsappLineProfileOutput,
+  GetWhatsappLineProfileOutputSchema,
+  type GetWhatsappLineProfilePictureOutput,
+  GetWhatsappLineProfilePictureOutputSchema,
   GetWhatsappSharedLineAssignmentOutputSchema,
   ListFilteredVerificationCodesOutputSchema,
   ListNumberAreaCodesOutputSchema,
@@ -17,12 +25,22 @@ import {
   ReleaseImessageDedicatedLineOutputSchema,
   ReleaseWhatsappDedicatedLineOutputSchema,
   ReleaseWhatsappSharedLineAssignmentOutputSchema,
+  type SetWhatsappLineProfileOutput,
+  SetWhatsappLineProfileOutputSchema,
   UnassignSmsLineCampaignOutputSchema
 } from '#sdk-operations'
-import { type GoldenCase, printsResponse, withNewField } from './support.ts'
+import {
+  CWD,
+  type Declared,
+  type GoldenCase,
+  printsResponse,
+  STORAGE_ORIGIN,
+  withNewField
+} from './support.ts'
 
 // The platforms commands generated from the contract: WhatsApp lines and
-// shared-line assignments, releasing a dedicated iMessage line, an SMS
+// shared-line assignments and a dedicated line's profile and picture, whose
+// picture set is hand-written, releasing a dedicated iMessage line, an SMS
 // number's campaign, the numbers to purchase, the verification codes Photon
 // kept from dedicated lines, and the connected WhatsApp Business account.
 
@@ -35,6 +53,7 @@ const OPERATION_ID = 'pho_opr_01h455vb4pex5vsknk084sn02q'
 const ASSIGNMENT_ID = 'pho_asg_01h455vb4pex5vsknk084sn02q'
 const CAMPAIGN_ID = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
 const ORGANIZATION_ID = 'pho_org_00000000000000000000000001'
+const UPLOAD_ID = 'pho_upl_01h455vb4pex5vsknk084sn02q'
 const LINE_NUMBER = '+14155550100'
 const USER_NUMBER = '+14155550123'
 const createdAt = '2026-07-31T18:00:00.000Z'
@@ -65,6 +84,44 @@ const line = withNewField({
   type: 'cosmos_line',
   updatedAt: endedAt
 })
+
+const LINE_PROFILE = `${PLATFORMS}/whatsapp/lines/${LINE_ID}/profile`
+const PICTURE_URL = 'https://images.example.test/lines/acme-support.png'
+
+const customProfile = withNewField({
+  mode: 'custom',
+  name: 'Acme Support',
+  resolvedProfile: { name: 'Acme Support', pictureUrl: PICTURE_URL }
+} satisfies Declared<GetWhatsappLineProfileOutput>)
+
+const setProfile = withNewField({
+  mode: 'custom',
+  name: 'Acme Support',
+  resolvedProfile: { name: 'Acme Support', pictureUrl: null }
+} satisfies Declared<SetWhatsappLineProfileOutput>)
+
+const picture = withNewField({
+  url: PICTURE_URL
+} satisfies Declared<GetWhatsappLineProfilePictureOutput>)
+
+const committedPicture = withNewField({
+  url: PICTURE_URL
+} satisfies Declared<CommitWhatsappLineProfilePictureOutput>)
+
+const pictureUpload = withNewField({
+  expiresAt: endedAt,
+  formFields: { key: `pictures/${UPLOAD_ID}`, policy: 'golden-policy' },
+  uploadId: UPLOAD_ID,
+  uploadUrl: `${STORAGE_ORIGIN}/picture-uploads`
+} satisfies Declared<CreateWhatsappLineProfilePictureUploadOutput>)
+
+// The first bytes of a PNG file, which are what the CLI checks before it
+// uploads one.
+const PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d
+])
+
+const NoContentSchema = z.strictObject({})
 
 const assignment = withNewField({
   assignedPhoneNumber: LINE_NUMBER,
@@ -162,6 +219,80 @@ export const PLATFORM_LINE_GOLDENS: readonly GoldenCase[] = [
     schema: ReleaseWhatsappDedicatedLineOutputSchema,
     shows: OPERATION_ID
   }),
+  printsResponse({
+    args: [LINE_ID, ...PROJECT],
+    command: 'project platform whatsapp line profile view',
+    route: { body: customProfile, method: 'GET', path: LINE_PROFILE },
+    schema: GetWhatsappLineProfileOutputSchema,
+    shows: 'Acme Support'
+  }),
+  // --name alone gives custom mode, the one shape a name is in. With --yes
+  // it doesn't look the line up to name it in a question.
+  printsResponse({
+    args: [LINE_ID, '--name', 'Acme Support', '--yes', ...PROJECT],
+    command: 'project platform whatsapp line profile set',
+    route: {
+      body: setProfile,
+      method: 'PUT',
+      path: LINE_PROFILE,
+      requestBody: { mode: 'custom', name: 'Acme Support' }
+    },
+    schema: SetWhatsappLineProfileOutputSchema,
+    shows: 'Acme Support'
+  }),
+  printsResponse({
+    args: [LINE_ID, ...PROJECT],
+    command: 'project platform whatsapp line profile picture view',
+    route: {
+      body: picture,
+      method: 'GET',
+      path: `${LINE_PROFILE}/profile-picture`
+    },
+    schema: GetWhatsappLineProfilePictureOutputSchema,
+    shows: PICTURE_URL
+  }),
+  {
+    args: [LINE_ID, '--yes', ...PROJECT],
+    command: 'project platform whatsapp line profile picture remove',
+    document: {},
+    routes: [
+      { method: 'DELETE', path: `${LINE_PROFILE}/profile-picture`, status: 204 }
+    ],
+    schema: NoContentSchema,
+    shows: 'Remove WhatsApp line profile picture',
+    showsNoApiText: true
+  },
+  // Creates the upload, sends the file to its URL with every form field, and
+  // commits it.
+  {
+    args: [LINE_ID, `${CWD}/picture.png`, '--yes', ...PROJECT],
+    command: 'project platform whatsapp line profile picture set',
+    document: committedPicture,
+    files: { 'picture.png': PNG },
+    routes: [
+      {
+        body: pictureUpload,
+        method: 'POST',
+        path: `${LINE_PROFILE}/profile-picture/uploads`,
+        requestBody: { contentType: 'image/png' },
+        status: 201
+      },
+      {
+        method: 'POST',
+        path: '/picture-uploads',
+        requestBody: { ...pictureUpload.formFields, file: 'picture.png' },
+        status: 204
+      },
+      {
+        body: committedPicture,
+        method: 'PUT',
+        path: `${LINE_PROFILE}/profile-picture`,
+        requestBody: { uploadId: UPLOAD_ID }
+      }
+    ],
+    schema: CommitWhatsappLineProfilePictureOutputSchema,
+    shows: PICTURE_URL
+  },
   printsResponse({
     args: [LINE_ID, '--yes', ...PROJECT],
     command: 'project platform imessage release',

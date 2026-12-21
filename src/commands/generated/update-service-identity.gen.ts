@@ -33,6 +33,8 @@ export const updateServiceIdentity = generatedCommand({
       "description": "The Service Identity's name, 1 to 256 characters. Surrounding whitespace is trimmed.",
       "field": "name",
       "in": "body",
+      "maxLength": 256,
+      "minLength": 1,
       "name": "name",
       "type": "string"
     },

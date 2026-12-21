@@ -17,6 +17,8 @@ export const createOrGetUser = generatedCommand({
       "description": "The User's address on the platform: an E.164 phone number, such as +14155550123, for SMS and both WhatsApp platforms; a phone number or an email address for iMessage; an email address for email. Telegram Users come only from received messages, so a well-formed Telegram handle returns OPERATION_UNAVAILABLE.",
       "field": "handle",
       "in": "body",
+      "maxLength": 512,
+      "minLength": 1,
       "name": "handle",
       "required": true,
       "type": "string"

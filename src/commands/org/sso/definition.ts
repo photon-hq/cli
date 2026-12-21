@@ -3,6 +3,7 @@ import { idempotencyKeyArg, yesArg } from '../../args.ts'
 import { beta } from '../../beta.ts'
 import { waitArg } from '../../generated-command.ts'
 import { skip, tested } from '../../production-test.ts'
+import { promotionCodeArg } from '../../project/args.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 
 type OrgSsoParams = PhotonCommandParams
@@ -13,13 +14,18 @@ const subscriptionArgs = {
   yes: yesArg
 } as const
 
-export type OrgSsoSubscribeParams = PhotonCommandParams<typeof subscriptionArgs>
+const subscribeArgs = {
+  ...subscriptionArgs,
+  promotionCode: promotionCodeArg
+} as const
+
+export type OrgSsoSubscribeParams = PhotonCommandParams<typeof subscribeArgs>
 export type OrgSsoUnsubscribeParams = PhotonCommandParams<
   typeof subscriptionArgs
 >
 
 const subscribeDefinition = defineWithTypes<OrgSsoSubscribeParams>()({
-  args: subscriptionArgs,
+  args: subscribeArgs,
   description: 'Subscribe the organization to SSO at the price Photon quotes',
   name: 'subscribe',
   toKebab: true

@@ -356,17 +356,37 @@ describe('project space edit', () => {
 
     const cleared = await api.run([...EDIT, '--clear-name'])
     const named = await api.run([...EDIT, '--name', 'null'])
-    const empty = await api.run([...EDIT, '--name='])
 
     expect(cleared.exitCodes).toEqual([])
     expect(named.exitCodes).toEqual([])
-    expect(empty.exitCodes).toEqual([])
     expect(api.received).toEqual([
       { body: { name: null }, route: ROUTE },
-      { body: { name: 'null' }, route: ROUTE },
-      { body: { name: '' }, route: ROUTE }
+      { body: { name: 'null' }, route: ROUTE }
     ])
   })
+
+  test.each([
+    ['an empty --name', '', '--name cannot be empty.'],
+    [
+      'a --name longer than the contract allows',
+      'x'.repeat(513),
+      '--name cannot exceed 512 characters.'
+    ]
+  ])(
+    'fails on %s with a usage error naming it before it sends anything',
+    async (_case, name, detail) => {
+      const api = await fakeApi({ [ROUTE]: { status: 202 } })
+
+      const result = await api.run([...EDIT, `--name=${name}`])
+
+      expect(result.exitCodes).toEqual([2])
+      expect(errorOf(result.stdout)).toMatchObject({
+        code: 'ARGUMENT_VALIDATION',
+        detail
+      })
+      expect(api.received).toEqual([])
+    }
+  )
 
   test('says how to send null in the help of --name and --clear-name', async () => {
     const api = await fakeApi({})

@@ -25,6 +25,8 @@ export const previewOrganizationBillingChange = generatedCommand({
       "description": "Optional promotion code to preview on a quantity increase. Requires billing:manage.",
       "field": "promotionCode",
       "in": "body",
+      "maxLength": 255,
+      "minLength": 1,
       "name": "promotion-code",
       "type": "string"
     },
@@ -32,7 +34,7 @@ export const previewOrganizationBillingChange = generatedCommand({
       "choices": [
         "fixed_charge"
       ],
-      "description": "The change to preview: a fixed charge quantity.",
+      "description": "fixed_charge: The change to preview: a fixed charge quantity.",
       "field": "type",
       "in": "body",
       "name": "type",

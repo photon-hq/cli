@@ -29,6 +29,7 @@ export const createOrganizationSsoPortalLink = generatedCommand({
       "description": "Where the portal sends the user after setup: an absolute URL on an allowed Photon origin, or a path starting with a single /. A path resolves against the request's Origin header, which must then be present and on an allowed Photon origin.",
       "field": "returnTo",
       "in": "body",
+      "minLength": 1,
       "name": "return-to",
       "required": true,
       "type": "string"
