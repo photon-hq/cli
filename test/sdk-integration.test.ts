@@ -24,6 +24,7 @@ import type { Declared } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
+  singleOrganizationList,
   TEST_NOW
 } from './project-test-support.ts'
 
@@ -263,6 +264,11 @@ describe('generated Photon SDK integration', () => {
           return
         }
 
+        if (request.url === '/v1/organizations?pageSize=1') {
+          writeJson(response, await singleOrganizationList())
+          return
+        }
+
         writeJson(response, { error: 'not_found' }, 404)
       } catch {
         writeJson(response, { error: 'invalid_json' }, 400)
@@ -354,6 +360,13 @@ describe('generated Photon SDK integration', () => {
         authorization: 'Bearer initial-access',
         body: undefined,
         method: 'GET',
+        url: '/v1/organizations?pageSize=1',
+        versions: [SDK_API_VERSION]
+      },
+      {
+        authorization: 'Bearer initial-access',
+        body: undefined,
+        method: 'GET',
         url: '/v1/account',
         versions: [SDK_API_VERSION]
       },
@@ -390,6 +403,68 @@ describe('generated Photon SDK integration', () => {
       }
     ])
   })
+
+  test('finishes a sign-in within seconds when the organizations list never answers', async () => {
+    const answers: Record<string, unknown> = {
+      '/v1/account': account,
+      '/v1/auth/device/code': {
+        device_code: 'private-device',
+        expires_in: 600,
+        interval: 1,
+        user_code: 'ABCD-EFGH',
+        verification_uri: 'https://auth.example.test/device',
+        verification_uri_complete:
+          'https://auth.example.test/device?user_code=ABCD-EFGH'
+      } satisfies Declared<DeviceAuthorizeOutput>,
+      '/v1/auth/device/token': {
+        access_token: 'initial-access',
+        expires_in: 300,
+        refresh_token: 'initial-refresh',
+        user: {
+          email: 'ada@example.test',
+          first_name: 'Ada',
+          id: 'user_ada',
+          last_name: 'Lovelace'
+        }
+      } satisfies Declared<DeviceTokenOutput>
+    }
+    const unanswered: (string | undefined)[] = []
+    const server = createServer((request, response) => {
+      const answer = answers[request.url ?? '']
+      if (answer === undefined) {
+        unanswered.push(request.url)
+        return
+      }
+      writeJson(response, answer)
+    })
+    const baseUrl = await listen(server)
+    const configDirectory = await mkdtemp(join(tmpdir(), 'photon-sdk-'))
+    temporaryDirectories.push(configDirectory)
+    const stdout = collector()
+    const stderr = collector()
+    const exitCodes: number[] = []
+    const startedAt = performance.now()
+
+    await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+      baseUrl,
+      clock: clock(),
+      configDirectory,
+      now: () => wallClock,
+      platform: 'linux',
+      setExitCode: (exitCode) => exitCodes.push(exitCode),
+      stderr,
+      stdout
+    })
+
+    expect(performance.now() - startedAt).toBeLessThan(10_000)
+    expect(unanswered).toEqual(['/v1/organizations?pageSize=1'])
+    expect(JSON.parse(stdout.value())).toMatchObject({
+      alreadyAuthenticated: false,
+      email: 'ada@example.test'
+    })
+    expect(stderr.value()).not.toContain('organization')
+    expect(exitCodes).toEqual([])
+  }, 15_000)
 
   test.each([
     {

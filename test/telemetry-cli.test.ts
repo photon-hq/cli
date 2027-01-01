@@ -29,7 +29,7 @@ import {
   postTelemetry,
   type TelemetryDelivery
 } from '../src/telemetry/sender.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, unmanagedOrganization } from './golden/support.ts'
 import {
   asOrganizationScope,
   collector,
@@ -186,7 +186,8 @@ const startApi = async () => {
             name: 'Acme',
             organizationId: TEST_ORGANIZATION_ID,
             updatedAt: timestamp,
-            version: '1'
+            version: '1',
+            ...unmanagedOrganization
           }
         ],
         ownedOrganizationIds: [TEST_ORGANIZATION_ID]

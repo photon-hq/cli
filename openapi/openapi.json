@@ -3930,6 +3930,18 @@
             "readOnly": true,
             "type": "string"
           },
+          "dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingInvoiceDispute"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card holder's dispute (chargeback) of this invoice's payment, or null without one or once one is won. Independent of status: a disputed invoice stays paid.",
+            "readOnly": true
+          },
           "dueAt": {
             "anyOf": [
               {
@@ -4008,6 +4020,20 @@
             "description": "Authenticated URL to download the invoice PDF once generated, or null.",
             "readOnly": true
           },
+          "repaymentAmountCents": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Amount payable now for a lost dispute in cents, after refunds. Null when repayment is unavailable.",
+            "readOnly": true
+          },
           "status": {
             "$ref": "#/components/schemas/BillingInvoiceStatus",
             "readOnly": true
@@ -4031,6 +4057,7 @@
         "required": [
           "amountDueCents",
           "currency",
+          "dispute",
           "dueAt",
           "id",
           "issuedAt",
@@ -4040,6 +4067,7 @@
           "paymentActionRequired",
           "paymentFailed",
           "pdfUrl",
+          "repaymentAmountCents",
           "status",
           "subjects",
           "totalCents"
@@ -4047,6 +4075,19 @@
         "type": "object",
         "x-photon-resource": {
           "type": "billing.invoice"
+        }
+      },
+      "BillingInvoiceDispute": {
+        "enum": [
+          "open",
+          "lost",
+          "settled"
+        ],
+        "type": "string",
+        "x-enumDescriptions": {
+          "lost": "The dispute was lost: the payment went back to the card holder and the amount is not settled.",
+          "open": "The card holder disputed the payment, and the funds are held back until the bank decides.",
+          "settled": "The dispute was lost and has since been settled; nothing more is owed for it."
         }
       },
       "BillingInvoiceKind": {
@@ -4085,7 +4126,7 @@
           "draft": "Not issued yet; nothing is owed on it.",
           "not_due": "Issued and unpaid, and not past its due date.",
           "overdue": "Unpaid past its due date; it counts against the organization's standing.",
-          "paid": "Paid in full.",
+          "paid": "Paid in full. See dispute for a payment taken back since.",
           "processing": "A payment is settling at the provider, such as a bank debit.",
           "voided": "Cancelled; nothing is owed on it."
         }
@@ -4257,7 +4298,7 @@
         "type": "object"
       },
       "BillingOperationFailureCode": {
-        "description": "Stable provider-neutral failure code. BILLING_RESTRICTED means the payer is behind on payment and must settle overdue invoices before retrying.",
+        "description": "Stable provider-neutral failure code. BILLING_RESTRICTED means the payer is behind on payment and must settle overdue invoices before retrying. BILLING_PARTNER_MANAGED means the organization can't make this purchase in Photon because a partner manages its billing; adding a card does not change this.",
         "enum": [
           "PAYMENT_METHOD_REQUIRED",
           "PAYMENT_FAILED",
@@ -4265,6 +4306,7 @@
           "INVALID_TARGET",
           "PROMOTION_CODE_REJECTED",
           "BILLING_RESTRICTED",
+          "BILLING_PARTNER_MANAGED",
           "INTERNAL_ERROR"
         ],
         "type": "string"
@@ -4518,6 +4560,57 @@
           "model",
           "packageSize",
           "unitAmountCentsDecimal"
+        ],
+        "type": "object"
+      },
+      "BillingPartnerManagedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "BILLING_PARTNER_MANAGED",
+          "status": 409,
+          "title": "Billing Partner Managed",
+          "type": "https://photon.codes/docs/problems/billing-partner-managed"
+        },
+        "properties": {
+          "code": {
+            "const": "BILLING_PARTNER_MANAGED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Billing Partner Managed",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/billing-partner-managed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -5556,12 +5649,14 @@
           "payment_method_required",
           "payment_method_not_accepted",
           "billing_not_ready",
-          "billing_restricted"
+          "billing_restricted",
+          "partner_managed"
         ],
         "type": "string",
         "x-enumDescriptions": {
           "billing_not_ready": "Organization billing is still initializing; retry shortly.",
           "billing_restricted": "Paid purchases are paused while the organization has overdue or disputed charges.",
+          "partner_managed": "This organization can't make purchases in Photon because a partner manages its billing. Adding a card does not change this.",
           "payment_method_not_accepted": "The card on file can't pay for purchases: it failed its security code check. Add another card.",
           "payment_method_required": "A card must be added on file before purchasing."
         }
@@ -7079,6 +7174,9 @@
           },
           {
             "$ref": "#/components/schemas/ProjectManagedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/BillingPartnerManagedProblem"
           },
           {
             "$ref": "#/components/schemas/IdempotencyRequestInProgressProblem"
@@ -10188,6 +10286,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/FailedPreconditionProblem"
+          },
+          {
+            "$ref": "#/components/schemas/BillingPartnerManagedProblem"
           },
           {
             "$ref": "#/components/schemas/OrganizationInitializingProblem"
@@ -15510,7 +15611,7 @@
             "type": "string"
           },
           "reason": {
-            "type": "string"
+            "$ref": "#/components/schemas/EmailAdmissionEndedReason"
           },
           "recipients": {
             "items": {
@@ -15548,6 +15649,15 @@
           "type"
         ],
         "type": "object"
+      },
+      "EmailAdmissionEndedReason": {
+        "description": "Why the request ended without acceptance, and how to recover. admission_expired: its preparation ran out of time; submit a new request if the email is still needed. admission_rejected: Photon's sending checks rejected it before acceptance, before it reached the email provider; resolve the condition the problem's detail reports, then submit again. admission_context_changed: the project's payer, ownership or sender route changed while it was prepared; recheck them, then submit again. In every case the original Idempotency-Key stays bound to this final result and returns it again, so use a new key for a new attempt. More values may be added: treat one you do not know like the code alone.",
+        "enum": [
+          "admission_expired",
+          "admission_rejected",
+          "admission_context_changed"
+        ],
+        "type": "string"
       },
       "EmailComplaintType": {
         "description": "Normalized feedback type of a recipient's complaint report: abuse (spam), auth_failure (failed sender authentication), fraud, not_spam (reserved, not currently emitted), virus, other, or unknown when the report states no type (a complaint sent without a feedback report) or a type Photon does not recognize.",
@@ -18169,6 +18279,7 @@
         "enum": [
           "billing_restricted",
           "business_plan_required",
+          "card_not_accepted",
           "card_required",
           "email_required",
           "plan_change_scheduled",
@@ -27793,6 +27904,14 @@
             "$ref": "#/components/schemas/InvalidApiVersionProblem"
           }
         ]
+      },
+      "ListOrganizationInvoicesDispute": {
+        "enum": [
+          "open",
+          "lost",
+          "settled"
+        ],
+        "type": "string"
       },
       "ListOrganizationInvoicesForbiddenProblem": {
         "oneOf": [
@@ -37626,10 +37745,6 @@
                 },
                 {
                   "contentType": "group"
-                },
-                {
-                  "contentType": "message.update",
-                  "note": "Inbound edit linked to the original Message."
                 }
               ]
             }
@@ -41363,12 +41478,6 @@
             }
           },
           {
-            "$ref": "#/components/schemas/SendMessageReadContent",
-            "x-photon-platforms": {
-              "whatsapp": "Send a read receipt for one incoming Message in a direct Space. Requires parentMessageId."
-            }
-          },
-          {
             "$ref": "#/components/schemas/SendMessageDeleteContent",
             "x-photon-platforms": {}
           },
@@ -41468,10 +41577,6 @@
           },
           {
             "$ref": "#/components/schemas/SendReactionContent",
-            "x-photon-platforms": {}
-          },
-          {
-            "$ref": "#/components/schemas/SendMessageReadContent",
             "x-photon-platforms": {}
           },
           {
@@ -41774,19 +41879,6 @@
           }
         ]
       },
-      "SendMessageReadContent": {
-        "additionalProperties": false,
-        "properties": {
-          "type": {
-            "const": "message.read",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object"
-      },
       "SendMessageRequest": {
         "additionalProperties": false,
         "properties": {
@@ -41809,7 +41901,7 @@
             }
           },
           "parentMessageId": {
-            "description": "An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.",
+            "description": "An earlier Message in this Space. Required for a reaction. Only supported platforms accept a parent for an ordinary reply.",
             "pattern": "^pho_msg_[0-7][0-9a-hjkmnp-tv-z]{25}$",
             "type": "string",
             "x-photon-platforms": {
@@ -41852,12 +41944,6 @@
                 },
                 {
                   "contentType": "group"
-                }
-              ],
-              "whatsapp": [
-                {
-                  "contentType": "message.read",
-                  "note": "Required. Target an incoming Message received by this agent in this Space."
                 }
               ],
               "whatsapp_business": "Choose a received Message in this Space. For a Message you sent, wait until it is delivered; dispatched alone doesn't guarantee you can reply."
@@ -43262,6 +43348,9 @@
           "id": {
             "type": "string"
           },
+          "imessageHealth": {
+            "$ref": "#/components/schemas/SharedLineImessageHealth"
+          },
           "lastName": {
             "type": "string"
           },
@@ -43285,6 +43374,9 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "type": "string"
+          },
+          "whatsappHealth": {
+            "$ref": "#/components/schemas/SharedLineWhatsappHealth"
           }
         },
         "required": [
@@ -43511,6 +43603,92 @@
         ],
         "type": "object"
       },
+      "SharedLineHealthCause": {
+        "description": "The item that took another one down.",
+        "enum": [
+          "account",
+          "imessageOnPhoneNumber",
+          "photonSystemComponents"
+        ],
+        "type": "string"
+      },
+      "SharedLineHealthItem": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedLineHealthCause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item that took this one down, or null when nothing else did."
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedLineHealthItemStatus"
+          }
+        },
+        "required": [
+          "cause",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SharedLineHealthItemStatus": {
+        "description": "limited is only ever the account's: some iMessages to the line may not arrive. Treat a value you do not recognize as unknown.",
+        "enum": [
+          "available",
+          "limited",
+          "unavailable",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "SharedLineHealthStatus": {
+        "description": "available: everything works. degraded: messages still go through, but something is limited or down. unavailable: the line can't send or receive messages. unknown: Photon can't check the line right now, and it may still work. Treat a value you do not recognize as unknown.",
+        "enum": [
+          "available",
+          "degraded",
+          "unavailable",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "SharedLineImessageHealth": {
+        "additionalProperties": false,
+        "description": "Whether the assigned line works now. Present on an iMessage assignment until it is released. It follows the line within about a minute, and a change to it doesn't move updatedAt. account is the Apple account the line uses, and is unavailable when Apple restricted it. photonSystemComponents is the Photon services that run the line. imessageOnPhoneNumber is whether iMessage is active on the line's number. When any of the three is unavailable, nothing on the line works. sms covers SMS and RCS; sms and mms can be down on their own while iMessage works. When overallStatus is unavailable, releasing the assignment and creating it again assigns another line, if one is free.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "imessageOnPhoneNumber": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "mms": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "overallStatus": {
+            "$ref": "#/components/schemas/SharedLineHealthStatus"
+          },
+          "photonSystemComponents": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "sms": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          }
+        },
+        "required": [
+          "account",
+          "imessageOnPhoneNumber",
+          "mms",
+          "overallStatus",
+          "photonSystemComponents",
+          "sms"
+        ],
+        "type": "object"
+      },
       "SharedLineInboundRequiredProblem": {
         "additionalProperties": {
           "$ref": "#/components/schemas/JsonValue"
@@ -43661,6 +43839,19 @@
           "status",
           "title",
           "type"
+        ],
+        "type": "object"
+      },
+      "SharedLineWhatsappHealth": {
+        "additionalProperties": false,
+        "description": "Whether WhatsApp works on the assigned line now. Present on a WhatsApp assignment until it is released. It follows the line within about a minute, and a change to it doesn't move updatedAt. When overallStatus is unavailable, releasing the assignment and creating it again assigns another line, if one is free.",
+        "properties": {
+          "overallStatus": {
+            "$ref": "#/components/schemas/SharedLineHealthStatus"
+          }
+        },
+        "required": [
+          "overallStatus"
         ],
         "type": "object"
       },
@@ -45202,7 +45393,7 @@
             "type": "string"
           },
           "phone": {
-            "description": "The individual's US mobile number in E.164 format, such as +12025551234. Photon texts the verification code to it, so it must receive text messages.",
+            "description": "The individual's US mobile number in E.164 format, such as +12025551234. It must receive verification texts and cannot be changed once the registry has a record for the brand.",
             "pattern": "^\\+1\\d{10}$",
             "type": "string"
           },
@@ -46693,8 +46884,8 @@
         },
         "example": {
           "code": "TELEGRAM_PROVISION_IN_PROGRESS",
-          "operationId": "pho_opr_00000000000000000000000001",
-          "operationUrl": "/v1/projects/pho_prj_00000000000000000000000001/platforms/operations/pho_opr_00000000000000000000000001",
+          "operationId": "pho_opr_01h455vb4pex5vsknk084sn02q",
+          "operationUrl": "/v1/projects/pho_prj_01h455vb4pex5vsknk084sn02q/platforms/operations/pho_opr_01h455vb4pex5vsknk084sn02q",
           "status": 409,
           "title": "Telegram Provision In Progress",
           "type": "https://photon.codes/docs/problems/telegram-provision-in-progress"
@@ -47222,7 +47413,7 @@
             "type": "boolean"
           },
           "editableFields": {
-            "description": "The brand fields a PATCH may change for this profile type, as paths such as profile.address. Empty unless canResubmit.",
+            "description": "The fields a resubmission may change now, as paths such as profile.address. A personal brand's profile.phone is included only before the registry creates a record. Empty unless canResubmit.",
             "items": {
               "type": "string"
             },
@@ -49202,7 +49393,11 @@
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "attachment"
+                }
+              ]
             }
           }
         },
@@ -49237,19 +49432,31 @@
                   "targetContentType": "text"
                 }
               ],
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "text"
+                }
+              ]
             }
           },
           {
             "$ref": "#/components/schemas/UpdateAttachmentContent",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "attachment"
+                }
+              ]
             }
           },
           {
             "$ref": "#/components/schemas/UpdateVoiceContent",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "voice"
+                }
+              ]
             }
           },
           {
@@ -51103,7 +51310,7 @@
             "type": "string"
           },
           "phone": {
-            "description": "The individual's US mobile number in E.164 format, such as +12025551234. Photon texts the verification code to it, so it must receive text messages.",
+            "description": "Only supply a replacement mobile number if capabilities.editableFields lists profile.phone. Once the registry has a record for this personal brand, omit phone even when correcting a rejected registration.",
             "pattern": "^\\+1\\d{10}$",
             "type": "string"
           },
@@ -51440,7 +51647,11 @@
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "voice"
+                }
+              ]
             }
           }
         },
@@ -56144,7 +56355,7 @@
         "description": "The name and picture this setting gives the line. In project mode it is the project's agent profile as it is now, so a change to the agent profile shows here on the next read.",
         "properties": {
           "name": {
-            "description": "The name the line shows people: in project mode the agent profile's first and last name, cut to at most 25 characters without splitting an emoji or an accented letter, as WhatsApp shows it; in custom mode the line's own name.",
+            "description": "The name the line shows people: in project mode the agent profile's first and last name, cut to at most 25 characters without splitting an emoji or an accented letter, as WhatsApp shows it, or the line's own phone number in E.164 format, with no picture, when the name's first character alone is longer than that or the name has no visible character; in custom mode the line's own name.",
             "type": "string"
           },
           "pictureUrl": {
@@ -83880,7 +84091,7 @@
     },
     "/v1/organizations/{organizationId}/billing/invoices": {
       "get": {
-        "description": "Lists the organization's invoices, newest first, leaving out those that charge nothing. One not yet issued has status draft. Pass subject to filter to the organization or a single project, and nextPageToken as pageToken to paginate. Does not make a payment.",
+        "description": "Lists the organization's invoices, newest first, leaving out those that charge nothing. One not yet issued has status draft. Pass subject to filter to the organization or a single project, dispute to filter by how a payment dispute stands, and nextPageToken as pageToken to paginate. Does not make a payment.",
         "operationId": "listOrganizationInvoices",
         "parameters": [
           {
@@ -83900,6 +84111,14 @@
             "schema": {
               "pattern": "^pho_org_[0-7][0-9a-hjkmnp-tv-z]{25}$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the invoices whose payment dispute is open, lost or settled.",
+            "in": "query",
+            "name": "dispute",
+            "schema": {
+              "$ref": "#/components/schemas/ListOrganizationInvoicesDispute"
             }
           },
           {
@@ -85148,7 +85367,7 @@
     },
     "/v1/organizations/{organizationId}/billing/invoices/{invoiceId}/payment-sessions": {
       "post": {
-        "description": "Creates a hosted payment session URL for an unpaid invoice (or an authentication URL when a payment awaits customer 3DS confirmation). Pass {} to use the default return URL, or { returnUrl } to override it. Direct the customer to the returned url to complete payment.",
+        "description": "Creates a hosted payment session URL for an unpaid invoice (or an authentication URL when a payment awaits customer 3DS confirmation). For an invoice whose payment dispute the organization lost, the session pays the lost amount back, which settles the dispute. Pass {} to use the default return URL, or { returnUrl } to override it. Direct the customer to the returned url to complete payment.",
         "operationId": "createOrganizationInvoicePaymentSession",
         "parameters": [
           {
@@ -87887,7 +88106,7 @@
                 }
               }
             },
-            "description": "FAILED_PRECONDITION: Failed Precondition; ORGANIZATION_INITIALIZING: Organization Initializing; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "description": "FAILED_PRECONDITION: Failed Precondition; BILLING_PARTNER_MANAGED: Billing Partner Managed; ORGANIZATION_INITIALIZING: Organization Initializing; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -114215,7 +114434,7 @@
         }
       },
       "patch": {
-        "description": "Updates a brand with a JSON Merge Patch of its profile: the fields the body names change, address merges field by field, and the rest keep their values. A PATCH containing only supportEmail commits synchronously. Registry-facing and mixed changes use a durable correction: the complete revised profile becomes active atomically once the registry applies it, and if registration then fails the brand reports action_required with that profile and its failureReasons. On a brand whose registration was not accepted, the same PATCH fixes and resubmits it; resubmitting unchanged details returns REGISTRATION_DETAILS_UNCHANGED. A brand's profile type is immutable. Idempotency-Key is optional: a retry with the same key and request within at least 24 hours of completion repeats nothing and answers the outcome of the first, and retries do not extend that window.",
+        "description": "Updates a brand with a JSON Merge Patch of its profile: the fields the body names change, address merges field by field, and the rest keep their values. A PATCH containing only supportEmail commits synchronously. Registry-facing and mixed changes use a durable correction: the complete revised profile becomes active atomically once the registry applies it, and if registration then fails the brand reports action_required with that profile and its failureReasons. On a brand whose registration was not accepted, the same PATCH fixes and resubmits it; resubmitting unchanged details returns REGISTRATION_DETAILS_UNCHANGED. A brand's profile type is immutable. For a personal brand, omit profile.phone unless capabilities.editableFields lists it. Once the registry has created a record, submitting a phone number returns INVALID_LIFECYCLE_STATE (409), even if registration failed. Idempotency-Key is optional: a retry with the same key and request within at least 24 hours of completion repeats nothing and answers the outcome of the first, and retries do not extend that window.",
         "operationId": "updateTenDlcBrand",
         "parameters": [
           {
@@ -132460,7 +132679,7 @@
             "description": "The Attachment's raw file bytes. Content-Type identifies the media type of the response.",
             "headers": {
               "Content-Disposition": {
-                "description": "Attachment disposition using the filename declared during upload.",
+                "description": "Always an attachment disposition, with the filename declared during upload if there is one.",
                 "schema": {
                   "type": "string"
                 }
@@ -135471,7 +135690,7 @@
     },
     "/v1/projects/{projectId}/billing/subscriptions/{subscriptionId}/change-plan": {
       "post": {
-        "description": "Changes the plan one of the project's subscriptions holds, redeeming promotionCode when given. Moving to a higher tier upgrades immediately; moving to a lower tier schedules a downgrade at period end. To leave a paid plan, change to the category's default plan (isDefault: true in listBillingPlans); to cancel a scheduledPlanChange, change to the plan currently held. Returns 202 Accepted with an ADS-0004 operation and a Location header to poll until succeeded or failed; replaying the request returns the same operation. Requires project:manage_billing. An Idempotency-Key header is optional; completed idempotency records are retained for at least 24 hours without sliding on retry. A project another service manages answers 409 PROJECT_MANAGED: change its plan through that service.",
+        "description": "Changes the plan one of the project's subscriptions holds, redeeming promotionCode when given. Moving to a higher tier upgrades immediately; moving to a lower tier schedules a downgrade at period end. To leave a paid plan, change to the category's default plan (isDefault: true in listBillingPlans); to cancel a scheduledPlanChange, change to the plan currently held. Returns 202 Accepted with an ADS-0004 operation and a Location header to poll until succeeded or failed; replaying the request returns the same operation. Requires project:manage_billing. An Idempotency-Key header is optional; completed idempotency records are retained for at least 24 hours without sliding on retry. A project another service manages answers 409 PROJECT_MANAGED: change its plan through that service. A plan change refused because a partner manages the organization's billing answers 409 BILLING_PARTNER_MANAGED.",
         "operationId": "changeProjectSubscriptionPlan",
         "parameters": [
           {
@@ -135807,7 +136026,7 @@
                 }
               }
             },
-            "description": "FAILED_PRECONDITION: Failed Precondition; ORGANIZATION_INITIALIZING: Organization Initializing; PROJECT_INITIALIZING: Project Initializing; PROJECT_MANAGED: Project Managed; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "description": "FAILED_PRECONDITION: Failed Precondition; ORGANIZATION_INITIALIZING: Organization Initializing; PROJECT_INITIALIZING: Project Initializing; PROJECT_MANAGED: Project Managed; BILLING_PARTNER_MANAGED: Billing Partner Managed; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -193459,7 +193678,7 @@
     },
     "/v1/projects/{projectId}/platforms/whatsapp/lines/{resourceId}/profile": {
       "get": {
-        "description": "Reads what the dedicated WhatsApp line is set to show people: the project's agent profile, its own name, or nothing of the project, and in resolvedProfile the name and picture that gives it. A line with no setting shows nothing of the project. This is the setting the line last confirmed: a write is stored only once the line applied it. In project mode resolvedProfile is the agent profile as it is now, which the line takes on in the background, usually within minutes and up to 24 hours when the line has used its changes; when the agent profile can't be read, the request answers 503. Requires platforms:read bound to the path project.",
+        "description": "Reads what the dedicated WhatsApp line is set to show people: the project's agent profile, its own name, or nothing of the project, and in resolvedProfile the name and picture that gives it. A line is in project mode until another mode is set, including a line the project just got. A write is stored only once the line applied it. In project mode resolvedProfile is the agent profile as it is now, which the line takes on in the background, usually within minutes and up to 24 hours when the line has used its changes; when the agent profile can't be read, the request answers 503. Requires platforms:read bound to the path project.",
         "operationId": "getWhatsappLineProfile",
         "parameters": [
           {
@@ -194059,7 +194278,7 @@
         }
       },
       "put": {
-        "description": "Sets what the dedicated WhatsApp line shows people, and answers once the line applied it, within about 20 seconds. Project and none remove the custom name and picture. Writing the current setting changes nothing and answers at once, unless another change to the line is pending (409). The line takes at most one change an hour and three in 24 hours, counting changes Photon makes itself, such as an agent profile change reaching a line in project mode: without one left the request answers 429 with Retry-After. 502 when the line refused the change or confirmed only part of it: after a refusal the line is unchanged and the line's change may be used, and after a partial change Photon checks what the line shows and puts it right; either way a repeat starts a new change and can answer 429. 503 when Photon couldn't put the change on the line right now; the line is unchanged. 409 with Retry-After while another change to the line is being applied, even to a write that would change nothing. 504 when the line did not confirm the change in time: nothing is stored until it does, and repeating the request joins the change while it is still being applied; once the change has ended, Photon checks what the line shows and puts it right, and a repeat starts a new change. A write that sets project, or one with If-Match to a line in project mode, reads the agent profile before it compares If-Match; when it can't be read, the request answers 503 and changes nothing. Requires platforms:write bound to the path project.",
+        "description": "Sets what the dedicated WhatsApp line shows people, and answers once the line applied it, within about 20 seconds. Project and none remove the custom name and picture. Writing the current setting, such as project to a line that is still in project mode, changes nothing and answers at once, unless another change to the line is pending (409). The line takes at most one change an hour and three in 24 hours, counting changes Photon makes itself, such as an agent profile change reaching a line in project mode: without one left the request answers 429 with Retry-After. 502 when the line refused the change or confirmed only part of it: after a refusal the line is unchanged and the line's change may be used, and after a partial change Photon checks what the line shows and puts it right; either way a repeat starts a new change and can answer 429. 503 when Photon couldn't put the change on the line right now; the line is unchanged. 409 with Retry-After while another change to the line is being applied, even to a write that would change nothing. 504 when the line did not confirm the change in time: nothing is stored until it does, and repeating the request joins the change while it is still being applied; once the change has ended, Photon checks what the line shows and puts it right, and a repeat starts a new change. A write that sets project, or one with If-Match to a line in project mode, reads the agent profile before it compares If-Match; when it can't be read, the request answers 503 and changes nothing. Requires platforms:write bound to the path project.",
         "operationId": "setWhatsappLineProfile",
         "parameters": [
           {
@@ -204221,6 +204440,18 @@
               "lineType": "dedicated",
               "spaceKind": "direct"
             }
+          ],
+          "whatsapp": [
+            {
+              "lineType": "shared",
+              "note": "Only the conversation with the person assigned to this line. Sends one read receipt for the newest Message the line received and the unread ones before it, up to 100.",
+              "spaceKind": "direct"
+            },
+            {
+              "lineType": "dedicated",
+              "note": "Sends one read receipt for the newest Message the line received and the unread ones before it, up to 100.",
+              "spaceKind": "direct"
+            }
           ]
         },
         "x-required-permissions": [
@@ -205578,7 +205809,7 @@
         ],
         "x-photon-behavior": {
           "destructive": false,
-          "idempotent": false,
+          "idempotent": true,
           "openWorld": true,
           "readOnly": false
         },

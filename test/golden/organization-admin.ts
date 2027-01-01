@@ -60,6 +60,7 @@ import {
   type GoldenCase,
   printsResponse,
   STORAGE_ORIGIN,
+  unmanagedOrganization,
   withNewField
 } from './support.ts'
 
@@ -104,7 +105,8 @@ const organization = {
   name: 'Acme',
   organizationId: ORGANIZATION_ID,
   updatedAt,
-  version: '7'
+  version: '7',
+  ...unmanagedOrganization
 } satisfies Declared<GetOrganizationOutput>
 
 // Staging's OAuth grant clients carry registeredAt, which production doesn't

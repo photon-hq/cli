@@ -33,6 +33,8 @@ interface ApiClientOptions {
    * that checks the parts it reads itself.
    */
   strictResponseValidation?: boolean
+  /** The time limit of each request, when it isn't the CLI's. */
+  timeoutMs?: number
 }
 
 const retryOptions = (
@@ -83,12 +85,6 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
   const fetch = withUserAgent(sdkFetch, photonUserAgent(env))
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   const apiVersion = options.apiVersion ?? BUILD_API_VERSION
-  const sdkTransport = {
-    baseUrl,
-    fetch: withNetworkErrors(sdkFetch, { timeoutMs }),
-    timeoutMs,
-    userAgent: photonProduct(env)
-  }
   const versionHeader = { 'Photon-Version': apiVersion.date }
   const directFetch = withNetworkErrors(fetch, { timeoutMs })
   // The SDK accepts a response that fails its schema unless validation is
@@ -102,10 +98,12 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
       getBearer,
       onRetry,
       retry,
-      strictResponseValidation = true
+      strictResponseValidation = true,
+      timeoutMs: limitMs = timeoutMs
     }: ApiClientOptions = {}) =>
       new Photon({
-        ...sdkTransport,
+        baseUrl,
+        fetch: withNetworkErrors(sdkFetch, { timeoutMs: limitMs }),
         headers:
           getBearer === undefined
             ? {}
@@ -113,7 +111,9 @@ export const createPhotonTransport = (options: PhotonTransportOptions) => {
                 authorization: `Bearer ${await getBearer()}`
               }),
         ...retryOptions(retry, onRetry),
-        strictResponseValidation
+        strictResponseValidation,
+        timeoutMs: limitMs,
+        userAgent: photonProduct(env)
       }),
     /**
      * Sends a raw request with the sign-in and the selected Photon-Version

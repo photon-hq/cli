@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { GetProjectOutput, ListOrganizationsOutput } from '#sdk-operations'
 import { runCli } from '../src/main.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, unmanagedOrganization } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -88,7 +88,8 @@ const startApi = async (
             name: 'Acme',
             organizationId: ORGANIZATION_ID,
             updatedAt: timestamp,
-            version: '1'
+            version: '1',
+            ...unmanagedOrganization
           }
         ],
         ownedOrganizationIds: [ORGANIZATION_ID]

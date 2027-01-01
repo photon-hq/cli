@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.13.0 (2027-01-01)
+
+
+### Features
+
+* **auth:** load the organizations at the end of a new sign-in (ENG-9054)
+* **cli:** add --dispute to org billing invoice list and move to @photon-ai/api 0.19.0
+
 ## 3.12.0 (2026-12-21)
 
 

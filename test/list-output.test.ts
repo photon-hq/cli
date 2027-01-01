@@ -35,7 +35,7 @@ import {
 import type { OrganizationScope } from '../src/organization/service.ts'
 import type { ProjectScope } from '../src/project/service.ts'
 import type { VoiceScope } from '../src/project/voice-service.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, unmanagedOrganization } from './golden/support.ts'
 import {
   asOrganizationScope,
   asProjectScope,
@@ -722,7 +722,8 @@ const startProjectApi = async (): Promise<string> => {
             name: 'Acme',
             organizationId: 'pho_org_00000000000000000000000001',
             updatedAt: timestamp,
-            version: '1'
+            version: '1',
+            ...unmanagedOrganization
           }
         ],
         ownedOrganizationIds: ['pho_org_00000000000000000000000001']

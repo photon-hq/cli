@@ -2795,7 +2795,7 @@ OPTIONS:
   --content <content>                              What to send. The Space's platform determines which types and combinations it accepts. Takes JSON: inline, @path for a file, or @- for standard input. Required unless --input gives the whole body.
   --email <email>                                  Options for Spaces whose platform is email. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
   --imessage <imessage>                            Options for Spaces whose platform is imessage. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.
-  --parent-message-id <parent-message-id>          An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.
+  --parent-message-id <parent-message-id>          An earlier Message in this Space. Required for a reaction. Only supported platforms accept a parent for an ordinary reply.
   --sender-id <sender-id>                          User that sends the Message: one of the Project's Agents, and a participant in the Space. Required unless --input gives the whole body.
   --space-id <space-id>                            Space to send the Message in. Required unless --input gives the whole body.
   --telegram <telegram>                            Options for Spaces whose platform is telegram. A send to any other Space with this field returns INVALID_REQUEST. Takes JSON: inline, @path for a file, or @- for standard input.

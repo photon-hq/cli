@@ -28,6 +28,7 @@ import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { Declared } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
+import { asOrganizationScope } from './project-test-support.ts'
 
 const serviceKeyId = photonKey('ask', '01h455vb4pex5vsknk084sn02s')
 const replacementServiceKeyId = photonKey('ask', '01h455vb4pex5vsknk084sn02t')
@@ -836,6 +837,7 @@ describe('Account Service Key login and storage', () => {
       },
       configDirectory,
       deviceScope: device,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       stderr: collector(),
       stdout

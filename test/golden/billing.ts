@@ -47,6 +47,7 @@ import {
   type Declared,
   type FakeRoute,
   type GoldenCase,
+  invoiceDispute,
   PLANTED,
   printsResponse,
   withNewField
@@ -227,7 +228,8 @@ const invoice = {
   pdfUrl: 'https://billing.example.test/invoices/INV-2026-0008.pdf',
   status: 'paid',
   subjects: [projectSubject],
-  totalCents: 26_250
+  totalCents: 26_250,
+  ...invoiceDispute
 } satisfies Declared<GetOrganizationInvoiceOutput>
 
 const openInvoice = {
@@ -244,7 +246,8 @@ const openInvoice = {
   pdfUrl: null,
   status: 'not_due',
   subjects: [organizationSubject],
-  totalCents: 4900
+  totalCents: 4900,
+  ...invoiceDispute
 } satisfies Declared<GetOrganizationInvoiceOutput>
 
 const invoices = {

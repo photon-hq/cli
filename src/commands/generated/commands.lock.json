@@ -918,6 +918,7 @@
       "list"
     ],
     "flags": [
+      "dispute",
       "limit",
       "page-token",
       "subject"

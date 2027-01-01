@@ -75,6 +75,18 @@ export const webhookStatus = (status: string) =>
     ? { disabledReason: { code: 'turned_off' }, status: 'disabled' as const }
     : { status: 'enabled' as const }
 
+/**
+ * An invoice without a payment dispute. Spread it: the type check rejects a
+ * field written out in the invoice when one of the two SDKs doesn't declare it.
+ */
+export const invoiceDispute = {
+  dispute: null,
+  repaymentAmountCents: null
+} as const
+
+/** An organization managed in Photon. Spread it, as invoiceDispute. */
+export const unmanagedOrganization = { managedBy: null } as const
+
 /** The value with NEW_API_FIELD added, as a newer API would send it. */
 export const withNewField = <Value extends object>(
   value: Value

@@ -21,7 +21,7 @@ import type {
   ProjectRawScope,
   ProjectScope
 } from '../src/project/service.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, unmanagedOrganization } from './golden/support.ts'
 
 export const TEST_NOW = Date.parse('2026-07-31T18:00:00.000Z')
 
@@ -288,7 +288,8 @@ export const organizationFixture = (
     name,
     organizationId,
     updatedAt: '2026-07-02T00:00:00.000Z',
-    version: '1'
+    version: '1',
+    ...unmanagedOrganization
   }) satisfies Declared<GetOrganizationOutput>
 
 export const singleOrganizationList = () =>

@@ -89,6 +89,7 @@ const writes: readonly IgnoredKeyWrite[] = [
     body: {
       avatarUrl: null,
       createdAt: timestamp,
+      managedBy: null,
       name: 'Acme',
       organizationId: ORGANIZATION_ID,
       updatedAt: timestamp,
