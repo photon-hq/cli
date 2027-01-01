@@ -22,6 +22,18 @@ export const listOrganizationInvoices = generatedCommand({
   "operationId": "listOrganizationInvoices",
   "options": [
     {
+      "choices": [
+        "open",
+        "lost",
+        "settled"
+      ],
+      "description": "Only the invoices whose payment dispute is open, lost or settled.",
+      "field": "dispute",
+      "in": "query",
+      "name": "dispute",
+      "type": "enum"
+    },
+    {
       "description": "Filter by billing subject: \"organization\" for the organization's own subscription (such as SSO and 10DLC), or one of its projects by pho_prj_ id.",
       "field": "subject",
       "in": "query",

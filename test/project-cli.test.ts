@@ -32,7 +32,7 @@ import type {
 import type { ReadableInput } from '../src/core/input.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, invoiceDispute } from './golden/support.ts'
 import { printed } from './help-support.ts'
 import {
   apiCalls,
@@ -631,7 +631,8 @@ const createScope = () => {
               pdfUrl: null,
               status: 'paid',
               subjects: [],
-              totalCents: 1000
+              totalCents: 1000,
+              ...invoiceDispute
             }
           ]
         } satisfies Declared<ListOrganizationInvoicesOutput>)

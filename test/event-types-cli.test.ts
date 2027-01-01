@@ -27,11 +27,15 @@ const catalog = {
       audience: 'agent',
       description: 'A message was received.',
       futureField: 'from-a-newer-api',
+      schemaUrl:
+        'https://api.example.test/v1/event-types/message.received/schema?apiVersion=2026-07-01',
       type: 'message.received'
     },
     {
       audience: 'infrastructure',
       description: 'Sending paused on a platform.',
+      schemaUrl:
+        'https://api.example.test/v1/event-types/platform.sending.paused/schema?apiVersion=2026-07-01',
       type: 'platform.sending.paused'
     }
   ]

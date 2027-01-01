@@ -16,6 +16,7 @@ import { inert } from '../core/presenter.ts'
 import { networkErrorMessage } from '../core/sdk-error.ts'
 import { browserBlocker } from '../core/terminal.ts'
 import { CLI_NAME } from '../meta.ts'
+import type { OrganizationService } from '../organization/service.ts'
 import type { AccountServiceKeyInput } from './account-service-key.ts'
 import { ACCOUNT_ID_PATTERN } from './constants.ts'
 import {
@@ -67,6 +68,8 @@ interface AuthLifecycleServiceOptions {
   signal?: AbortSignal
   /** Reads the account once after a new sign-in: no retries and no notices. */
   signInAccountService: AccountService
+  /** Lists the organizations once after that, for what the list starts. */
+  signInOrganizations: Pick<OrganizationService, 'list'>
 }
 
 interface DeviceLoginStart {
@@ -364,6 +367,7 @@ export class AuthLifecycleService {
   readonly #repository: AuthRepository
   readonly #signal: AbortSignal | undefined
   readonly #signInAccountService: AccountService
+  readonly #signInOrganizations: Pick<OrganizationService, 'list'>
 
   constructor(options: AuthLifecycleServiceOptions) {
     this.#accountService = options.accountService
@@ -380,6 +384,7 @@ export class AuthLifecycleService {
     this.#repository = options.repository
     this.#signal = options.signal
     this.#signInAccountService = options.signInAccountService
+    this.#signInOrganizations = options.signInOrganizations
   }
 
   async login(options: LoginOptions): Promise<LoginResult> {
@@ -787,7 +792,7 @@ export class AuthLifecycleService {
       )
     }
     this.#warnFileStorage(persistence.prepared)
-    await this.#recordAccount()
+    await this.#openAccount()
 
     return {
       alreadyAuthenticated: false,
@@ -799,12 +804,16 @@ export class AuthLifecycleService {
   }
 
   // The grant names the WorkOS user, not the Photon account, so a new sign-in
-  // reads the account once to save its ID. A failed or interrupted read keeps
-  // the login, unless the read removed the sign-in (a deleted account, or a
-  // refresh the API refused): then the login fails with that error.
-  async #recordAccount(): Promise<void> {
+  // reads the account once to save its ID. It then lists the organizations: a
+  // new account's first list starts its welcome credit, which arrives a few
+  // seconds later. Nothing waits for it, so a balance checked right after login
+  // can still be 0. A failed or interrupted read keeps the login, unless the
+  // read removed the sign-in (a deleted account, or a refresh the API refused):
+  // then the login fails with that error.
+  async #openAccount(): Promise<void> {
     try {
       await this.#signInAccountService.get()
+      await this.#signInOrganizations.list({ limit: 1 })
     } catch (error) {
       const removed = await this.#repository.loadMetadata().then(
         (metadata) => metadata === undefined,

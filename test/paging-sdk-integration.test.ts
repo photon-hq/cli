@@ -9,7 +9,7 @@ import type {
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
-import type { Declared } from './golden/support.ts'
+import { type Declared, invoiceDispute } from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -53,7 +53,8 @@ const invoice = (index: number) =>
     pdfUrl: null,
     status: 'paid',
     subjects: [],
-    totalCents: 1000
+    totalCents: 1000,
+    ...invoiceDispute
   }) satisfies Declared<
     NonNullable<ListOrganizationInvoicesOutput>['invoices'][number]
   >

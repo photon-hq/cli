@@ -30,7 +30,11 @@ import type {
 import type { DeviceAuthScope } from '../src/auth/types.ts'
 import { runCli } from '../src/main.ts'
 import { expectPinnedApiRequests } from './api-version-test-support.ts'
-import type { Declared } from './golden/support.ts'
+import {
+  type Declared,
+  invoiceDispute,
+  unmanagedOrganization
+} from './golden/support.ts'
 import {
   collector,
   createAuthenticatedConfig,
@@ -316,7 +320,8 @@ describe('generated project SDK integration', () => {
               name: 'Acme',
               organizationId: 'pho_org_00000000000000000000000001',
               updatedAt: timestamp,
-              version: '1'
+              version: '1',
+              ...unmanagedOrganization
             }
           ],
           ownedOrganizationIds: ['pho_org_00000000000000000000000001']
@@ -441,7 +446,8 @@ describe('generated project SDK integration', () => {
               pdfUrl: null,
               status: 'paid',
               subjects: [],
-              totalCents: 1000
+              totalCents: 1000,
+              ...invoiceDispute
             }
           ]
         } satisfies Declared<ListOrganizationInvoicesOutput>)

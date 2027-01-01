@@ -47,15 +47,7 @@ export const createOrGetUser = generatedCommand({
   "write": {
     "body": "required",
     "confirm": true,
-    "journal": "none",
-    "view": {
-      "arguments": [],
-      "command": [
-        "project",
-        "user",
-        "list"
-      ]
-    }
+    "journal": "natural"
   },
   call: async (api, input, options) =>
     await api.raw.projects.createOrGetUser(input as Parameters<typeof api.raw.projects.createOrGetUser>[0], options)

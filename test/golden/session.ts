@@ -3,7 +3,8 @@ import {
   type DeviceAuthorizeOutput,
   type DeviceTokenOutput,
   type GetAccountOutput,
-  GetAccountOutputSchema
+  GetAccountOutputSchema,
+  type ListOrganizationsOutput
 } from '#sdk-operations'
 import { SDK_API_VERSION } from '#sdk-version'
 import { accountEmailSchema } from '../../src/auth/types.ts'
@@ -326,7 +327,17 @@ export const SESSION_GOLDENS: readonly GoldenCase[] = [
         unshown: true
       },
       tokenRoute,
-      { ...accountRoute, unshown: true }
+      { ...accountRoute, unshown: true },
+      {
+        body: {
+          acquisitionQuestionnaireExempt: false,
+          organizations: [],
+          ownedOrganizationIds: []
+        } satisfies Declared<ListOrganizationsOutput>,
+        method: 'GET',
+        path: '/v1/organizations?pageSize=1',
+        unshown: true
+      }
     ],
     schema: LoginSchema,
     shows: `Logged in as ${account.email}.`,

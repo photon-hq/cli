@@ -171,6 +171,8 @@ test('typed requests ignore the raw environment override', async () => {
             {
               audience: 'agent',
               description: 'A message was received.',
+              schemaUrl:
+                'https://api.example.test/v1/event-types/message.received/schema?apiVersion=2026-07-01',
               type: 'message.received'
             }
           ]

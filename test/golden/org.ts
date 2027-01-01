@@ -35,6 +35,7 @@ import {
   type GoldenCase,
   printsResponse,
   SHARED_PAYMENT_TOKEN,
+  unmanagedOrganization,
   withNewField
 } from './support.ts'
 
@@ -63,7 +64,8 @@ const organization = {
   name: 'Acme',
   organizationId: ORGANIZATION_ID,
   updatedAt,
-  version: 'organization-version-7'
+  version: 'organization-version-7',
+  ...unmanagedOrganization
 } satisfies Declared<GetOrganizationOutput>
 
 const viewedOrganization = withNewField(organization)

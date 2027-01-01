@@ -36,7 +36,7 @@ export const sendMessage = generatedCommand({
       "type": "json"
     },
     {
-      "description": "An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.",
+      "description": "An earlier Message in this Space. Required for a reaction. Only supported platforms accept a parent for an ordinary reply.",
       "field": "parentMessageId",
       "in": "body",
       "name": "parent-message-id",

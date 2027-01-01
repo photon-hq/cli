@@ -128,7 +128,7 @@ export const apiRoutes: readonly ApiRoute[] = [
   {"confirm":true,"journal":"keyed","method":"post","operationId":"addSpaceParticipant","path":"/v1/projects/{projectId}/spaces/{spaceId}/participants"},
   {"confirm":true,"journal":"natural","method":"delete","operationId":"removeSpaceParticipant","path":"/v1/projects/{projectId}/spaces/{spaceId}/participants/{userId}"},
   {"confirm":true,"journal":"keyed","method":"post","operationId":"markSpaceRead","path":"/v1/projects/{projectId}/spaces/{spaceId}/read"},
-  {"confirm":true,"journal":"none","method":"post","operationId":"createOrGetUser","path":"/v1/projects/{projectId}/users"},
+  {"confirm":true,"journal":"natural","method":"post","operationId":"createOrGetUser","path":"/v1/projects/{projectId}/users"},
   {"confirm":true,"journal":"keyed","method":"post","operationId":"createWebhookDestination","path":"/v1/projects/{projectId}/webhooks/destinations"},
   {"confirm":true,"journal":"natural","method":"patch","operationId":"updateWebhookDestination","path":"/v1/projects/{projectId}/webhooks/destinations/{destinationId}"},
   {"confirm":true,"journal":"natural","method":"delete","operationId":"deleteWebhookDestination","path":"/v1/projects/{projectId}/webhooks/destinations/{destinationId}"},

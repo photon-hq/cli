@@ -295,18 +295,30 @@ const createAccountService = (
     warning: dependencies.warning
   })
 
-// A new sign-in reads the account in one attempt, so a failed read prints no
-// retry notice and leaves the login's output as it is.
-const signInAccountScope = (
+// The list's answer isn't used, so a slow one doesn't hold up the login.
+const SIGN_IN_ORGANIZATIONS_TIMEOUT_MS = 5000
+
+// A new sign-in reads the account and the organizations in one attempt each, so
+// a failed read prints no retry notice and leaves the login's output as it is.
+const signInScopes = (
   options: PhotonServiceOptions,
   createApiClient: ReturnType<typeof createPhotonTransport>['createApiClient'],
   credentialProvider: BearerCredentialProvider
-): AccountScope =>
-  options.accountScope ??
-  createApiClient({
+): { account: AccountScope; organizations: OrganizationScope } => {
+  const client = {
     getBearer: () => credentialProvider.getBearer(),
     retry: false
-  }).account
+  } as const
+  return {
+    account: options.accountScope ?? createApiClient(client).account,
+    organizations:
+      options.organizationScope ??
+      createApiClient({
+        ...client,
+        timeoutMs: SIGN_IN_ORGANIZATIONS_TIMEOUT_MS
+      }).organizations
+  }
+}
 
 const createAuthenticatedRequest = (
   credentialProvider: BearerCredentialProvider,
@@ -549,8 +561,9 @@ export const createPhotonCommandServices = (
     request: authenticatedRequest,
     warning
   })
+  const signIn = signInScopes(options, createApiClient, credentialProvider)
   const signInAccountService = createAccountService(options, {
-    account: signInAccountScope(options, createApiClient, credentialProvider),
+    account: signIn.account,
     apiOrigin,
     environmentKey: apiKey,
     fetch,
@@ -581,7 +594,13 @@ export const createPhotonCommandServices = (
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
-    signInAccountService
+    signInAccountService,
+    signInOrganizations: createOrganizationService(
+      options,
+      authenticatedRequest,
+      signIn.organizations,
+      fetch
+    )
   })
   const oauth = createOauthService(
     options,

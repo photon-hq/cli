@@ -19,7 +19,11 @@ import type { WritableOutput } from '../src/core/output.ts'
 import { runCli } from '../src/main.ts'
 import { CLI_NAME } from '../src/meta.ts'
 import type { Declared } from './golden/support.ts'
-import { createAuthenticatedConfig } from './project-test-support.ts'
+import {
+  asOrganizationScope,
+  createAuthenticatedConfig,
+  singleOrganizationList
+} from './project-test-support.ts'
 
 const temporaryDirectories: string[] = []
 const wallClock = Date.parse('2026-07-30T20:00:00.000Z')
@@ -146,6 +150,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: device,
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: loginStderr,
@@ -184,6 +189,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: device,
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: collector(),
@@ -201,6 +207,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: device,
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: collector(),
@@ -218,6 +225,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: device,
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: collector(),
@@ -293,6 +301,7 @@ describe('authentication CLI contract', () => {
           configDirectory,
           deviceScope: device,
           now: () => wallClock,
+          organizationScope: asOrganizationScope(),
           platform: 'linux',
           setExitCode: (exitCode) => exitCodes.push(exitCode),
           stderr: collector(),
@@ -512,6 +521,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       stderr,
       stdout
@@ -546,6 +556,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       secureBackend: unavailableKeychain,
       setExitCode: (exitCode) => exitCodes.push(exitCode),
@@ -594,6 +605,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       secureBackend: refusingKeychain,
       setExitCode: (exitCode) => exitCodes.push(exitCode),
@@ -630,6 +642,7 @@ describe('authentication CLI contract', () => {
       deviceScope: deviceScope(),
       env: { CI: '1' },
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       stderr,
       stdout
@@ -706,6 +719,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       stderr: collector(),
       stdout: collector()
@@ -771,6 +785,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: collector(),
@@ -825,6 +840,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: device,
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: collector(),
@@ -857,6 +873,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       stderr: collector(),
@@ -869,6 +886,46 @@ describe('authentication CLI contract', () => {
     })
     expect(exitCodes).toEqual([])
   })
+
+  test.each([
+    ['answers', singleOrganizationList],
+    ['fails', () => Promise.reject(new TransportError('connection refused'))]
+  ])(
+    'lists the organizations once after a new sign-in, which is kept when the list %s',
+    async (_name, list) => {
+      const configDirectory = await mkdtemp(join(tmpdir(), 'photon-cli-orgs-'))
+      temporaryDirectories.push(configDirectory)
+      const listOrganizations = vi.fn(list)
+      const stdout = collector()
+      const stderr = collector()
+      const exitCodes: number[] = []
+
+      await runCli(['login', '--insecure-storage', '--no-browser', '--json'], {
+        accountScope: accountScope(),
+        clock: clock(),
+        configDirectory,
+        deviceScope: deviceScope(),
+        now: () => wallClock,
+        organizationScope: asOrganizationScope({ listOrganizations }),
+        platform: 'linux',
+        setExitCode: (exitCode) => exitCodes.push(exitCode),
+        stderr,
+        stdout
+      })
+
+      expect(listOrganizations).toHaveBeenCalledOnce()
+      expect(JSON.parse(stdout.value())).toEqual({
+        alreadyAuthenticated: false,
+        apiOrigin: BUILD_CONFIG.apiOrigin,
+        email: 'ada@example.test',
+        name: 'Ada Lovelace',
+        storage: 'file'
+      })
+      expect(stderr.value()).not.toContain('organization')
+      expect(stderr.value()).not.toContain('connection refused')
+      expect(exitCodes).toEqual([])
+    }
+  )
 
   test('keeps a new sign-in when the account read after it is interrupted', async () => {
     const configDirectory = await mkdtemp(join(tmpdir(), 'photon-cli-late-'))
@@ -889,6 +946,7 @@ describe('authentication CLI contract', () => {
       configDirectory,
       deviceScope: deviceScope(),
       now: () => wallClock,
+      organizationScope: asOrganizationScope(),
       platform: 'linux',
       setExitCode: (exitCode) => exitCodes.push(exitCode),
       signal: controller.signal,
@@ -1037,6 +1095,7 @@ describe('photon login while already signed in', () => {
         },
         env: {},
         now: () => wallClock,
+        organizationScope: asOrganizationScope(),
         platform: 'linux',
         setExitCode: (exitCode) => exitCodes.push(exitCode),
         stderr,
