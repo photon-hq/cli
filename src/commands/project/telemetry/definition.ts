@@ -39,7 +39,7 @@ const logListArgs = {
   ...timeRangeArgs,
   ...paginationArgs,
   minimumSeverityNumber: {
-    description: 'Minimum OTLP severity number (1–24)',
+    description: 'Minimum OTLP severity number, such as 17 for errors',
     toKebab: true,
     type: 'number'
   },
@@ -71,13 +71,12 @@ const traceListArgs = {
     type: 'string'
   },
   httpStatusClass: {
-    choices: TELEMETRY_STATUS_CLASSES,
-    description: 'Only include this HTTP status class',
+    description: `Only include this HTTP status class, such as ${TELEMETRY_STATUS_CLASSES.join(', ')}`,
     toKebab: true,
-    type: 'enum'
+    type: 'string'
   },
   httpStatusCode: {
-    description: 'Only include this HTTP status code (100–599)',
+    description: 'Only include this HTTP status code, such as 404',
     toKebab: true,
     type: 'number'
   },
@@ -97,15 +96,12 @@ const traceListArgs = {
     type: 'string'
   },
   status: {
-    choices: TELEMETRY_SPAN_STATUSES,
-    description:
-      'Only include this Span status; a successful request stays Unset',
-    type: 'enum'
+    description: `Only include this Span status, such as ${TELEMETRY_SPAN_STATUSES.join(', ')}; a successful request stays Unset`,
+    type: 'string'
   },
   type: {
-    choices: TELEMETRY_TRACE_TYPES,
-    description: 'Only include request or delivery traces',
-    type: 'enum'
+    description: `Only include traces of this type, such as ${TELEMETRY_TRACE_TYPES.join(', ')}`,
+    type: 'string'
   }
 } as const
 

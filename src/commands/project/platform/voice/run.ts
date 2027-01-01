@@ -701,7 +701,7 @@ export const runVoiceProfileOutboundEdit: CommandRunner<
   const compatibility =
     digestAlgorithm === 'md5'
       ? 'MD5 is the weaker legacy option; use it only for PBX compatibility.'
-      : 'Selecting SHA-256 can stop an incompatible PBX from authenticating.'
+      : `Selecting ${digestAlgorithm.toUpperCase()} can stop an incompatible PBX from authenticating.`
   const confirmed = await confirmRiskyAction(context, {
     action: `set the outbound SIP Digest algorithm to ${digestAlgorithm} for Voice profile ${current.id}`,
     consequence: `The username and password are preserved. ${compatibility}`,
@@ -728,6 +728,12 @@ export const runVoiceProfileOutboundEdit: CommandRunner<
   ])
 }
 
+// What happens to the previous credential in each mode the CLI knows.
+const ROTATION_CONSEQUENCES: Readonly<Record<string, string>> = {
+  emergency: 'The previous credential will stop working immediately.',
+  normal: 'The previous credential will remain valid for one hour.'
+}
+
 export const runVoiceProfileOutboundRotate: CommandRunner<
   VoiceProfileOutboundRotateParams
 > = async (context) => {
@@ -742,11 +748,12 @@ export const runVoiceProfileOutboundRotate: CommandRunner<
     context.values.idempotencyKey
   )
   const emergency = context.values.mode === 'emergency'
+  const consequence = Object.hasOwn(ROTATION_CONSEQUENCES, context.values.mode)
+    ? ROTATION_CONSEQUENCES[context.values.mode]
+    : undefined
   const confirmed = await confirmRiskyAction(context, {
     action: `${emergency ? 'emergency-rotate' : 'rotate'} the outbound credential for Voice profile ${intent.profileId}`,
-    consequence: emergency
-      ? 'The previous credential will stop working immediately.'
-      : 'The previous credential will remain valid for one hour.',
+    ...(consequence === undefined ? {} : { consequence }),
     scope: { project: projectId }
   })
   if (!confirmed) {

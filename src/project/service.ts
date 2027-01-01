@@ -85,7 +85,8 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
 import {
   apiProtocolError,
   normalizeSdkError,
-  responseBody
+  responseBody,
+  type Sensitivity
 } from '../core/sdk-error.ts'
 import { CLI_NAME } from '../meta.ts'
 import type { ApiKeyPermission, SmsPurchaseInput } from './api-contract.ts'
@@ -162,8 +163,8 @@ export interface ApiKeyChanges {
 export interface SharedLineAssignmentInput {
   email?: string
   firstName?: string
+  handle: string
   lastName?: string
-  phoneNumber: string
 }
 
 export interface ProjectApiKeyInput {
@@ -1075,7 +1076,7 @@ export class ProjectService {
           },
           options
         ),
-      true
+      'response'
     )
   }
 
@@ -1094,7 +1095,7 @@ export class ProjectService {
           },
           options
         ),
-      true
+      'response'
     )
   }
 
@@ -1107,7 +1108,7 @@ export class ProjectService {
       this.#scope.platforms.imessage.assignments.create(
         {
           body: {
-            handle: input.phoneNumber,
+            handle: input.handle,
             ...(input.email === undefined ? {} : { email: input.email }),
             ...(input.firstName === undefined
               ? {}
@@ -2429,7 +2430,8 @@ export class ProjectService {
         this.#resourceRawScope().platforms.purchaseSmsNumber(
           {
             body: {
-              countryCode: input.countryCode,
+              // The contract names only US today, and the API judges any other.
+              countryCode: input.countryCode as 'US',
               ...(input.areaCode === undefined
                 ? {}
                 : { areaCode: input.areaCode }),
@@ -2941,7 +2943,7 @@ export class ProjectService {
           },
           options
         ),
-      true
+      'response'
     )
   }
 
@@ -3632,7 +3634,7 @@ export class ProjectService {
 
   async #execute<Result>(
     request: (options?: RequestOptions) => Promise<Result>,
-    sensitive = false
+    sensitive: Sensitivity = false
   ): Promise<Result> {
     try {
       return await this.#request.run(request)

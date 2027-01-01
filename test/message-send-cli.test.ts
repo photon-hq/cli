@@ -639,8 +639,7 @@ describe('project message send', () => {
       args: ['--sender-id', 'pho_spc_00000000000000000000000001'],
       flag: '--sender-id'
     },
-    { args: ['--to', ''], flag: '--to' },
-    { args: ['--to', 'a'.repeat(513)], flag: '--to' }
+    { args: ['--to', ''], flag: '--to' }
   ])('checks $flag before any request', async ({ args, flag }) => {
     const api = await startApi([])
 

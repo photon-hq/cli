@@ -32,7 +32,8 @@ const eventArgs = {
   },
   event: {
     conflicts: 'allEvents',
-    description: 'Event type to subscribe to (repeatable)',
+    description:
+      'Event type to subscribe to (repeatable), as webhook event-type list names it',
     multiple: true,
     type: 'string'
   }
@@ -59,10 +60,9 @@ const createArgs = {
     type: 'string'
   },
   status: {
-    choices: ['enabled', 'disabled'],
     default: 'enabled',
-    description: 'Initial webhook destination status',
-    type: 'enum'
+    description: 'Initial webhook destination status, such as disabled',
+    type: 'string'
   },
   url: {
     description: 'HTTPS delivery URL',
@@ -98,9 +98,8 @@ const editArgs = {
     type: 'string'
   },
   status: {
-    choices: ['enabled', 'disabled'],
-    description: 'New webhook destination status',
-    type: 'enum'
+    description: 'New webhook destination status, such as enabled or disabled',
+    type: 'string'
   },
   url: {
     description: 'New HTTPS delivery URL',

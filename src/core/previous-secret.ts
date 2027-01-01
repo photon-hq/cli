@@ -5,7 +5,6 @@ import { invalidInput } from './validation.ts'
 // service-identity credential secret rotate send.
 
 export const DEFAULT_PREVIOUS_SECRET_SECONDS = 3600
-export const MAXIMUM_PREVIOUS_SECRET_SECONDS = 604_800
 
 const FLAG = '--expire-previous-secret-in'
 
@@ -16,18 +15,11 @@ const UNITS = [
   [1, 'second']
 ] as const
 
-/** --expire-previous-secret-in's value: whole seconds, up to seven days. */
+/** --expire-previous-secret-in's value. How long it can be is the API's to say. */
 export const parsePreviousSecretSeconds = (value: string): number => {
   const seconds = Number(value)
-  if (
-    value.trim() === '' ||
-    !Number.isSafeInteger(seconds) ||
-    seconds < 0 ||
-    seconds > MAXIMUM_PREVIOUS_SECRET_SECONDS
-  ) {
-    throw invalidInput(
-      `${FLAG} must be a whole number of seconds from 0 to ${MAXIMUM_PREVIOUS_SECRET_SECONDS.toString()} (seven days).`
-    )
+  if (value.trim() === '' || !Number.isSafeInteger(seconds) || seconds < 0) {
+    throw invalidInput(`${FLAG} must be a whole number of seconds, 0 or more.`)
   }
   return seconds
 }

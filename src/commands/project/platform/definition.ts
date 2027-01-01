@@ -151,12 +151,18 @@ const assignmentListArgs = {
 } as const
 const assignmentCreateArgs = {
   email: {
-    description: 'User email address',
+    description: 'Email address Photon sends the invitation to',
     type: 'string'
   },
   firstName: {
     description: 'User first name',
     toKebab: true,
+    type: 'string'
+  },
+  handle: {
+    conflicts: 'phoneNumber',
+    description:
+      'User phone number in E.164 format, or the email address they use for iMessage (required)',
     type: 'string'
   },
   idempotencyKey: idempotencyKeyArg,
@@ -166,8 +172,9 @@ const assignmentCreateArgs = {
     type: 'string'
   },
   phoneNumber: {
-    description: 'User phone number in E.164 format',
-    required: true,
+    conflicts: 'handle',
+    description: 'The old name of --handle',
+    hidden: true,
     toKebab: true,
     type: 'string'
   },
@@ -230,10 +237,9 @@ const smsPurchaseArgs = {
     type: 'string'
   },
   country: {
-    choices: ['US'],
     default: 'US',
-    description: 'Country for the purchased number',
-    type: 'enum'
+    description: 'Two-letter country code for the purchased number',
+    type: 'string'
   },
   promotionCode: {
     ...promotionCodeArg,

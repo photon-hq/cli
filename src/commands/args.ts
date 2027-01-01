@@ -1,6 +1,5 @@
 import {
   DEFAULT_PREVIOUS_SECRET_SECONDS,
-  MAXIMUM_PREVIOUS_SECRET_SECONDS,
   parsePreviousSecretSeconds
 } from '../core/previous-secret.ts'
 
@@ -73,7 +72,7 @@ export const emergencyArg = {
 } as const
 
 export const expirePreviousSecretInArg = {
-  description: `Seconds the current secret keeps working after the rotation, from 0 to ${MAXIMUM_PREVIOUS_SECRET_SECONDS.toString()} (seven days); ${DEFAULT_PREVIOUS_SECRET_SECONDS.toString()} if omitted`,
+  description: `Seconds the current secret keeps working after the rotation, such as 86400 for a day, or 0 to stop it now; ${DEFAULT_PREVIOUS_SECRET_SECONDS.toString()} if omitted`,
   parse: parsePreviousSecretSeconds,
   toKebab: true,
   type: 'number'

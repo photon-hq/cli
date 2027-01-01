@@ -13,25 +13,20 @@ import {
 } from '../../../organization/ten-dlc-campaign-presenter.ts'
 import {
   MAXIMUM_TEN_DLC_CAMPAIGN_INPUT_BYTES,
-  MAXIMUM_TEN_DLC_CAMPAIGN_USE_CASES,
-  MINIMUM_TEN_DLC_CAMPAIGN_USE_CASES,
   parseTenDlcCampaign,
-  parseTenDlcCampaignPatch,
-  parseTenDlcCampaignResubmit,
+  parseTenDlcCampaignChange,
   TEN_DLC_CAMPAIGN_USE_CASES,
-  type TenDlcCampaignInput,
-  type TenDlcCampaignResubmission,
-  type TenDlcCampaignUpdateInput,
+  type TenDlcCampaignChange,
   tenDlcCampaignInputDigest,
+  tidyTenDlcCampaign,
   validateTenDlcCampaignEtag,
-  validateTenDlcCampaignIdempotencyKey,
-  validateTenDlcCampaignPagination,
-  validateTenDlcCampaignUpdate
+  validateTenDlcCampaignPagination
 } from '../../../organization/ten-dlc-campaign-validation.ts'
 import {
   campaignCreateFeeConsequence,
   campaignResubmitFeeConsequence
 } from '../../../organization/ten-dlc-fee-presenter.ts'
+import type { JsonFields } from '../../../organization/ten-dlc-input.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type { PhotonCommandParams } from '../../types.ts'
 import type {
@@ -43,7 +38,6 @@ import type {
 } from './definition.ts'
 
 const MINIMUM_REPRESENTATIVE_MESSAGES = 2
-const MAXIMUM_REPRESENTATIVE_MESSAGES = 5
 
 const requiredOperationKey = (value: string | undefined): string => {
   if (value === undefined) {
@@ -51,9 +45,6 @@ const requiredOperationKey = (value: string | undefined): string => {
   }
   return value
 }
-
-const suppliedCampaignKey = (value: string | undefined): string | undefined =>
-  value === undefined ? undefined : validateTenDlcCampaignIdempotencyKey(value)
 
 // Registering and resubmitting charge the registration fee, so the question
 // names the fees, which it reads only when it's going to ask, as otp send
@@ -92,49 +83,16 @@ const requireAttestation = async (
   return true
 }
 
-const parseWizardUseCases = (
-  value: string,
-  availableUseCases: readonly TenDlcCampaignInput['useCases'][number][]
-): TenDlcCampaignInput['useCases'] => {
-  const requestedUseCases = value
-    .split(',')
-    .map((useCase) => useCase.trim().toUpperCase())
-  if (
-    requestedUseCases.length < MINIMUM_TEN_DLC_CAMPAIGN_USE_CASES ||
-    requestedUseCases.length > MAXIMUM_TEN_DLC_CAMPAIGN_USE_CASES
-  ) {
-    throw invalidInput(
-      `Select ${MINIMUM_TEN_DLC_CAMPAIGN_USE_CASES.toString()}–${MAXIMUM_TEN_DLC_CAMPAIGN_USE_CASES.toString()} campaign use cases.`
-    )
-  }
-  const selectedUseCases: TenDlcCampaignInput['useCases'] = []
-  for (const requestedUseCase of requestedUseCases) {
-    const selected = availableUseCases.find(
-      (useCase) => useCase === requestedUseCase
-    )
-    if (selected === undefined) {
-      throw invalidInput(
-        `Use cases must be selected from: ${availableUseCases.join(', ')}.`
-      )
-    }
-    selectedUseCases.push(selected)
-  }
-  if (new Set(selectedUseCases).size !== selectedUseCases.length) {
-    throw invalidInput('Campaign use cases must be unique.')
-  }
-  return selectedUseCases.sort()
-}
-
 const promptWizardUseCases = async (
   photon: PhotonCommandServices
-): Promise<TenDlcCampaignInput['useCases']> => {
+): Promise<string[]> => {
   photon.output.progress(
     `Available use cases: ${TEN_DLC_CAMPAIGN_USE_CASES.join(', ')}`
   )
-  return parseWizardUseCases(
-    await photon.input.prompt('1–5 campaign use cases (comma-separated)'),
-    TEN_DLC_CAMPAIGN_USE_CASES
+  const useCases = await photon.input.prompt(
+    'Campaign use cases (comma-separated)'
   )
+  return useCases.split(',').map((useCase) => useCase.trim().toUpperCase())
 }
 
 const promptRepresentativeMessage = async (
@@ -142,19 +100,16 @@ const promptRepresentativeMessage = async (
   index: number
 ): Promise<string> =>
   await photon.input.prompt(
-    `Representative message ${index.toString()} of ${MAXIMUM_REPRESENTATIVE_MESSAGES.toString()} (include the sender and realistic content)`
+    `Representative message ${index.toString()} (include the sender and realistic content)`
   )
 
 const promptOptionalSampleMessages = async (
   photon: PhotonCommandServices,
   sampleMessages: string[]
 ): Promise<string[]> => {
-  if (sampleMessages.length >= MAXIMUM_REPRESENTATIVE_MESSAGES) {
-    return sampleMessages
-  }
   if (
     !(await photon.input.confirm(
-      `Add another representative message? (${sampleMessages.length.toString()}/${MAXIMUM_REPRESENTATIVE_MESSAGES.toString()} collected)`
+      `Add another representative message? (${sampleMessages.length.toString()} collected)`
     ))
   ) {
     return sampleMessages
@@ -199,7 +154,7 @@ const promptSampleMessages = async (
 
 export const readInteractiveTenDlcCampaign = async (
   photon: PhotonCommandServices
-): Promise<TenDlcCampaignInput> => {
+): Promise<JsonFields> => {
   photon.output.progress(
     'Describe the real consent flow and representative messages. Include sender identification and explain HELP and STOP; this guidance does not guarantee carrier approval.'
   )
@@ -248,29 +203,27 @@ export const readInteractiveTenDlcCampaign = async (
     photon,
     'Attest that the applicable messaging terms and compliance requirements are accepted?'
   )
-  return parseTenDlcCampaign(
-    JSON.stringify({
-      description,
-      ...(embeddedLinkSample === undefined ? {} : { embeddedLinkSample }),
-      embeddedLinks,
-      embeddedPhoneNumbers,
-      messageFlow,
-      name,
-      privacyPolicyUrl,
-      sampleMessages,
-      subscriberHelp,
-      subscriberOptIn,
-      subscriberOptOut,
-      termsAndConditionsAccepted,
-      termsAndConditionsUrl,
-      useCases
-    })
-  )
+  return tidyTenDlcCampaign({
+    description,
+    ...(embeddedLinkSample === undefined ? {} : { embeddedLinkSample }),
+    embeddedLinks,
+    embeddedPhoneNumbers,
+    messageFlow,
+    name,
+    privacyPolicyUrl,
+    sampleMessages,
+    subscriberHelp,
+    subscriberOptIn,
+    subscriberOptOut,
+    termsAndConditionsAccepted,
+    termsAndConditionsUrl,
+    useCases
+  })
 }
 
 const readCampaignCreateInput = async (
   context: Parameters<CommandRunner<TenDlcCampaignCreateParams>>[0]
-): Promise<TenDlcCampaignInput> => {
+): Promise<JsonFields> => {
   const { photon } = context.extensions
   if (context.values.campaignFile === undefined && photon.input.interactive) {
     return await readInteractiveTenDlcCampaign(photon)
@@ -291,7 +244,7 @@ const readCampaignCreateInput = async (
 
 const readCampaignResubmitInput = async (
   context: Parameters<CommandRunner<TenDlcCampaignResubmitParams>>[0]
-): Promise<TenDlcCampaignResubmission> => {
+): Promise<JsonFields> => {
   const { photon } = context.extensions
   const file = campaignInputFile(
     context.values.resubmitFile,
@@ -300,13 +253,14 @@ const readCampaignResubmitInput = async (
   if (file === undefined) {
     return {}
   }
-  return parseTenDlcCampaignResubmit(
+  return parseTenDlcCampaignChange(
     await photon.input.readText(file, {
       fileDescription: '10DLC campaign resubmission file',
       label: '10DLC campaign resubmission input',
       maximumBytes: MAXIMUM_TEN_DLC_CAMPAIGN_INPUT_BYTES,
       option: '--resubmit-file'
-    })
+    }),
+    'Campaign resubmission input'
   )
 }
 
@@ -397,7 +351,7 @@ export const runCampaignCreate: CommandRunner<
           kind: 'ten-dlc-campaign.create',
           organizationId
         },
-        suppliedCampaignKey(context.values.idempotencyKey),
+        context.values.idempotencyKey,
         async ({ idempotencyKey }) => {
           const result = await photon.tenDlc.createTenDlcCampaign(
             organizationId,
@@ -416,40 +370,47 @@ export const runCampaignCreate: CommandRunner<
   ])
 }
 
+// The edit's fields, from --name and --sample-message or from --update-file.
+const readCampaignChanges = async (
+  context: Parameters<CommandRunner<TenDlcCampaignEditParams>>[0]
+): Promise<JsonFields> => {
+  const { photon } = context.extensions
+  const { name, sampleMessage, updateFile } = context.values
+  if (updateFile !== undefined) {
+    return parseTenDlcCampaignChange(
+      await photon.input.readText(
+        validateFilePath(updateFile, 'Campaign update file'),
+        {
+          fileDescription: 'Campaign update JSON',
+          label: 'Campaign update',
+          maximumBytes: MAXIMUM_TEN_DLC_CAMPAIGN_INPUT_BYTES,
+          option: '--update-file'
+        }
+      ),
+      'Campaign patch input'
+    )
+  }
+  if (name === undefined && sampleMessage === undefined) {
+    throw invalidInput(
+      'Pass --name, --sample-message or --update-file to edit the campaign.'
+    )
+  }
+  return tidyTenDlcCampaign({
+    ...(name === undefined ? {} : { name }),
+    ...(sampleMessage === undefined ? {} : { sampleMessages: sampleMessage })
+  })
+}
+
 export const runCampaignEdit: CommandRunner<TenDlcCampaignEditParams> = async (
   context
 ) => {
   const { photon } = context.extensions
   const campaignId = context.values['campaign-id']
   const etag = requiredCampaignEtag(context.values.etag)
-  const update: TenDlcCampaignUpdateInput =
-    context.values.updateFile === undefined
-      ? validateTenDlcCampaignUpdate({
-          etag,
-          ...(context.values.name === undefined
-            ? {}
-            : { name: context.values.name }),
-          ...(context.values.sampleMessage === undefined
-            ? {}
-            : { sampleMessages: context.values.sampleMessage })
-        })
-      : {
-          ...parseTenDlcCampaignPatch(
-            await photon.input.readText(
-              validateFilePath(
-                context.values.updateFile,
-                'Campaign update file'
-              ),
-              {
-                fileDescription: 'Campaign update JSON',
-                label: 'Campaign update',
-                maximumBytes: MAXIMUM_TEN_DLC_CAMPAIGN_INPUT_BYTES,
-                option: '--update-file'
-              }
-            )
-          ),
-          etag
-        }
+  const update: TenDlcCampaignChange = {
+    ...(await readCampaignChanges(context)),
+    etag
+  }
   const organizationId = await resolveOrganizationId(photon)
   const updatesRepresentativeMessages = update.sampleMessages !== undefined
   const confirmed = await confirmRiskyAction(context, {
@@ -476,7 +437,7 @@ export const runCampaignEdit: CommandRunner<TenDlcCampaignEditParams> = async (
           kind: 'ten-dlc-campaign.update',
           organizationId
         },
-        suppliedCampaignKey(context.values.idempotencyKey),
+        context.values.idempotencyKey,
         async ({ idempotencyKey }) => {
           const result = await photon.tenDlc.updateTenDlcCampaign(
             organizationId,
@@ -532,7 +493,7 @@ export const runCampaignResubmit: CommandRunner<
           kind: 'ten-dlc-campaign.resubmit',
           organizationId
         },
-        suppliedCampaignKey(context.values.idempotencyKey),
+        context.values.idempotencyKey,
         async ({ idempotencyKey }) => {
           const result = await photon.tenDlc.resubmitTenDlcCampaign(
             organizationId,

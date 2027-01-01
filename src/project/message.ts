@@ -1,4 +1,4 @@
-import { boundedText } from '../core/validation.ts'
+import { requiredText } from '../core/validation.ts'
 
 /** The platforms a message goes out on: the contract's Platform enum. */
 export const MESSAGE_PLATFORMS = [
@@ -20,9 +20,6 @@ export type MessagePlatform = (typeof MESSAGE_PLATFORMS)[number]
  */
 export const SEND_PLATFORMS: readonly MessagePlatform[] =
   MESSAGE_PLATFORMS.filter((platform) => platform !== 'telegram')
-
-/** The most characters a User's handle takes, as createOrGetUser says. */
-export const MAXIMUM_HANDLE_LENGTH = 512
 
 /** What a send on each platform is, as a confirmation names it. */
 export const CHANNELS: Readonly<Record<MessagePlatform, string>> = {
@@ -78,4 +75,4 @@ export const sendOn = (
 
 /** The --to option's parse function: a handle as createOrGetUser takes one. */
 export const handleArgument = (value: string): string =>
-  boundedText(value, '--to', MAXIMUM_HANDLE_LENGTH)
+  requiredText(value, '--to')

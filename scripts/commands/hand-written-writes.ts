@@ -350,7 +350,7 @@ export const HAND_WRITTEN_WRITES: HandWrittenWrites = {
   'project platform email connect': { connectEmailDomain: {} },
   'project platform email disconnect': { releaseResource: {} },
   'project platform imessage assignment create': {
-    createSharedLineAssignment: { flags: { handle: 'phone-number' } }
+    createSharedLineAssignment: {}
   },
   'project platform imessage assignment release': {
     releaseSharedLineAssignment: {}

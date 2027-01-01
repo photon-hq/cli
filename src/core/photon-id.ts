@@ -1,8 +1,7 @@
 import { CLI_NAME } from '../meta.ts'
 import { argumentValidationError } from './errors.ts'
-import { boundedText, invalidInput } from './validation.ts'
+import { invalidInput, requiredText } from './validation.ts'
 
-const MAX_ID_LENGTH = 512
 // A TypeID's suffix: a UUID as 26 lowercase Crockford base32 characters, the
 // first of which is 0–7. Photon's services mint their IDs as TypeIDs.
 const TYPE_ID_SUFFIX = '[0-7][0-9a-hjkmnp-tv-z]{25}'
@@ -10,7 +9,7 @@ const TYPE_ID_SUFFIX = '[0-7][0-9a-hjkmnp-tv-z]{25}'
 export const API_KEY_CREDENTIAL_PATTERN =
   /^(pho_sk_[0-9a-hjkmnp-tv-z]{26})_[A-Za-z0-9_-]+$/u
 // Characters that would end or escape a URL path segment.
-const PATH_UNSAFE_PATTERN = /[\s/?#%]/u
+const PATH_UNSAFE_PATTERN = /[\s\p{Cf}/?#%]/u
 
 export interface IdFormat {
   readonly format: string
@@ -80,7 +79,7 @@ export const validateIdFormat = (
   label: string,
   { format, pattern }: IdFormat
 ): string => {
-  const id = boundedText(value, label, MAX_ID_LENGTH)
+  const id = requiredText(value, label)
   if (!pattern.test(id)) {
     throw invalidInput(`${label} must be ${format}.`)
   }
@@ -110,7 +109,7 @@ export const apiKeyIdArgument = (value: string): string =>
 // option, and its step lists the project's connected WABA, whose ID it takes.
 // A parse function can't see --project, so the step leaves the project out.
 export const wabaIdArgument = (value: string): string => {
-  const id = boundedText(value, '--waba-id', MAX_ID_LENGTH)
+  const id = requiredText(value, '--waba-id')
   if (!ID_FORMATS.metaWaba.pattern.test(id)) {
     throw argumentValidationError(
       `--waba-id must be ${ID_FORMATS.metaWaba.format}.`,
@@ -129,12 +128,8 @@ export const wabaIdArgument = (value: string): string => {
 
 // A value another system issues, such as a request ID, keeps that system's
 // format, but it can never be "." or "..", or end a URL path segment.
-export const validateOpaqueId = (
-  value: string,
-  label: string,
-  maximumLength = MAX_ID_LENGTH
-): string => {
-  const id = boundedText(value, label, maximumLength)
+export const validateOpaqueId = (value: string, label: string): string => {
+  const id = requiredText(value, label)
   if (id === '.' || id === '..' || PATH_UNSAFE_PATTERN.test(id)) {
     throw invalidInput(
       `${label} cannot be "." or "..", or contain whitespace, /, ?, # or %.`

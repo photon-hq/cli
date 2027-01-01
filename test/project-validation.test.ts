@@ -40,15 +40,15 @@ describe('project validation', () => {
   })
 
   test.each([
-    [
-      'project_\u0085',
-      'Project ID cannot contain control or format characters.'
-    ],
+    ['project_\u0085', 'Project ID cannot contain control characters.'],
     [
       'project_\u202E',
-      'Project ID cannot contain control or format characters.'
+      'Project ID cannot contain whitespace or invisible characters.'
     ],
-    ['project with space', 'Project ID cannot contain whitespace.']
+    [
+      'project with space',
+      'Project ID cannot contain whitespace or invisible characters.'
+    ]
   ])('rejects unsafe ID %j', (value, detail) => {
     expect(() => validateIdentifier(value, 'Project ID')).toThrow(
       expect.objectContaining({
@@ -94,28 +94,18 @@ describe('project validation', () => {
     )
   })
 
-  test('matches the generated billing category contract', () => {
-    expect(validateBillingCategory('platforms')).toBe('platforms')
-    expect(validateBillingCategory('platforms_v2')).toBe('platforms_v2')
-    expect(() => validateBillingCategory('Platforms')).toThrow(
-      expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-    )
-    expect(() => validateBillingCategory('platforms-v2')).toThrow(
-      expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-    )
-    expect(() => validateBillingCategory(`p${'a'.repeat(64)}`)).toThrow(
-      expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-    )
-  })
+  test.each(['platforms', 'Platforms', `p${'a'.repeat(64)}`])(
+    'leaves billing category %s to the API',
+    (category) => {
+      expect(validateBillingCategory(category)).toBe(category)
+    }
+  )
 
-  test('matches the generated billing plan code contract', () => {
+  test('trims a billing plan code and leaves the rest to the API', () => {
     expect(validateBillingPlanCode(' Business + Annual ')).toBe(
       'Business + Annual'
     )
-    expect(validateBillingPlanCode('a'.repeat(64))).toBe('a'.repeat(64))
-    expect(() => validateBillingPlanCode('a'.repeat(65))).toThrow(
-      expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-    )
+    expect(validateBillingPlanCode('a'.repeat(65))).toBe('a'.repeat(65))
   })
 
   test('requires the generated billing operation ID prefix', () => {
@@ -156,12 +146,15 @@ describe('project validation', () => {
     )
   })
 
-  test.each(['https://example.com', '*.example.com', '127.0.0.1', 'two..dots'])(
-    'rejects invalid email domain %s',
-    (domain) => {
-      expect(() => validateEmailDomain(domain)).toThrow(
-        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-      )
-    }
-  )
+  test.each([
+    'https://example.com',
+    'example.com/path',
+    'example.com:8080',
+    '*.example.com',
+    '127.0.0.1',
+    '123',
+    'two..dots'
+  ])('leaves the email domain %s to the API as it was typed', (domain) => {
+    expect(validateEmailDomain(domain)).toBe(domain)
+  })
 })

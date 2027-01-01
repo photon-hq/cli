@@ -387,7 +387,7 @@ describe('project API key CLI', () => {
     const invoke = cliInvoker(authenticated.configDirectory, scope)
 
     for (const args of [
-      ['--name', 'x'.repeat(129), '--no-expiry'],
+      ['--name', ' ', '--no-expiry'],
       ['--name', 'Deploy key', '--expires-at', 'next Tuesday']
     ]) {
       // biome-ignore lint/performance/noAwaitInLoops: each case verifies a separate CLI invocation.

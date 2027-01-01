@@ -292,11 +292,7 @@ describe('org 10dlc brand otp verify', () => {
 
   test.each([
     ['without a terminal or --code', [], 'Pass the OTP with --code.'],
-    [
-      'with a code that is not 4–10 letters or numbers',
-      ['--code', '12-4'],
-      'OTP code must contain 4–10 ASCII letters or numbers.'
-    ]
+    ['with an empty code', ['--code', ' '], 'OTP code cannot be empty.']
   ])('%s fails before it calls Photon', async (_case, args, shown) => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = organization()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.13.1 (2027-01-01)
+
+
+### Bug Fixes
+
+* **cli:** accept every permission, webhook event, iMessage handle and 10DLC field the API accepts, and say why it refuses one (ENG-9087, ENG-8094)
+* **cli:** leave value checks to the API and show its reason (ENG-9088)
+
 ## 3.13.0 (2027-01-01)
 
 

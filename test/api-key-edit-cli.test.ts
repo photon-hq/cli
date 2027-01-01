@@ -258,7 +258,7 @@ describe('project api-key edit', () => {
     expect(mocks.updateProjectApiKey).not.toHaveBeenCalled()
   })
 
-  test('rejects a permission the CLI does not know before any request', async () => {
+  test('sends a permission the CLI does not know for Photon to judge', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = project()
 
@@ -267,10 +267,12 @@ describe('project api-key edit', () => {
       mocks.scope
     )(edit(API_KEY_ID, '--permission', 'project:everything'))
 
-    expect(result.exitCodes).toEqual([2])
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      error: { code: 'ARGUMENT_VALIDATION' }
-    })
-    expect(mocks.updateProjectApiKey).not.toHaveBeenCalled()
+    expect(result.exitCodes).toEqual([])
+    expect(mocks.updateProjectApiKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { permissions: ['project:everything'] }
+      }),
+      undefined
+    )
   })
 })

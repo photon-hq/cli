@@ -20,9 +20,6 @@ export interface SqlQueryResult {
   }
 }
 
-// The contract's rule for a parameter's name.
-const PARAMETER_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/u
-
 // Each --param name=value, split at its first =.
 const parametersOf = (
   params: readonly string[]
@@ -33,11 +30,9 @@ const parametersOf = (
   const parameters = new Map<string, string>()
   for (const param of params) {
     const separator = param.indexOf('=')
-    const name = separator === -1 ? param : param.slice(0, separator)
-    if (separator === -1 || !PARAMETER_NAME.test(name)) {
-      throw invalidInput(
-        `--param must be name=value, with a name of letters, digits and underscores that doesn't start with a digit: ${param}`
-      )
+    const name = param.slice(0, separator)
+    if (separator < 1) {
+      throw invalidInput(`--param must be name=value: ${param}`)
     }
     if (parameters.has(name)) {
       throw invalidInput(`--param gives ${name} twice.`)

@@ -28,7 +28,7 @@ const apiKeyCreateArgs = {
       'Identify or continue the same logical request, as a UUID. A retry with the same key gets the key without its secret.'
   },
   label: {
-    description: 'Your name for the key, 1 to 256 characters',
+    description: 'Your name for the key',
     required: true,
     type: 'string'
   },
@@ -55,7 +55,7 @@ const m2mClientCreateArgs = {
       'Identify or continue the same logical request, as a UUID. A retry with the same key gets the client without its secret.'
   },
   label: {
-    description: 'Your name for the M2M client, 1 to 256 characters',
+    description: 'Your name for the M2M client',
     required: true,
     type: 'string'
   },

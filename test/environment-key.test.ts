@@ -488,7 +488,7 @@ describe('the API token variable', () => {
     }
   )
 
-  test('keeps the API wording out of a 403 for a sensitive command, and still names the key', async () => {
+  test("gives the API's reason in a 403 for a service key command, and names the key", async () => {
     const configDirectory = await emptyConfig()
     const api = await fakeApi((_request, response) =>
       writeJson(
@@ -522,11 +522,9 @@ describe('the API token variable', () => {
 
     expect(result.exitCodes).toEqual([1])
     expect(errorOf(result)).toMatchObject({
-      detail: "Photon's API answered HTTP 403.",
+      detail: 'Distinctive server wording for this key.',
       message: `The project API key in ${API_TOKEN_VARIABLE} isn't allowed to do this.`
     })
-    expect(result.stderr).not.toContain('Distinctive server wording')
-    expect(result.stdout).not.toContain('Distinctive server wording')
     expect(result.stderr).not.toContain('never-print')
     expect(result.stdout).not.toContain('never-print')
   })

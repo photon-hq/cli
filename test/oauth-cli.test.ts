@@ -714,32 +714,22 @@ describe('OAuth CLI', () => {
     })
   })
 
-  test('rejects unsafe or repeated redirect URIs before HTTP', async () => {
+  test('rejects an empty redirect URI before HTTP', async () => {
     const { invoke, mocks } = await createInvoke()
 
-    for (const args of [
-      ['--redirect-uri', 'http://example.com/callback'],
-      [
-        '--redirect-uri',
-        'https://acme.example/callback',
-        '--redirect-uri',
-        'https://acme.example/callback'
-      ]
-    ]) {
-      // biome-ignore lint/performance/noAwaitInLoops: each case verifies an independent CLI invocation.
-      const result = await invoke([
-        'org',
-        'oauth-client',
-        'create',
-        '--name',
-        'Invalid client',
-        ...args
-      ])
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        error: { code: 'ARGUMENT_VALIDATION' }
-      })
-      expect(result.exitCodes).toEqual([2])
-    }
+    const result = await invoke([
+      'org',
+      'oauth-client',
+      'create',
+      '--name',
+      'Invalid client',
+      '--redirect-uri',
+      ' '
+    ])
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: { code: 'ARGUMENT_VALIDATION' }
+    })
+    expect(result.exitCodes).toEqual([2])
     expect(mocks.createOauthClient).not.toHaveBeenCalled()
   })
 
@@ -1011,7 +1001,7 @@ describe('OAuth CLI', () => {
     )
     expect(mocks.rotateOauthClientSecret).toHaveBeenCalledTimes(2)
 
-    for (const value of ['604801', '-1', '1.5', 'soon', '']) {
+    for (const value of ['-1', '1.5', 'soon', '']) {
       // biome-ignore lint/performance/noAwaitInLoops: each value is a separate run.
       const refused = await invoke([
         ...rotate,
@@ -1023,7 +1013,7 @@ describe('OAuth CLI', () => {
         error: {
           code: 'ARGUMENT_VALIDATION',
           detail:
-            '--expire-previous-secret-in must be a whole number of seconds from 0 to 604800 (seven days).',
+            '--expire-previous-secret-in must be a whole number of seconds, 0 or more.',
           next: [
             { description: 'Run the command with --help for valid options.' }
           ]
@@ -1572,10 +1562,10 @@ describe('account oauth connection', () => {
     )
   })
 
-  test('refuses a page larger than the API serves before HTTP', async () => {
+  test('refuses a page size below one before HTTP', async () => {
     const { invoke, mocks } = await createInvoke()
 
-    const result = await invoke([...CONNECTION, 'list', '--limit', '101'])
+    const result = await invoke([...CONNECTION, 'list', '--limit', '0'])
 
     expect(JSON.parse(result.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }

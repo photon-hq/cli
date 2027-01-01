@@ -379,8 +379,6 @@ describe('project platform Voice CLI', () => {
 
   test.each([
     { flags: [] },
-    { flags: ['--digest-algorithm', 'unspecified'] },
-    { flags: ['--digest-algorithm', 'SHA-256'] },
     { flags: ['--digest-algorithm', 'md5', '--idempotency-key', 'unsupported'] }
   ])(
     'rejects invalid outbound edit arguments %j before reading a profile',

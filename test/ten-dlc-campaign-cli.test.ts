@@ -40,6 +40,7 @@ import {
   terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { US_COUNTRY } from './ten-dlc-test-support.ts'
 
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
@@ -101,6 +102,7 @@ const brandOutput = (profileType: 'organization' | 'sole_proprietor') =>
         ? {
             address: {
               city: 'San Francisco',
+              ...US_COUNTRY,
               postalCode: '94105',
               state: 'CA',
               street: '1 Market Street'
@@ -121,6 +123,7 @@ const brandOutput = (profileType: 'organization' | 'sole_proprietor') =>
         : {
             address: {
               city: 'Oakland',
+              ...US_COUNTRY,
               postalCode: '94612',
               state: 'CA',
               street: '1 Broadway'
@@ -1260,9 +1263,9 @@ describe('org 10DLC campaign CLI', () => {
     ])
     expect(result.exitCodes).toEqual([])
     expect(result.stderr).toContain('Consent and message flow')
-    expect(result.stderr).toContain('Representative message 1 of 5')
-    expect(result.stderr).toContain('Representative message 2 of 5')
-    expect(result.stderr).toContain('Representative message 3 of 5')
+    expect(result.stderr).toContain('Representative message 1 (')
+    expect(result.stderr).toContain('Representative message 2 (')
+    expect(result.stderr).toContain('Representative message 3 (')
     expect(result.stderr).not.toContain('Number of representative messages')
     expect(spies.getTenDlcBrand).not.toHaveBeenCalled()
     expect(spies.createTenDlcCampaign).toHaveBeenCalledWith(
@@ -1321,7 +1324,7 @@ describe('org 10DLC campaign CLI', () => {
       'sole-proprietor-wizard'
     ])
     expect(result.exitCodes).toEqual([])
-    expect(result.stderr).toContain('1–5 campaign use cases')
+    expect(result.stderr).toContain('Campaign use cases (comma-separated)')
     expect(result.stderr).not.toContain('SOLE_PROPRIETOR')
     expect(spies.getTenDlcBrand).not.toHaveBeenCalled()
     expect(spies.createTenDlcCampaign).toHaveBeenCalledWith(

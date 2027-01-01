@@ -36,6 +36,7 @@ import {
   terminalInvoker,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { US_COUNTRY } from './ten-dlc-test-support.ts'
 
 const timestamp = '2026-08-09T08:00:00.000Z'
 const brandId = 'pho_brd_01h455vb4pex5vsknk084sn02q'
@@ -93,6 +94,7 @@ const brandResponse = (
     profile: {
       address: {
         city: 'San Francisco',
+        ...US_COUNTRY,
         ...FUTURE_FIELD,
         postalCode: '94105',
         state: 'CA',
@@ -128,6 +130,7 @@ const soleProprietorBrandResponse = (
     profile: {
       address: {
         city: 'Oakland',
+        ...US_COUNTRY,
         postalCode: '94612',
         state: 'CA',
         street: '1 Broadway'
@@ -511,7 +514,7 @@ describe('org 10DLC CLI', () => {
         'Phone last four  0123',
         'Support email    support@example.com',
         'Vertical         technology',
-        'Address          1 Market Street, San Francisco, CA 94105',
+        'Address          1 Market Street, San Francisco, CA 94105, US',
         `Created          ${timestamp}`,
         `Updated          ${timestamp}`,
         'Submitted        —',
@@ -788,6 +791,7 @@ describe('org 10DLC CLI', () => {
           '',
           '',
           '+14155550999',
+          '',
           '',
           '',
           '',
@@ -1161,7 +1165,7 @@ describe('org 10DLC CLI', () => {
     })
   })
 
-  test('maps registration, correction and service errors without exposing sensitive detail', async () => {
+  test('maps registration, correction and service errors, with the reason of a refusal and not of a server error', async () => {
     const authenticated = await createAuthenticatedConfig()
     const { scope, spies } = tenDlcMocks()
     const profilePath = join(
@@ -1276,12 +1280,18 @@ describe('org 10DLC CLI', () => {
     for (const result of [
       registrationRateLimited,
       unchanged,
-      correctionRateLimited,
-      unavailable
+      correctionRateLimited
     ]) {
-      expect(result.stderr).not.toContain('SENTINEL-SENSITIVE-SERVICE-DETAIL')
-      expect(result.stdout).not.toContain('SENTINEL-SENSITIVE-SERVICE-DETAIL')
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        error: { message: 'SENTINEL-SENSITIVE-SERVICE-DETAIL' }
+      })
     }
+    expect(unavailable.stderr).not.toContain(
+      'SENTINEL-SENSITIVE-SERVICE-DETAIL'
+    )
+    expect(unavailable.stdout).not.toContain(
+      'SENTINEL-SENSITIVE-SERVICE-DETAIL'
+    )
   })
 
   test("writes the organization into the rerun when it didn't come from --org", async () => {

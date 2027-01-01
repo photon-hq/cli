@@ -4,14 +4,9 @@ import { stat } from 'node:fs/promises'
 import { basename, extname, resolve } from 'node:path'
 import { CliError } from '../core/errors.ts'
 import { shellArgument } from '../core/presenter.ts'
-import { invalidInput } from '../core/validation.ts'
+import { invalidInput, requiredText } from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
 
-// A media type with no parameters, as RFC 6838 names one: Photon stores the
-// type an upload declares and serves the file with it.
-export const ATTACHMENT_CONTENT_TYPE_PATTERN =
-  /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u
-export const MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH = 255
 const MAXIMUM_FILENAME_BYTES = 1024
 const FALLBACK_CONTENT_TYPE = 'application/octet-stream'
 
@@ -55,8 +50,10 @@ export interface AttachmentFileChoices {
   readonly filename?: string | undefined
 }
 
-// The characters Photon refuses in a file name: path separators, C0 controls
-// and DEL, and the bidirectional controls that can disguise an extension.
+// Photon refuses a file name without saying why ("metadata part does not
+// match the upload schema"), so the CLI says it first: no path
+// separators, C0 controls and DEL, or the bidirectional controls that can
+// disguise an extension.
 const isUnsafeFilenameCharacter = (character: string): boolean => {
   const codePoint = character.codePointAt(0) ?? 0
   return (
@@ -72,8 +69,7 @@ const isUnsafeFilenameCharacter = (character: string): boolean => {
   )
 }
 
-/** Whether Photon stores the value as an attachment's file name. */
-export const isAttachmentFilename = (value: string): boolean =>
+const isAttachmentFilename = (value: string): boolean =>
   value.trim().length > 0 &&
   value !== '.' &&
   value !== '..' &&
@@ -90,17 +86,8 @@ export const validateAttachmentFilename = (value: string): string => {
 }
 
 /** The media type, lowercased as a Blob's type is. */
-export const validateAttachmentContentType = (value: string): string => {
-  if (
-    value.length > MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH ||
-    !ATTACHMENT_CONTENT_TYPE_PATTERN.test(value)
-  ) {
-    throw invalidInput(
-      '--content-type must be a media type with no parameters, such as image/png.'
-    )
-  }
-  return value.toLowerCase()
-}
+export const validateAttachmentContentType = (value: string): string =>
+  requiredText(value, '--content-type').toLowerCase()
 
 export const guessContentType = (filename: string): string =>
   CONTENT_TYPES[extname(filename).toLowerCase()] ?? FALLBACK_CONTENT_TYPE

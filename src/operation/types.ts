@@ -10,23 +10,11 @@ import { CliError } from '../core/errors.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
 import { MAX_FILE_PATH_LENGTH } from '../core/validation.ts'
 import {
-  apiKeyPermissionsSchema,
-  projectSlugSchema,
-  promotionCodeSchema,
-  smsPurchaseInputSchema
-} from '../project/api-contract.ts'
-import {
-  ATTACHMENT_CONTENT_TYPE_PATTERN,
-  isAttachmentFilename,
-  MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH
-} from '../project/attachment.ts'
-import { MAXIMUM_HANDLE_LENGTH, MESSAGE_PLATFORMS } from '../project/message.ts'
-import { VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS } from '../project/voice-outbound-authentication.ts'
-import {
   identifier,
   legacyOrganizationId,
   SHA256_PATTERN,
-  safeText
+  safeText,
+  sentText
 } from './intent-fields.ts'
 import {
   TEN_DLC_OPERATION_DEFINITIONS,
@@ -40,16 +28,11 @@ export const OPERATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export const ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS =
   24 * 60 * 60 * 1000 - 15 * 60 * 1000
 
-const BILLING_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u
 const CURRENCY_CODE_PATTERN = /^[A-Za-z]{3}$/u
-const BILLING_PLAN_CODE_PATTERN = /^(?!\s)(?!.*\s$)[^\p{Cc}\p{Cf}]{1,64}$/u
-const LEGACY_BILLING_VALUE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u
-const E164_PATTERN = /^\+[1-9]\d{1,14}$/u
 const ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,127}$/u
 const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7e]{1,255}$/u
 const VOICE_PROFILE_ID_PATTERN = ID_FORMATS.voiceProfile.pattern
 const WEBHOOK_DESTINATION_ID_PATTERN = ID_FORMATS.webhookDestination.pattern
-const WEBHOOK_EVENT_TYPE_PATTERN = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$/u
 export const OPERATION_ID_PATTERN = ID_FORMATS.localOperation.pattern
 const BASE64_PATTERN =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u
@@ -61,19 +44,8 @@ const KEYLESS_REPLAY_POLICIES: ReadonlySet<string> = new Set([
 const sha256 = (value: string): string =>
   createHash('sha256').update(value).digest('hex')
 
-// Version 1 records may contain billing values accepted by older CLI builds.
-// Keep them readable so one retained record cannot block unrelated keyed work.
-const storedBillingCategory = z.union([
-  z.string().regex(BILLING_CATEGORY_PATTERN),
-  z.string().regex(LEGACY_BILLING_VALUE_PATTERN)
-])
-const storedBillingPlanCode = z.union([
-  z.string().regex(BILLING_PLAN_CODE_PATTERN),
-  z.string().regex(LEGACY_BILLING_VALUE_PATTERN)
-])
 const text = safeText(4096)
-const personName = safeText(256)
-const projectName = safeText(256)
+const permissions = z.array(z.string().min(1)).min(1)
 const assignableRole = z.enum(['member', 'viewer'])
 
 const maximumAvatarBase64Characters = Math.ceil(MAXIMUM_AVATAR_BYTES / 3) * 4
@@ -148,8 +120,8 @@ const validateStoredAvatar = (
 const apiKeyCreateIntentSchema = z.strictObject({
   expiresAt: z.iso.datetime().optional(),
   kind: z.literal('api-key.create'),
-  name: safeText(128),
-  permissions: apiKeyPermissionsSchema.optional(),
+  name: sentText,
+  permissions: permissions.optional(),
   projectId: identifier
 })
 
@@ -157,8 +129,8 @@ const apiKeyUpdateIntentSchema = z
   .strictObject({
     apiKeyId: identifier,
     kind: z.literal('api-key.update'),
-    name: safeText(128).optional(),
-    permissions: apiKeyPermissionsSchema.optional(),
+    name: sentText.optional(),
+    permissions: permissions.optional(),
     projectId: identifier
   })
   .refine(
@@ -172,47 +144,27 @@ const apiKeyRevokeIntentSchema = z.strictObject({
   projectId: identifier
 })
 
-const webhookEnabledEventsSchema = z.union([
-  z.tuple([z.literal('*')]),
-  z
-    .array(z.string().regex(WEBHOOK_EVENT_TYPE_PATTERN).max(512))
-    .min(1)
-    .max(256)
-    .refine((events) => new Set(events).size === events.length)
-])
-const webhookStatusSchema = z.enum(['enabled', 'disabled'])
-const webhookUrlSchema = z
-  .url()
-  .max(2048)
-  .refine((url) => {
-    const parsed = new URL(url)
-    return (
-      parsed.protocol === 'https:' &&
-      parsed.username.length === 0 &&
-      parsed.password.length === 0 &&
-      parsed.hash.length === 0
-    )
-  })
+const webhookEnabledEventsSchema = z.array(z.string().min(1)).min(1)
 
 const webhookDestinationCreateIntentSchema = z.strictObject({
   apiVersion: z.iso.date(),
-  description: safeText(1000).optional(),
+  description: sentText.optional(),
   enabledEvents: webhookEnabledEventsSchema,
   kind: z.literal('webhook-destination.create'),
-  name: safeText(256),
+  name: sentText,
   projectId: identifier,
-  status: webhookStatusSchema,
-  url: webhookUrlSchema
+  status: z.string(),
+  url: z.string().min(1)
 })
 
 const webhookDestinationChangesSchema = z
   .strictObject({
     apiVersion: z.iso.date().exactOptional(),
-    description: safeText(1000).nullable().exactOptional(),
+    description: sentText.nullable().exactOptional(),
     enabledEvents: webhookEnabledEventsSchema.exactOptional(),
-    name: safeText(256).exactOptional(),
-    status: webhookStatusSchema.exactOptional(),
-    url: webhookUrlSchema.exactOptional()
+    name: sentText.exactOptional(),
+    status: z.string().exactOptional(),
+    url: z.string().min(1).exactOptional()
   })
   .refine((changes) => Object.keys(changes).length > 0, {
     message: 'Webhook destination changes cannot be empty.'
@@ -241,14 +193,14 @@ const webhookDeliveryRetryIntentSchema = z.strictObject({
 const webhookSigningSecretRotateIntentSchema = z.strictObject({
   destinationId: z.string().regex(WEBHOOK_DESTINATION_ID_PATTERN),
   kind: z.literal('webhook-signing-secret.rotate'),
-  overlapSeconds: z.number().int().min(0).max(604_800),
+  overlapSeconds: z.number().int().min(0),
   projectId: identifier
 })
 
 const accountServiceKeyCreateIntentSchema = z.strictObject({
   expiresAt: z.iso.datetime().optional(),
   kind: z.literal('account-service-key.create'),
-  name: safeText(128)
+  name: sentText
 })
 
 const accountServiceKeyRevokeIntentSchema = z.strictObject({
@@ -259,17 +211,17 @@ const accountServiceKeyRevokeIntentSchema = z.strictObject({
 const projectCreateIntentSchema = z.strictObject({
   activate: z.boolean(),
   kind: z.literal('project.create'),
-  name: projectName,
+  name: sentText,
   organizationId: legacyOrganizationId,
-  slug: projectSlugSchema.optional()
+  slug: sentText.optional()
 })
 
 const projectUpdateIntentSchema = z
   .strictObject({
     kind: z.literal('project.update'),
-    name: projectName.optional(),
+    name: sentText.optional(),
     projectId: identifier,
-    slug: projectSlugSchema.optional()
+    slug: sentText.optional()
   })
   .refine((intent) => intent.name !== undefined || intent.slug !== undefined, {
     message: 'A project update changes the name, the slug, or both.'
@@ -287,8 +239,8 @@ const projectLeaveIntentSchema = z.strictObject({
 
 const agentProfileChangesSchema = z
   .strictObject({
-    firstName: personName.optional(),
-    lastName: personName.nullable().optional()
+    firstName: sentText.optional(),
+    lastName: sentText.nullable().optional()
   })
   .refine(
     (changes) =>
@@ -318,11 +270,8 @@ const agentAvatarUploadIntentSchema = z
 // A file upload: the file's absolute path and SHA-256, never its bytes. A
 // replay reads the file again and sends it only if it is unchanged.
 const attachmentUploadIntentSchema = z.strictObject({
-  contentType: z
-    .string()
-    .max(MAXIMUM_ATTACHMENT_CONTENT_TYPE_LENGTH)
-    .regex(ATTACHMENT_CONTENT_TYPE_PATTERN),
-  filename: z.string().refine(isAttachmentFilename),
+  contentType: z.string().min(1),
+  filename: z.string(),
   kind: z.literal('attachment.upload'),
   path: z
     .string()
@@ -340,8 +289,8 @@ const agentAvatarResetIntentSchema = z.strictObject({
 
 const accountChangesSchema = z
   .strictObject({
-    firstName: personName.optional(),
-    lastName: personName.nullable().optional()
+    firstName: sentText.optional(),
+    lastName: sentText.nullable().optional()
   })
   .refine(
     (changes) =>
@@ -418,15 +367,13 @@ const invitationRevokeIntentSchema = z.strictObject({
   projectId: identifier
 })
 
-const organizationAssignableRole = z.enum(['admin', 'member', 'viewer'])
-const organizationInvitationRole = z.enum(['member', 'viewer'])
 const membershipVersion = safeText(512)
 
 const organizationMemberInviteIntentSchema = z.strictObject({
-  email: z.email(),
+  email: sentText,
   kind: z.literal('organization-member.invite'),
   organizationId: identifier,
-  role: organizationInvitationRole
+  role: z.string()
 })
 
 const organizationMemberUpdateIntentSchema = z.strictObject({
@@ -434,7 +381,7 @@ const organizationMemberUpdateIntentSchema = z.strictObject({
   expectedVersion: membershipVersion,
   kind: z.literal('organization-member.update'),
   organizationId: identifier,
-  role: organizationAssignableRole
+  role: z.string()
 })
 
 const organizationMemberRemoveIntentSchema = z.strictObject({
@@ -514,7 +461,7 @@ const organizationSsoUnsubscribeIntentSchema = z.strictObject({
 const serviceIdentityApiKeyCreateIntentSchema = z.strictObject({
   expectedIdentityVersion: organizationVersion,
   kind: z.literal('service-identity-api-key.create'),
-  label: safeText(256),
+  label: sentText,
   organizationId: identifier,
   serviceIdentityId: identifier
 })
@@ -535,7 +482,7 @@ const serviceIdentityM2MClientCreateIntentSchema = z.strictObject({
     .optional(),
   expectedIdentityVersion: organizationVersion,
   kind: z.literal('service-identity-m2m-client.create'),
-  label: safeText(256),
+  label: sentText,
   organizationId: identifier,
   serviceIdentityId: identifier
 })
@@ -544,7 +491,7 @@ const serviceIdentityM2MClientCreateIntentSchema = z.strictObject({
 // new secret. A replay with the same Idempotency-Key answers without it.
 const serviceIdentityCredentialSecretRotateIntentSchema = z.strictObject({
   credentialId: z.string().regex(ID_FORMATS.serviceCredential.pattern),
-  expirePreviousSecretIn: z.number().int().min(0).max(604_800),
+  expirePreviousSecretIn: z.number().int().min(0),
   kind: z.literal('service-identity-credential-secret.rotate'),
   organizationId: identifier,
   serviceIdentityId: identifier
@@ -572,32 +519,40 @@ const organizationInvitationRevokeIntentSchema = z.strictObject({
 })
 
 const billingPurchaseIntentSchema = z.strictObject({
-  category: storedBillingCategory,
+  category: sentText,
   kind: z.literal('billing.plan.purchase'),
-  planCode: storedBillingPlanCode,
+  planCode: sentText,
   projectId: identifier,
-  promotionCode: promotionCodeSchema.optional()
+  promotionCode: sentText.optional()
 })
 
 const subscriptionCancelIntentSchema = z.strictObject({
-  category: storedBillingCategory,
+  category: sentText,
   kind: z.literal('billing.subscription.cancel'),
   projectId: identifier
 })
 
 const subscriptionResumeIntentSchema = z.strictObject({
-  category: storedBillingCategory,
+  category: sentText,
   kind: z.literal('billing.subscription.resume'),
   projectId: identifier
 })
 
+const assignmentUserFields = {
+  email: sentText.optional(),
+  firstName: sentText.optional(),
+  lastName: sentText.optional()
+}
+
+// Versions up to 3.13.0 recorded the handle as phoneNumber.
 const assignmentCreateIntentSchema = z.strictObject({
-  input: z.strictObject({
-    email: z.email().optional(),
-    firstName: personName.optional(),
-    lastName: personName.optional(),
-    phoneNumber: z.string().regex(E164_PATTERN)
-  }),
+  input: z.union([
+    z.strictObject({ ...assignmentUserFields, handle: z.string().min(1) }),
+    z.strictObject({
+      ...assignmentUserFields,
+      phoneNumber: z.string().min(1)
+    })
+  ]),
   kind: z.literal('assignment.create'),
   projectId: identifier
 })
@@ -637,7 +592,7 @@ const whatsappLineProfilePictureSetIntentSchema = z
   .superRefine(validateStoredAvatar)
 
 const whatsappVoipProvisionIntentSchema = z.strictObject({
-  displayName: safeText(256).optional(),
+  displayName: sentText.optional(),
   kind: z.literal('whatsapp-business-number.provision'),
   projectId: identifier,
   voipResourceId: identifier,
@@ -650,7 +605,7 @@ const voiceProfileReferenceSchema = z.union([
 ])
 
 const voiceProfileOutboundEnableIntentSchema = z.strictObject({
-  digestAlgorithm: z.enum(VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS),
+  digestAlgorithm: z.string(),
   expectedVersion: z.number().int().positive(),
   kind: z.literal('voice-profile-outbound.enable'),
   profileId: z.string().regex(VOICE_PROFILE_ID_PATTERN),
@@ -661,14 +616,20 @@ const voiceProfileOutboundEnableIntentSchema = z.strictObject({
 const voiceProfileOutboundRotateIntentSchema = z.strictObject({
   expectedVersion: z.number().int().positive(),
   kind: z.literal('voice-profile-outbound.rotate'),
-  mode: z.enum(['normal', 'emergency']),
+  mode: z.string(),
   profileId: z.string().regex(VOICE_PROFILE_ID_PATTERN),
   profileReference: voiceProfileReferenceSchema,
   projectId: identifier
 })
 
 const smsNumberPurchaseIntentSchema = z.strictObject({
-  input: smsPurchaseInputSchema.optional(),
+  input: z
+    .strictObject({
+      areaCode: sentText.exactOptional(),
+      countryCode: sentText,
+      promotionCode: sentText.exactOptional()
+    })
+    .optional(),
   kind: z.literal('sms-number.purchase'),
   projectId: identifier
 })
@@ -676,11 +637,11 @@ const smsNumberPurchaseIntentSchema = z.strictObject({
 const imessageDedicatedLinePurchaseIntentSchema = z.strictObject({
   kind: z.literal('imessage-dedicated-line.purchase'),
   projectId: identifier,
-  promotionCode: promotionCodeSchema.optional()
+  promotionCode: sentText.optional()
 })
 
 const emailDomainConnectIntentSchema = z.strictObject({
-  domain: z.string().min(1).max(253),
+  domain: sentText,
   kind: z.literal('email-domain.connect'),
   projectId: identifier
 })
@@ -740,10 +701,10 @@ const messageSendIntentSchema = z.strictObject({
   imessage: generatedFieldsSchema.optional(),
   kind: z.literal('message.send'),
   parentMessageId: z.string().regex(ID_FORMATS.message.pattern).optional(),
-  platform: z.enum(MESSAGE_PLATFORMS),
+  platform: z.string(),
   projectId: identifier,
   senderId: z.string().regex(ID_FORMATS.user.pattern),
-  to: safeText(MAXIMUM_HANDLE_LENGTH)
+  to: sentText
 })
 
 export type MessageSendIntent = z.infer<typeof messageSendIntentSchema>
@@ -1210,10 +1171,26 @@ const isAvatarUpload = (
 ): intent is AvatarUploadIntent =>
   AVATAR_UPLOAD_KINDS.some((kind) => kind === intent.kind)
 
+export const assignmentHandle = (
+  input: Extract<OperationIntent, { kind: 'assignment.create' }>['input']
+): string => ('handle' in input ? input.handle : input.phoneNumber)
+
 // An avatar upload records its progress in its intent: once the file is sent,
 // the upload ID replaces the file's contents, which the digest still names. So
-// the same request matches its record in either phase.
+// the same request matches its record in either phase. An iMessage assignment
+// matches whether its record calls the handle phoneNumber or handle.
 export const logicalRequestFingerprint = (intent: OperationIntent): string => {
+  if (intent.kind === 'assignment.create') {
+    const request = {
+      ...intent,
+      input: {
+        ...intent.input,
+        handle: assignmentHandle(intent.input),
+        phoneNumber: undefined
+      }
+    }
+    return sha256(JSON.stringify(canonicalJsonValue(request)))
+  }
   if (!isAvatarUpload(intent)) {
     return requestFingerprint(intent)
   }

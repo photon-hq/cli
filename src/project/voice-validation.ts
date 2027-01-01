@@ -1,12 +1,11 @@
 import { validateId } from '../core/photon-id.ts'
 import {
-  boundedText,
   invalidInput,
+  requiredText,
   validateFilePath
 } from '../core/validation.ts'
 import {
   DEFAULT_VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHM,
-  isVoiceProfileOutboundDigestAlgorithm,
   type VoiceProfileOutboundDigestAlgorithm
 } from './voice-outbound-authentication.ts'
 import type {
@@ -19,29 +18,14 @@ import type {
   VoiceSipCredentialsInput
 } from './voice-service.ts'
 
-const SIP_SCHEME_PATTERN = /^sips?:/iu
-const WHITESPACE_PATTERN = /\s/u
-
-const MAXIMUM_PROFILE_NAME_LENGTH = 100
-const MAXIMUM_SIP_DESTINATION_LENGTH = 2048
-const MAXIMUM_SIP_USERNAME_LENGTH = 256
-
-export const MAXIMUM_VOICE_PROFILE_ASSIGNMENT_BATCH_SIZE = 100
 export const MAXIMUM_VOICE_SIP_PASSWORD_BYTES = 1024
 
 export const validateVoiceProfileOutboundDigestAlgorithm = (
   value: string | undefined
-): VoiceProfileOutboundDigestAlgorithm => {
-  if (value === undefined) {
-    return DEFAULT_VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHM
-  }
-  if (isVoiceProfileOutboundDigestAlgorithm(value)) {
-    return value
-  }
-  throw invalidInput(
-    '--digest-algorithm must be sha-256 or md5. Use sha-256 unless a legacy SIP endpoint only supports MD5.'
-  )
-}
+): VoiceProfileOutboundDigestAlgorithm =>
+  value === undefined
+    ? DEFAULT_VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHM
+    : requiredText(value, '--digest-algorithm')
 
 export interface VoiceCredentialSource {
   passwordFile?: string
@@ -66,20 +50,8 @@ export interface ValidatedVoiceProfileInboundChanges {
   credentialChange?: VoiceCredentialChange
 }
 
-const validateSipDestination = (value: string): string => {
-  const destination = boundedText(
-    value,
-    'SIP URI',
-    MAXIMUM_SIP_DESTINATION_LENGTH
-  )
-  if (!SIP_SCHEME_PATTERN.test(destination)) {
-    throw invalidInput('SIP URI must begin with sip: or sips:.')
-  }
-  if (WHITESPACE_PATTERN.test(destination)) {
-    throw invalidInput('SIP URI cannot contain whitespace.')
-  }
-  return destination
-}
+const validateSipDestination = (value: string): string =>
+  requiredText(value, 'SIP URI')
 
 const validateCredentialSource = (
   username: string | undefined,
@@ -97,10 +69,9 @@ const validateCredentialSource = (
       : {
           passwordFile: validateFilePath(passwordFile, 'SIP password file path')
         }),
-    username: boundedText(
+    username: requiredText(
       username,
       'SIP username',
-      MAXIMUM_SIP_USERNAME_LENGTH,
       'To remove the SIP credentials, pass --clear-sip-credentials.'
     )
   }
@@ -108,7 +79,7 @@ const validateCredentialSource = (
 
 export const validateVoiceProfileCreate = (input: {
   isDefault: boolean
-  mediaEncryption?: 'auto' | 'srtp'
+  mediaEncryption?: string
   name?: string
 }): ValidatedVoiceProfileCreate => {
   if (input.isDefault) {
@@ -121,7 +92,12 @@ export const validateVoiceProfileCreate = (input: {
         protocol: 'sip',
         ...(input.mediaEncryption === undefined
           ? {}
-          : { mediaEncryption: input.mediaEncryption })
+          : {
+              mediaEncryption: requiredText(
+                input.mediaEncryption,
+                '--media-encryption'
+              )
+            })
       }
     }
   }
@@ -131,14 +107,15 @@ export const validateVoiceProfileCreate = (input: {
   return {
     isDefault: false,
     profile: {
-      name: boundedText(
-        input.name,
-        'Voice profile name',
-        MAXIMUM_PROFILE_NAME_LENGTH
-      ),
+      name: requiredText(input.name, 'Voice profile name'),
       ...(input.mediaEncryption === undefined
         ? {}
-        : { mediaEncryption: input.mediaEncryption }),
+        : {
+            mediaEncryption: requiredText(
+              input.mediaEncryption,
+              '--media-encryption'
+            )
+          }),
       protocol: 'sip'
     }
   }
@@ -146,7 +123,7 @@ export const validateVoiceProfileCreate = (input: {
 
 export const validateVoiceProfileChanges = (input: {
   name?: string
-  mediaEncryption?: 'auto' | 'srtp'
+  mediaEncryption?: string
 }): VoiceProfileChanges => {
   if (input.name === undefined && input.mediaEncryption === undefined) {
     throw invalidInput(
@@ -156,16 +133,15 @@ export const validateVoiceProfileChanges = (input: {
   return {
     ...(input.name === undefined
       ? {}
-      : {
-          name: boundedText(
-            input.name,
-            'Voice profile name',
-            MAXIMUM_PROFILE_NAME_LENGTH
-          )
-        }),
+      : { name: requiredText(input.name, 'Voice profile name') }),
     ...(input.mediaEncryption === undefined
       ? {}
-      : { mediaEncryption: input.mediaEncryption })
+      : {
+          mediaEncryption: requiredText(
+            input.mediaEncryption,
+            '--media-encryption'
+          )
+        })
   }
 }
 
@@ -259,12 +235,8 @@ export const validateVoiceAssignmentResources = (
   if (values === undefined || values.length === 0) {
     throw invalidInput('Pass at least one --resource-id.')
   }
-  if (values.length > MAXIMUM_VOICE_PROFILE_ASSIGNMENT_BATCH_SIZE) {
-    throw invalidInput(
-      `At most ${MAXIMUM_VOICE_PROFILE_ASSIGNMENT_BATCH_SIZE.toString()} Voice resource IDs may be changed at once.`
-    )
-  }
   const resourceIds = values.map(validateVoiceResourceId)
+  // Photon answers 502 to a batch that names a line twice.
   if (new Set(resourceIds).size !== resourceIds.length) {
     throw invalidInput('Voice resource IDs cannot be repeated.')
   }

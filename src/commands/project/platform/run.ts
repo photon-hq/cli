@@ -9,8 +9,6 @@ import {
   presentList,
   table
 } from '../../../core/presenter.ts'
-import { invalidInput } from '../../../core/validation.ts'
-import { validateSmsPurchaseInput } from '../../../project/api-contract.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
 import type { EmailDomainAutomaticSetup } from '../../../project/email-domain.ts'
 import {
@@ -32,7 +30,8 @@ import {
   validateAssignmentInput,
   validateEmailDomain,
   validatePagination,
-  validatePromotionCode
+  validatePromotionCode,
+  validateSmsPurchaseInput
 } from '../../../project/validation.ts'
 import { cancelled, confirmRiskyAction } from '../../helpers.ts'
 import type { PhotonCommandParams } from '../../types.ts'
@@ -72,7 +71,7 @@ const assignmentDetails = (
 ): string[] =>
   detail(output, 'iMessage assignment', [
     { label: 'ID', value: assignment.id },
-    { label: 'User phone', value: assignment.handle },
+    { label: 'User handle', value: assignment.handle },
     { label: 'Assigned phone', value: assignment.assignedPhoneNumber },
     { label: 'Email', value: assignment.email },
     { label: 'First name', value: assignment.firstName },
@@ -478,7 +477,7 @@ export const runAssignmentList: CommandRunner<AssignmentListParams> = async (
     items: result.assignments,
     lines: table(
       photon.output,
-      ['ASSIGNMENT ID', 'USER PHONE', 'ASSIGNED PHONE', 'EMAIL', 'RELEASED'],
+      ['ASSIGNMENT ID', 'USER HANDLE', 'ASSIGNED PHONE', 'EMAIL', 'RELEASED'],
       result.assignments.map((assignment) => [
         { style: 'cyan', text: assignment.id },
         assignment.handle,
@@ -507,14 +506,19 @@ export const runAssignmentCreate: CommandRunner<
     ...(context.values.firstName === undefined
       ? {}
       : { firstName: context.values.firstName }),
+    ...(context.values.handle === undefined
+      ? {}
+      : { handle: context.values.handle }),
     ...(context.values.lastName === undefined
       ? {}
       : { lastName: context.values.lastName }),
-    phoneNumber: context.values.phoneNumber
+    ...(context.values.phoneNumber === undefined
+      ? {}
+      : { phoneNumber: context.values.phoneNumber })
   })
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
-    action: `assign a shared iMessage line to ${input.phoneNumber} in project ${projectId}`,
+    action: `assign a shared iMessage line to ${input.handle} in project ${projectId}`,
     consequence:
       input.email === undefined
         ? "It uses one of the project's iMessage seats."
@@ -616,10 +620,6 @@ export const runEmailList: CommandRunner<EmailListParams> = async (context) => {
   })
 }
 
-// The most domains one page of email recommendations covers, as the
-// contract's pageSize allows.
-const MAXIMUM_EMAIL_DOMAIN_PAGE = 200
-
 // One page: its contract pages the domain observations, and the project and
 // organization recommendations come on every page.
 export const runEmailRecommendationList: CommandRunner<
@@ -630,11 +630,6 @@ export const runEmailRecommendationList: CommandRunner<
     context.values.limit,
     context.values.pageToken
   )
-  if (pagination.limit > MAXIMUM_EMAIL_DOMAIN_PAGE) {
-    throw invalidInput(
-      `Limit cannot exceed ${MAXIMUM_EMAIL_DOMAIN_PAGE.toString()}.`
-    )
-  }
   const projectId = await resolveProjectId(photon)
   const { document, recommendations, token } =
     await photon.projects.listEmailRecommendations(projectId, pagination)
@@ -748,7 +743,7 @@ export const runSmsPurchase: CommandRunner<SmsPurchaseParams> = async (
   }
   const projectId = await resolveProjectId(photon)
   const confirmed = await confirmRiskyAction(context, {
-    action: `purchase one US local SMS number for project ${projectId}${withPromotionCode(promotionCode)}`,
+    action: `purchase one ${input.countryCode} local SMS number for project ${projectId}${withPromotionCode(promotionCode)}`,
     consequence: smsPurchaseConsequence(promotionCode),
     scope: { project: projectId }
   })
@@ -761,7 +756,7 @@ export const runSmsPurchase: CommandRunner<SmsPurchaseParams> = async (
     context.values.idempotencyKey,
     async ({ idempotencyKey, updateRemoteOperationId }) =>
       await photon.output.withLoading(
-        `Provisioning a US local SMS number for project ${projectId}`,
+        `Provisioning a ${input.countryCode} local SMS number for project ${projectId}`,
         async () =>
           await photon.projects.purchaseSmsNumber(
             projectId,

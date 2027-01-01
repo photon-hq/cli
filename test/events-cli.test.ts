@@ -100,7 +100,6 @@ describe('project events query', () => {
 
   test.each([
     ['without =', 'platform', 'platform'],
-    ['with a name that starts with a digit', '1platform=imessage', '1platform'],
     ['with an empty name', '=imessage', '=imessage']
   ])(
     'rejects a --param %s before it calls Photon',

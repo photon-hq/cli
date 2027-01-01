@@ -2834,7 +2834,7 @@ OPTIONS:
   --idempotency-key <idempotency-key>              Identify or continue the same logical request
   --imessage <imessage>                            iMessage options, such as a send effect, as JSON: inline, @path for a file, or @- for standard input. Only with --platform imessage: Photon refuses them on any other platform
   --parent-message-id <parent-message-id>          ID of an earlier message in the same space that this one replies to or acts on. For email, the message to reply to
-  --platform <platform>                            Platform to send on. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with photon project message create (choices: sms | email | whatsapp | whatsapp_business | imessage)
+  --platform <platform>                            Platform to send on, such as sms, email, whatsapp, whatsapp_business, imessage. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with photon project message create
   --sender-id <sender-id>                          User ID of the project's agent that sends the message
   --text <text>                                    Text to send. Give this or --content
   --to <to>                                        Recipient: an E.164 phone number such as +14155550123, or an email address for email and iMessage
