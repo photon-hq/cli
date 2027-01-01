@@ -276,24 +276,6 @@ describe('project telemetry CLI', () => {
       error: { code: 'ARGUMENT_VALIDATION' }
     })
 
-    const invalidTraceType = await invoke([
-      'project',
-      'telemetry',
-      'trace',
-      'list',
-      '--from',
-      from,
-      '--to',
-      to,
-      '--type',
-      'other',
-      '--project',
-      projectId
-    ])
-    expect(invalidTraceType.exitCodes).toEqual([2])
-    expect(JSON.parse(invalidTraceType.stdout)).toMatchObject({
-      error: { code: 'ARGUMENT_VALIDATION' }
-    })
     expect(scope.listDeveloperOtelLogs).not.toHaveBeenCalled()
     expect(scope.listDeveloperTraces).not.toHaveBeenCalled()
   })
@@ -526,7 +508,6 @@ describe('project telemetry CLI', () => {
 
   test.each([
     ['without =', 'route', 'route'],
-    ['with a name that starts with a digit', '1route=/v1/calls', '1route'],
     ['with an empty name', '=/v1/calls', '=/v1/calls']
   ])(
     'rejects a --param %s before it calls Photon',

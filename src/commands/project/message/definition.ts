@@ -39,10 +39,9 @@ const sendArgs = {
     type: 'string'
   },
   platform: {
-    choices: [...SEND_PLATFORMS],
-    description: `Platform to send on. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with ${CLI_NAME} project message create`,
+    description: `Platform to send on, such as ${SEND_PLATFORMS.join(', ')}. Not telegram: Photon can't start a Telegram conversation, so reply in the user's space with ${CLI_NAME} project message create`,
     required: true,
-    type: 'enum'
+    type: 'string'
   },
   senderId: {
     description: "User ID of the project's agent that sends the message",

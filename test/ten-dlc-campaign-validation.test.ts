@@ -2,14 +2,11 @@ import { describe, expect, test } from 'vitest'
 import {
   MAXIMUM_TEN_DLC_CAMPAIGN_INPUT_BYTES,
   parseTenDlcCampaign,
-  parseTenDlcCampaignPatch,
-  parseTenDlcCampaignResubmit,
+  parseTenDlcCampaignChange,
   tenDlcCampaignInputDigest,
   validateTenDlcCampaignEtag,
   validateTenDlcCampaignId,
-  validateTenDlcCampaignIdempotencyKey,
-  validateTenDlcCampaignPagination,
-  validateTenDlcCampaignUpdate
+  validateTenDlcCampaignPagination
 } from '../src/organization/ten-dlc-campaign-validation.ts'
 
 const campaignInput = {
@@ -58,187 +55,86 @@ describe('10DLC campaign validation', () => {
     })
   })
 
-  test('normalizes 1–5 distinct use cases and scales the sample minimum', () => {
-    expect(
-      parseTenDlcCampaign(
-        JSON.stringify({
-          ...campaignInput,
-          useCases: ['MARKETING', 'CUSTOMER_CARE']
+  test('sorts use cases and leaves which ones and how many to the API', () => {
+    for (const [useCases, sent] of [
+      [
+        ['MARKETING', 'CUSTOMER_CARE'],
+        ['CUSTOMER_CARE', 'MARKETING']
+      ],
+      [[], []],
+      [['FUTURE_CASE'], ['FUTURE_CASE']],
+      [
+        ['MARKETING', 'MARKETING'],
+        ['MARKETING', 'MARKETING']
+      ]
+    ]) {
+      expect(
+        parseTenDlcCampaign(JSON.stringify({ ...campaignInput, useCases }))
+      ).toMatchObject({ useCases: sent })
+    }
+  })
+
+  test('leaves unknown fields, URLs, and attestations to the API', () => {
+    const input = {
+      constructor: 'x',
+      embeddedLinkSample: 'https://example.com/account#private',
+      futureField: { nested: true },
+      helpKeywords: ['help!'],
+      subscriberOptIn: false
+    }
+    expect(parseTenDlcCampaign(JSON.stringify(input))).toEqual(input)
+  })
+
+  test('rejects control characters, naming the field', () => {
+    for (const [invalid, path] of [
+      [{ name: 'Unsafe\nname' }, ['name']],
+      [{ sampleMessages: ['ok', 'bad\u0000'] }, ['sampleMessages', 1]]
+    ] as const) {
+      expect(() =>
+        parseTenDlcCampaign(JSON.stringify({ ...campaignInput, ...invalid }))
+      ).toThrow(
+        expect.objectContaining({
+          code: 'ARGUMENT_VALIDATION',
+          issues: [expect.objectContaining({ path })]
         })
       )
-    ).toMatchObject({
-      useCases: ['CUSTOMER_CARE', 'MARKETING']
-    })
-    for (const invalid of [
-      { ...campaignInput, useCases: [] },
-      { ...campaignInput, useCases: ['MARKETING', 'MARKETING'] },
-      {
-        ...campaignInput,
-        useCases: [
-          '2FA',
-          'ACCOUNT_NOTIFICATION',
-          'CUSTOMER_CARE',
-          'DELIVERY_NOTIFICATION',
-          'FRAUD_ALERT',
-          'MARKETING'
-        ]
-      },
-      {
-        ...campaignInput,
-        useCases: ['ACCOUNT_NOTIFICATION', 'CUSTOMER_CARE', 'MARKETING']
-      },
-      {
-        ...campaignInput,
-        useCase: 'ACCOUNT_NOTIFICATION',
-        useCases: undefined
-      }
-    ]) {
-      expect(() => parseTenDlcCampaign(JSON.stringify(invalid))).toThrow(
-        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-      )
-    }
-
-    expect(
-      parseTenDlcCampaign(
-        JSON.stringify({
-          ...campaignInput,
-          sampleMessages: [
-            ...campaignInput.sampleMessages,
-            'Example Company: A customer care specialist replied. Reply STOP to opt out.'
-          ],
-          useCases: ['MARKETING', 'ACCOUNT_NOTIFICATION', 'CUSTOMER_CARE']
-        })
-      )
-    ).toMatchObject({
-      useCases: ['ACCOUNT_NOTIFICATION', 'CUSTOMER_CARE', 'MARKETING']
-    })
-  })
-
-  test('rejects removed MIXED and SOLE_PROPRIETOR catalog codes', () => {
-    expect(() =>
-      parseTenDlcCampaign(
-        JSON.stringify({ ...campaignInput, useCases: ['MIXED'] })
-      )
-    ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
-    expect(() =>
-      parseTenDlcCampaign(
-        JSON.stringify({ ...campaignInput, useCases: ['SOLE_PROPRIETOR'] })
-      )
-    ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
-  })
-
-  test('rejects legacy fields, unsafe URLs, control characters, and false attestations', () => {
-    const invalidInputs = [
-      { ...campaignInput, helpKeywords: ['help!'] },
-      { ...campaignInput, embeddedLinkSample: 'javascript:alert(1)' },
-      { ...campaignInput, description: `${campaignInput.description}\u0000` },
-      { ...campaignInput, name: 'Unsafe\nname' },
-      { ...campaignInput, subscriberOptIn: false },
-      {
-        ...campaignInput,
-        embeddedLinkSample: 'https://user:secret@example.com/account'
-      },
-      {
-        ...campaignInput,
-        embeddedLinkSample: 'https://example.com/account#private'
-      },
-      { ...campaignInput, embeddedLinks: false }
-    ]
-    for (const invalid of invalidInputs) {
-      expect(() => parseTenDlcCampaign(JSON.stringify(invalid))).toThrow(
-        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-      )
     }
   })
 
-  test('reads an optional appeal reason for resubmission and rejects the etag and edits', () => {
-    const appealReason = 'The samples now explain how subscribers can opt out.'
-    expect(parseTenDlcCampaignResubmit('{}')).toEqual({})
+  test('reads an edit or a resubmission, whose etag is a flag', () => {
     expect(
-      parseTenDlcCampaignResubmit(JSON.stringify({ appealReason }))
-    ).toEqual({ appealReason })
-    for (const input of [
-      { etag: 'campaign-v1' },
-      { appealReason: 'Too short' },
-      { sampleMessages: campaignInput.sampleMessages }
-    ]) {
-      expect(() => parseTenDlcCampaignResubmit(JSON.stringify(input))).toThrow(
-        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-      )
-    }
-  })
-
-  test('reads a campaign Merge Patch that names at least one field and no etag or mask', () => {
-    expect(
-      parseTenDlcCampaignPatch(
-        JSON.stringify({ embeddedLinkSample: null, name: ' Priority alerts ' })
+      parseTenDlcCampaignChange(
+        JSON.stringify({ embeddedLinkSample: null, name: ' Priority alerts ' }),
+        'Campaign edit'
       )
     ).toEqual({ embeddedLinkSample: null, name: 'Priority alerts' })
-    for (const input of [
-      {},
-      { etag: 'campaign-v1', name: 'Priority alerts' },
-      { name: 'Priority alerts', updateMask: ['name'] }
-    ]) {
-      expect(() => parseTenDlcCampaignPatch(JSON.stringify(input))).toThrow(
-        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
-      )
-    }
+    expect(parseTenDlcCampaignChange('{}', 'Resubmission')).toEqual({})
+    expect(() =>
+      parseTenDlcCampaignChange('{"etag":"campaign-v1"}', 'Campaign edit')
+    ).toThrow(
+      expect.objectContaining({
+        detail: 'Give the etag with --etag, not in the file.'
+      })
+    )
+    expect(() =>
+      parseTenDlcCampaignChange('{"updateMask":["name"]}', 'Campaign edit')
+    ).toThrow(
+      expect.objectContaining({
+        detail: expect.stringContaining('Leave updateMask out')
+      })
+    )
   })
 
   test('accepts an etag only as campaign view shows it', () => {
     expect(validateTenDlcCampaignEtag('cmp:01h455vb:7')).toBe('cmp:01h455vb:7')
-    for (const etag of [
-      '',
-      '"campaign-v1"',
-      'W/campaign v1',
-      'x'.repeat(257)
-    ]) {
+    for (const etag of ['', '"campaign-v1"', 'W/campaign v1']) {
       expect(() => validateTenDlcCampaignEtag(etag)).toThrow(
         expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
       )
     }
   })
 
-  test('normalizes campaign updates into the changed fields beside the etag', () => {
-    expect(
-      validateTenDlcCampaignUpdate({
-        etag: 'campaign-v1',
-        name: '  Priority alerts  '
-      })
-    ).toEqual({
-      etag: 'campaign-v1',
-      name: 'Priority alerts'
-    })
-    expect(
-      validateTenDlcCampaignUpdate({
-        etag: 'campaign-v1',
-        name: 'Priority alerts',
-        sampleMessages: [...campaignInput.sampleMessages]
-      })
-    ).toEqual({
-      etag: 'campaign-v1',
-      name: 'Priority alerts',
-      sampleMessages: campaignInput.sampleMessages
-    })
-    for (const invalid of [
-      {},
-      { name: ' ' },
-      { name: 'x'.repeat(65) },
-      { sampleMessages: ['Only one sample'] },
-      {
-        sampleMessages: [
-          campaignInput.sampleMessages[0],
-          campaignInput.sampleMessages[0].toUpperCase()
-        ]
-      }
-    ]) {
-      expect(() =>
-        validateTenDlcCampaignUpdate({ ...invalid, etag: 'campaign-v1' })
-      ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
-    }
-  })
-
-  test('validates IDs, pagination filters, and campaign idempotency keys', () => {
+  test('validates IDs and the page size, and leaves filters to the API', () => {
     const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
     expect(validateTenDlcCampaignId(campaignId)).toBe(campaignId)
     expect(
@@ -256,26 +152,15 @@ describe('10DLC campaign validation', () => {
       status: 'awaiting_brand_verification',
       useCases: ['ACCOUNT_NOTIFICATION', 'MARKETING']
     })
-    expect(validateTenDlcCampaignIdempotencyKey('campaign-key')).toBe(
-      'campaign-key'
-    )
     expect(() => validateTenDlcCampaignId('pho_cmp_ABC')).toThrow()
     expect(() => validateTenDlcCampaignPagination({ limit: 0 })).toThrow()
-    expect(() =>
-      validateTenDlcCampaignPagination({ status: 'future_status' })
-    ).toThrow()
-    expect(() =>
-      validateTenDlcCampaignPagination({ useCases: ['UNKNOWN'] })
-    ).toThrow()
-    expect(() =>
+    expect(
       validateTenDlcCampaignPagination({
-        useCases: ['MARKETING', 'MARKETING']
+        limit: 101,
+        status: 'future_status',
+        useCases: ['UNKNOWN']
       })
-    ).toThrow()
-    expect(() => validateTenDlcCampaignIdempotencyKey('short')).toThrow()
-    expect(() =>
-      validateTenDlcCampaignIdempotencyKey('campaign key with spaces')
-    ).toThrow()
+    ).toEqual({ limit: 101, status: 'future_status', useCases: ['UNKNOWN'] })
   })
 
   test('enforces the 64 KiB document limit and computes stable normalized digests', () => {

@@ -1409,24 +1409,23 @@ describe('org service-identity credential secret rotate', () => {
     ).toMatchObject([{ body: { expirePreviousSecretIn: 604_800 } }, undefined])
   })
 
-  test('refuses --expire-previous-secret-in out of range, or with --emergency, naming the flag, and rotates nothing', async () => {
+  test('refuses a negative --expire-previous-secret-in, or with --emergency, naming the flag, and rotates nothing', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = adminMocks()
     const invoke = cliInvoker(configDirectory, asProjectScope({}), {
       organizationScope: mocks.scope
     })
 
-    const tooLong = await invoke([
+    const negative = await invoke([
       ...rotate,
-      '--expire-previous-secret-in',
-      '604801',
+      '--expire-previous-secret-in=-1',
       '--yes'
     ])
-    expect(tooLong.exitCodes).toEqual([2])
-    expect(jsonError(tooLong.stdout).error).toMatchObject({
+    expect(negative.exitCodes).toEqual([2])
+    expect(jsonError(negative.stdout).error).toMatchObject({
       code: 'ARGUMENT_VALIDATION',
       detail:
-        '--expire-previous-secret-in must be a whole number of seconds from 0 to 604800 (seven days).'
+        '--expire-previous-secret-in must be a whole number of seconds, 0 or more.'
     })
     const both = await invoke([
       ...rotate,

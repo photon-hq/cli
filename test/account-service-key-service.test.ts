@@ -18,7 +18,6 @@ import { BUILD_CONFIG } from '../src/build-config.ts'
 import { type Declared, withNewField } from './golden/support.ts'
 import { photonKey } from './key-support.ts'
 
-const now = Date.parse('2026-08-07T10:00:00.000Z')
 const createdAt = '2026-08-07T09:00:00.000Z'
 const expiresAt = '2027-08-07T10:00:00.000Z'
 const accountId = 'pho_acc_01h455vb4pex5vsknk084sn02q'
@@ -84,41 +83,29 @@ const createService = (
 }
 
 describe('Account Service Key validation', () => {
-  test('requires one expiry choice and normalizes a bounded future timestamp', () => {
+  test('requires one expiry choice and normalizes the timestamp', () => {
     expect(
-      validateAccountServiceKeyCreateInput(
-        {
-          expiresAt: '2027-08-07T03:00:00-07:00',
-          name: ' production automation ',
-          noExpiry: false
-        },
-        now
-      )
+      validateAccountServiceKeyCreateInput({
+        expiresAt: '2027-08-07T03:00:00-07:00',
+        name: ' production automation ',
+        noExpiry: false
+      })
     ).toEqual({ expiresAt, name: 'production automation' })
     expect(
-      validateAccountServiceKeyCreateInput(
-        { name: 'never expires', noExpiry: true },
-        now
-      )
+      validateAccountServiceKeyCreateInput({
+        name: 'never expires',
+        noExpiry: true
+      })
     ).toEqual({ name: 'never expires' })
 
     for (const input of [
       { name: 'missing', noExpiry: false },
       { expiresAt, name: 'conflicting', noExpiry: true },
-      {
-        expiresAt: '2026-08-07T09:59:59.999Z',
-        name: 'past',
-        noExpiry: false
-      },
-      {
-        expiresAt: '2036-08-08T10:00:00.001Z',
-        name: 'too long',
-        noExpiry: false
-      }
+      { expiresAt: 'next year', name: 'not a date', noExpiry: false }
     ]) {
-      expect(() =>
-        validateAccountServiceKeyCreateInput(input, now)
-      ).toThrowError(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
+      expect(() => validateAccountServiceKeyCreateInput(input)).toThrowError(
+        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
+      )
     }
   })
 
@@ -332,14 +319,14 @@ describe('Account Service Key account adapter', () => {
     { code: 'VALIDATION_FAILED', status: 422 },
     { code: 'IDEMPOTENCY_KEY_REUSED', status: 422 }
   ])(
-    'maps $code without forwarding an arbitrary remote detail',
+    'maps $code and keeps the reason the API gives',
     async ({ code, status }) => {
       const create = vi.fn<
         ServiceKeySdkCompatibility['createAccountServiceKey']
       >(() =>
         Promise.reject(
-          new ApiError(`request failed with ${secret}`, {
-            body: { code, detail: `echoed ${secret}` },
+          new ApiError('request failed', {
+            body: { code, detail: 'The name is taken.' },
             headers: new Headers(),
             operationId: 'createAccountServiceKey',
             requestId: 'request_known_service_key_problem',
@@ -361,13 +348,10 @@ describe('Account Service Key account adapter', () => {
         .catch((error: unknown) => error)
       expect(failure).toMatchObject({
         code,
-        debugSafe: false,
-        detail: undefined,
         httpStatus: status,
-        message: `Photon's API answered HTTP ${status.toString()}.`,
+        message: 'The name is taken.',
         requestId: 'request_known_service_key_problem'
       })
-      expect(JSON.stringify(failure)).not.toContain(secret)
     }
   )
 })

@@ -384,18 +384,6 @@ describe('project attachment upload', () => {
     ['a folder', 'folder', [], 'ATTACHMENT_FILE_INVALID'],
     ['an empty file', 'empty.txt', [], 'ATTACHMENT_FILE_INVALID'],
     [
-      'a type with parameters',
-      'notes.txt',
-      ['--content-type', 'text/plain; charset=utf-8'],
-      'ARGUMENT_VALIDATION'
-    ],
-    [
-      'a type without a subtype',
-      'notes.txt',
-      ['--content-type', 'text'],
-      'ARGUMENT_VALIDATION'
-    ],
-    [
       'a file name with a slash',
       'notes.txt',
       ['--filename', 'a/b.txt'],

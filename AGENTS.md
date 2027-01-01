@@ -68,6 +68,25 @@ the tests on the production target.
   the command's `test/<area>-cli.test.ts`. If the command changes something,
   also check the intent it records in `src/operation/types.ts`. Update the
   command's guide in photon-hq/docs-v2 (see `docs/README.md`).
+- The API judges a value; a hand-written command doesn't repeat its rules.
+  Send a value of any length, format or count, and one that isn't in a list
+  the CLI knows, and let the API's refusal name the field and the reason.
+  Help names today's values with `such as`, not as `choices`.
+  - The CLI checks what it needs itself before it sends anything: a required
+    option is there and isn't empty, options don't conflict, JSON, dates and
+    timestamps parse, a number is one, and an ID has its format
+    (`src/core/photon-id.ts`).
+  - It tidies what it always has, such as spaces around a value, an
+    upper-case state code or the hyphen in an EIN, and sends the rest as
+    given.
+  - Keep a check the API doesn't make, or answers without a usable reason,
+    only with a comment that says what the API does instead, and report it to
+    the service's owner. Limits on what the CLI reads or keeps locally, such
+    as a file's size, are its own.
+  - The journal's intent schemas (`src/operation/types.ts`) follow the same
+    rule, so every request that was sent can be replayed.
+  - Generated commands check what the API contract says, and follow each SDK
+    update.
 - Options several commands share are in `src/commands/args.ts`. The global
   options (`--json`, `--debug`, `--no-color`, `--org`, `--project`) are in
   `src/app/global-options.ts`. Only `photon api` declares `--photon-version`:

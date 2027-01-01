@@ -19,13 +19,43 @@ import {
 } from './errors.ts'
 import { NetworkError } from './network.ts'
 
+/**
+ * Where a request's exchange holds something an error must not repeat. True:
+ * in what it sends, such as a one-time code, so an error keeps none of the
+ * API's wording. 'response': in the successful response only, such as a new
+ * key, so a refusal (4xx) keeps the API's reason. A secret: in the request
+ * too, such as a password, so a refusal keeps the reason unless it repeats
+ * the secret. A server error, which says nothing about the input, and a
+ * response the CLI couldn't read keep none.
+ */
+export type Sensitivity = boolean | 'response' | { readonly secret: string }
+
+const repeatsSecret = ({ body }: ApiError, secret: string): boolean => {
+  const { requestId: _requestId, ...problem } =
+    typeof body === 'object' && body !== null
+      ? (body as Record<string, unknown>)
+      : { body }
+  const quoted = JSON.stringify(secret.toLowerCase()).slice(1, -1)
+  return JSON.stringify(problem).toLowerCase().includes(quoted)
+}
+
+const keepsNoWording = (error: ApiError, sensitivity: Sensitivity): boolean => {
+  if (typeof sensitivity === 'boolean') {
+    return sensitivity
+  }
+  return (
+    error.status >= 500 ||
+    (sensitivity !== 'response' && repeatsSecret(error, sensitivity.secret))
+  )
+}
+
 export interface SdkErrorOptions {
   /**
    * A service's per-operation change to the mapped error, such as a message
    * that must name what the CLI already did. It never adds fix text.
    */
   override?: (error: CliError) => CliError
-  sensitive?: boolean
+  sensitive?: Sensitivity
   signal?: AbortSignal
 }
 
@@ -48,9 +78,9 @@ const SIGN_IN_STEP: NextStep = {
 
 const diagnosticOptions = (
   error: unknown,
-  sensitive: boolean
+  sensitive: Sensitivity
 ): { cause?: unknown; debugSafe?: boolean } =>
-  sensitive ? { debugSafe: false } : { cause: error }
+  sensitive === false ? { cause: error } : { debugSafe: false }
 
 const causeOfType = <Type>(
   error: unknown,
@@ -87,8 +117,9 @@ export const networkErrorMessage = (error: unknown): string | undefined =>
  */
 export const apiProblemError = (
   error: ApiError,
-  sensitive = false
+  sensitivity: Sensitivity = false
 ): CliError => {
+  const sensitive = keepsNoWording(error, sensitivity)
   const problem = parseApiProblem(error)
   const { detail, ...options } = apiErrorOptions(error, sensitive)
   const fallback = `Photon's API answered HTTP ${error.status.toString()}.`
@@ -106,13 +137,13 @@ export const apiProblemError = (
 
 const sdkCliError = (
   error: unknown,
-  sensitive: boolean
+  sensitive: Sensitivity
 ): CliError | undefined => {
   if (error instanceof ApiError) {
     return apiProblemError(error, sensitive)
   }
   if (error instanceof ApiVersionError && error.origin.kind === 'http') {
-    return apiProblemError(error.origin.error, sensitive)
+    return apiProblemError(error.origin.error, sensitive !== false)
   }
   if (error instanceof ResponseValidationError) {
     const requestId = safeRequestId(error.requestId)

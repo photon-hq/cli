@@ -1,8 +1,5 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
-import {
-  DEFAULT_VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHM,
-  VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS
-} from '../../../../project/voice-outbound-authentication.ts'
+import { DEFAULT_VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHM } from '../../../../project/voice-outbound-authentication.ts'
 import {
   validateVoiceProfileId,
   validateVoiceProfileReference,
@@ -48,10 +45,9 @@ const sipUsernameArg = {
 
 const profileViewArgs = { 'profile-id': profileReferenceArg } as const
 const mediaEncryptionArg = {
-  choices: ['auto', 'srtp'],
-  description: 'Media encryption policy: auto or require SRTP',
+  description: 'Media encryption policy, such as auto, or srtp to require SRTP',
   toKebab: true,
-  type: 'enum'
+  type: 'string'
 } as const
 const profileCreateArgs = {
   default: {
@@ -123,11 +119,11 @@ const outboundIdempotencyKeyArg = {
 } as const
 const outboundEnableArgs = {
   digestAlgorithm: {
-    choices: VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS,
     default: DEFAULT_VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHM,
-    description: 'Digest algorithm; md5 is weaker legacy compatibility',
+    description:
+      'Digest algorithm, such as sha-256 or md5; md5 is weaker legacy compatibility',
     toKebab: true,
-    type: 'enum'
+    type: 'string'
   },
   idempotencyKey: outboundIdempotencyKeyArg,
   'profile-id': profileReferenceArg
@@ -135,22 +131,21 @@ const outboundEnableArgs = {
 const outboundRotateArgs = {
   idempotencyKey: outboundIdempotencyKeyArg,
   mode: {
-    choices: ['normal', 'emergency'],
     default: 'normal',
-    description: 'Credential rotation grace mode',
-    type: 'enum'
+    description:
+      'Credential rotation grace mode, such as normal, or emergency to stop the previous credential now',
+    type: 'string'
   },
   'profile-id': profileReferenceArg,
   yes: yesArg
 } as const
 const outboundEditArgs = {
   digestAlgorithm: {
-    choices: VOICE_PROFILE_OUTBOUND_DIGEST_ALGORITHMS,
     description:
-      'Digest algorithm; MD5 is weaker legacy compatibility; SHA-256 requires a compatible PBX',
+      'Digest algorithm, such as sha-256 or md5; MD5 is weaker legacy compatibility; SHA-256 requires a compatible PBX',
     required: true,
     toKebab: true,
-    type: 'enum'
+    type: 'string'
   },
   'profile-id': profileReferenceArg,
   yes: yesArg
@@ -180,7 +175,7 @@ const assignmentSetArgs = {
     type: 'string'
   },
   resourceId: {
-    description: 'Voice-capable line resource ID (repeatable, maximum 100)',
+    description: 'Voice-capable line resource ID (repeatable)',
     multiple: true,
     parse: validateVoiceResourceId,
     required: true,
@@ -191,7 +186,7 @@ const assignmentSetArgs = {
 } as const
 const assignmentClearArgs = {
   resourceId: {
-    description: 'Voice-capable line resource ID (repeatable, maximum 100)',
+    description: 'Voice-capable line resource ID (repeatable)',
     multiple: true,
     parse: validateVoiceResourceId,
     required: true,

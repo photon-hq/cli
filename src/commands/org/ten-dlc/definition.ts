@@ -1,5 +1,6 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { idArgument } from '../../../core/photon-id.ts'
+import { TEN_DLC_CAMPAIGN_STATUSES } from '../../../organization/ten-dlc-campaign-validation.ts'
 import { idempotencyKeyArg, yesArg } from '../../args.ts'
 import { beta } from '../../beta.ts'
 import { runs, skip, tested } from '../../production-test.ts'
@@ -26,8 +27,7 @@ const campaignIdArg = {
 } as const
 
 const campaignFileArg = {
-  description:
-    'Read strict campaign registration JSON from a file, or - for stdin',
+  description: 'Read campaign registration JSON from a file, or - for stdin',
   toKebab: true,
   type: 'string'
 } as const
@@ -42,7 +42,7 @@ const resubmitFileArg = {
 const listArgs = {
   limit: {
     default: 30,
-    description: 'Maximum number of brands to return (1–100)',
+    description: 'Maximum number of brands to return',
     type: 'number'
   },
   pageToken: {
@@ -83,7 +83,7 @@ const campaignListArgs = {
   },
   limit: {
     default: 25,
-    description: 'Maximum number of campaigns to return (1–100)',
+    description: 'Maximum number of campaigns to return',
     type: 'number'
   },
   pageToken: {
@@ -92,11 +92,12 @@ const campaignListArgs = {
     type: 'string'
   },
   status: {
-    description: 'Filter by a supported campaign status',
+    description: `Filter by campaign status, such as ${TEN_DLC_CAMPAIGN_STATUSES.join(', ')}`,
     type: 'string'
   },
   useCase: {
-    description: 'Filter by a campaign use-case code (repeat up to 5 times)',
+    description:
+      'Filter by a campaign use-case code (repeatable), as campaign use-case list names it',
     multiple: true,
     toKebab: true,
     type: 'string'
@@ -124,7 +125,7 @@ const campaignEditArgs = {
     type: 'string'
   },
   sampleMessage: {
-    description: 'Complete replacement sample set (repeat 2–5 times)',
+    description: 'Complete replacement sample set (repeatable)',
     multiple: true,
     toKebab: true,
     type: 'string'

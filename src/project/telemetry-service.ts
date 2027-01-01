@@ -17,7 +17,11 @@ import {
   type PaginationProtocol,
   paginateEnvelope
 } from '../core/pagination.ts'
-import { normalizeSdkError, responseBody } from '../core/sdk-error.ts'
+import {
+  normalizeSdkError,
+  responseBody,
+  type Sensitivity
+} from '../core/sdk-error.ts'
 
 export type TelemetryScope = Pick<
   PhotonNamespaces['projects'],
@@ -67,15 +71,16 @@ export interface TelemetryServiceOptions {
 }
 
 // Runs one developer telemetry call with the stored sign-in, and turns an SDK
-// failure into the CLI's error. A sensitive call leaves the API's wording out
-// of diagnostics.
+// failure into the CLI's error. A query can
+// hold a customer's data, so an error that repeats it keeps none of the API's
+// wording.
 const runTelemetryCall = async <Result>(
   options: TelemetryServiceOptions,
   run: (
     scope: TelemetryScope,
     requestOptions?: RequestOptions
   ) => Promise<Result>,
-  sensitive = false
+  sensitive: Sensitivity = false
 ): Promise<Result> => {
   try {
     return await options.request.run((requestOptions) =>
@@ -174,7 +179,7 @@ export class TelemetryService {
       this.#options,
       (scope, options) =>
         scope.queryDeveloperOtel({ body: query, path: { projectId } }, options),
-      true
+      { secret: query.sql }
     )
   }
 }

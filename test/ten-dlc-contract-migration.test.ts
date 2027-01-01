@@ -1,33 +1,10 @@
-import { describe, expect, test, vi } from 'vitest'
+import { describe, test, vi } from 'vitest'
 import type { OperationIntent } from '../src/operation/types.ts'
-import {
-  parseTenDlcCampaignPatch,
-  tenDlcCampaignInputDigest,
-  validateTenDlcCampaignUpdate
-} from '../src/organization/ten-dlc-campaign-validation.ts'
+import { tenDlcCampaignInputDigest } from '../src/organization/ten-dlc-campaign-validation.ts'
 import { expectReplayRefused } from './operation-replay-support.ts'
 import { asOrganizationScope } from './project-test-support.ts'
 
 describe('current API contract migration of 10DLC', () => {
-  test('takes campaign edits as a Merge Patch, without an update mask, and keeps the etag beside it', () => {
-    const patch = {
-      helpKeywords: ['HELP'],
-      privacyPolicyUrl: 'https://example.com/privacy'
-    }
-    expect(parseTenDlcCampaignPatch(JSON.stringify(patch))).toEqual(patch)
-    expect(
-      validateTenDlcCampaignUpdate({ ...patch, etag: 'revision-2' })
-    ).toEqual({ ...patch, etag: 'revision-2' })
-    expect(() =>
-      parseTenDlcCampaignPatch(
-        JSON.stringify({
-          ...patch,
-          updateMask: ['privacyPolicyUrl', 'helpKeywords']
-        })
-      )
-    ).toThrow()
-  })
-
   const campaignId = 'pho_cmp_01h455vb4pex5vsknk084sn02q'
   const oldCorrection = {
     appealReason:

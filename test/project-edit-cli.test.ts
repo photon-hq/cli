@@ -98,14 +98,14 @@ describe('project edit', () => {
     )
   })
 
-  test('refuses a slug the contract does not allow before any request', async () => {
+  test('refuses an empty slug before any request', async () => {
     const { configDirectory } = await createAuthenticatedConfig()
     const mocks = project()
 
     const result = await cliInvoker(
       configDirectory,
       mocks.scope
-    )(edit('--slug', 'Alpha_Renamed'))
+    )(edit('--slug', ' '))
 
     expect(result.exitCodes).toEqual([2])
     expect(JSON.parse(result.stdout)).toMatchObject({

@@ -43,14 +43,12 @@ describe('telemetry CLI validation', () => {
     })
   })
 
-  test('requires ordered RFC 3339 timestamps with at most three fractions', () => {
+  test('requires RFC 3339 timestamps', () => {
     for (const values of [
       { to },
       { from },
-      { from: '2026-08-24T01:02:03.0001Z', to },
-      { from: '2026-02-29T01:02:03Z', to },
-      { from: to, to: from },
-      { from, to: from }
+      { from: 'yesterday', to },
+      { from: '2026-02-29T01:02:03Z', to }
     ]) {
       expect(
         capturedError(() => validateTelemetryLogList(values))
@@ -58,12 +56,16 @@ describe('telemetry CLI validation', () => {
     }
   })
 
-  test('rejects log IDs, text, and severity outside API bounds', () => {
+  test('sends a timestamp finer than a millisecond as it was typed', () => {
+    const fine = '2026-08-24T01:02:03.0001Z'
+    expect(validateTelemetryLogList({ from: fine, to })).toEqual({
+      from: fine,
+      to: zuluTo
+    })
+  })
+
+  test('rejects malformed log IDs', () => {
     const invalidValues = [
-      { from, severityText: '', to },
-      { bodyContains: 'x'.repeat(1025), from, to },
-      { from, minimumSeverityNumber: 0, to },
-      { from, minimumSeverityNumber: 24.5, to },
       { from, to, traceId: traceId.toUpperCase() },
       { from, spanId: `${spanId}0`, to }
     ]
@@ -102,26 +104,34 @@ describe('telemetry CLI validation', () => {
     })
   })
 
-  test('rejects trace filters outside API bounds', () => {
-    const invalidValues = [
-      { from, httpMethod: 'GET/POST', to },
-      { from, httpMethod: 'ß', to },
-      { from, minimumDurationMs: -1, to },
-      { from, minimumDurationMs: 18_446_744_073_710, to },
-      { from, requestId: '', to },
-      { from, requestId: 'x'.repeat(129), to },
+  test('rejects an empty filter and an infinite number', () => {
+    for (const values of [
+      { from, severityText: '', to },
+      { bodyContains: '', from, to },
+      { from, minimumSeverityNumber: Number.POSITIVE_INFINITY, to }
+    ]) {
+      expect(
+        capturedError(() => validateTelemetryLogList(values))
+      ).toMatchObject(ARGUMENT_ERROR)
+    }
+    for (const values of [
       { from, route: '', to },
-      { from, httpStatusClass: '6xx', to },
-      { from, httpStatusCode: 99, to },
-      { from, httpStatusCode: 600, to },
       { from, status: '', to },
-      { from, status: 'ok', to },
-      { from, status: 'Succeeded', to },
-      { from, to, type: '' },
-      { from, to, type: 'REQUEST' },
-      { from, to, type: 'other' }
-    ]
-    for (const values of invalidValues) {
+      { from, httpStatusClass: '', to },
+      { from, to, type: '' }
+    ]) {
+      expect(
+        capturedError(() => validateTelemetryTraceList(values))
+      ).toMatchObject(ARGUMENT_ERROR)
+    }
+  })
+
+  test('rejects a malformed request ID and an empty method', () => {
+    for (const values of [
+      { from, requestId: '', to },
+      { from, requestId: 'a/b', to },
+      { from, httpMethod: ' ', to }
+    ]) {
       expect(
         capturedError(() => validateTelemetryTraceList(values))
       ).toMatchObject(ARGUMENT_ERROR)

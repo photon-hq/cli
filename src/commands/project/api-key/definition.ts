@@ -1,5 +1,6 @@
 import { defineWithTypes, lazyWithTypes } from 'gunshi'
 import { apiKeyIdArgument } from '../../../core/photon-id.ts'
+import { API_KEY_PERMISSIONS_HELP } from '../../../project/api-contract.ts'
 import {
   idempotencyKeyArg,
   ignoredIdempotencyKeyArg,
@@ -32,7 +33,7 @@ const createArgs = {
     type: 'boolean'
   },
   permission: {
-    description: 'Permission to grant (repeatable)',
+    description: `Permission to grant (repeatable), ${API_KEY_PERMISSIONS_HELP}`,
     multiple: true,
     required: true,
     type: 'string'
@@ -61,8 +62,7 @@ const editArgs = {
     type: 'string'
   },
   permission: {
-    description:
-      'Permission the key keeps or gets (repeatable). The key ends up with exactly these',
+    description: `Permission the key keeps or gets (repeatable), ${API_KEY_PERMISSIONS_HELP}. The key ends up with exactly these`,
     multiple: true,
     type: 'string'
   }

@@ -26,8 +26,16 @@ import {
 import { CliError, copyCliError, joinSentences } from '../core/errors.ts'
 import { ID_FORMATS, validateId } from '../core/photon-id.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
-import { apiProblemError, normalizeSdkError } from '../core/sdk-error.ts'
-import { boundedText, invalidInput } from '../core/validation.ts'
+import {
+  apiProblemError,
+  normalizeSdkError,
+  type Sensitivity
+} from '../core/sdk-error.ts'
+import {
+  invalidInput,
+  requiredText,
+  validateTimestamp
+} from '../core/validation.ts'
 import { CLI_NAME } from '../meta.ts'
 
 type AccountNamespace = PhotonNamespaces['account']
@@ -92,12 +100,10 @@ type AccountRequest<Result> = (options?: RequestOptions) => Promise<Result>
 
 export interface AccountRunOptions {
   idempotencyKey?: string
-  sensitive?: boolean
+  sensitive?: Sensitivity
 }
 
-const MAXIMUM_ACCOUNT_SERVICE_KEY_LIFETIME_DAYS = 3650
 const MAXIMUM_ACCOUNT_SERVICE_KEY_NAME_LENGTH = 128
-const MILLISECONDS_PER_DAY = 86_400_000
 const ACCOUNT_SERVICE_KEY_ID_PATTERN = ID_FORMATS.accountServiceKey.pattern
 const ACCOUNT_SERVICE_KEY_SECRET_PATTERN =
   /^pho_ask_[0-7][0-9a-hjkmnp-tv-z]{25}_[A-Za-z0-9_-]+$/u
@@ -184,40 +190,21 @@ export const isAccountServiceKeyCreation = (
 export const validateAccountServiceKeyId = (value: string): string =>
   validateId('accountServiceKey', value, 'Service key ID')
 
-export const validateAccountServiceKeyCreateInput = (
-  input: { expiresAt?: string; name: string; noExpiry: boolean },
-  now: number = Date.now()
-): AccountServiceKeyCreateInput => {
+export const validateAccountServiceKeyCreateInput = (input: {
+  expiresAt?: string
+  name: string
+  noExpiry: boolean
+}): AccountServiceKeyCreateInput => {
   if (input.expiresAt === undefined && !input.noExpiry) {
     throw invalidInput('Pass either --expires-at or --no-expiry.')
   }
   if (input.expiresAt !== undefined && input.noExpiry) {
     throw invalidInput('Pass either --expires-at or --no-expiry, not both.')
   }
-  const name = boundedText(
-    input.name,
-    'Service key name',
-    MAXIMUM_ACCOUNT_SERVICE_KEY_NAME_LENGTH
-  )
-  if (input.expiresAt === undefined) {
-    return { name }
-  }
-  const expiresAt = boundedText(input.expiresAt, 'Expires-at', 128)
-  if (!RFC3339_TIMESTAMP.safeParse(expiresAt).success) {
-    throw invalidInput('Expires-at must be a valid RFC 3339 timestamp.')
-  }
-  const requestedExpiry = Date.parse(expiresAt)
-  const latestExpiry =
-    now + MAXIMUM_ACCOUNT_SERVICE_KEY_LIFETIME_DAYS * MILLISECONDS_PER_DAY
-  if (requestedExpiry <= now) {
-    throw invalidInput('Expires-at must be in the future.')
-  }
-  if (requestedExpiry > latestExpiry) {
-    throw invalidInput(
-      `Expires-at cannot be more than ${MAXIMUM_ACCOUNT_SERVICE_KEY_LIFETIME_DAYS.toString()} days in the future.`
-    )
-  }
-  return { expiresAt: new Date(requestedExpiry).toISOString(), name }
+  const name = requiredText(input.name, 'Service key name')
+  return input.expiresAt === undefined
+    ? { name }
+    : { expiresAt: validateTimestamp(input.expiresAt, 'Expires-at'), name }
 }
 
 const isDeletedAccount = (error: ApiError): boolean =>
@@ -306,7 +293,7 @@ export class AccountService {
     const result = await this.run(
       (options) =>
         create({ body: input, headers: { idempotencyKey } }, options),
-      { sensitive: true }
+      { sensitive: 'response' }
     )
     if (result.secret === null) {
       checkServiceKeyResponse(accountServiceKeyRevocationSchema, result)
@@ -324,7 +311,7 @@ export class AccountService {
       throw serviceKeyProtocolError()
     }
     const result = await this.run((options) => list({}, options), {
-      sensitive: true
+      sensitive: 'response'
     })
     checkServiceKeyResponse(accountServiceKeyListSchema, result)
     await this.#assertServiceKeyAccountBinding(result.serviceKeys)
@@ -340,7 +327,7 @@ export class AccountService {
     }
     const result = await this.run(
       (options) => revoke({ path: { serviceKeyId } }, options),
-      { sensitive: true }
+      { sensitive: 'response' }
     )
     checkServiceKeyResponse(accountServiceKeyRevocationSchema, result)
     if (
@@ -393,7 +380,9 @@ export class AccountService {
   }
 
   // Runs an account-service request. Service key and 10DLC requests are
-  // sensitive: their errors leave the API's wording out of diagnostics.
+  // sensitive in their responses, which hold a new key, or a person's or a
+  // company's registration details; a refusal names the fields it refuses, not
+  // their values, so it keeps the API's reason.
   async run<Result>(
     request: AccountRequest<Result>,
     options: AccountRunOptions = {}
@@ -440,7 +429,7 @@ export class AccountService {
   async #throwAccountError(
     error: unknown,
     verification: boolean,
-    sensitive = false
+    sensitive: Sensitivity = false
   ): Promise<never> {
     this.#signal?.throwIfAborted()
     if (

@@ -20,10 +20,10 @@ const inviteArgs = {
   },
   idempotencyKey: idempotencyKeyArg,
   role: {
-    choices: ['member', 'viewer'],
-    description: 'Organization role for the invited member',
+    description:
+      'Organization role for the invited member, such as member or viewer',
     required: true,
-    type: 'enum'
+    type: 'string'
   },
   yes: yesArg
 } as const
@@ -35,10 +35,9 @@ const editArgs = {
   },
   idempotencyKey: ignoredIdempotencyKeyArg,
   role: {
-    choices: ['admin', 'member', 'viewer'],
-    description: 'New organization role',
+    description: 'New organization role, such as admin, member or viewer',
     required: true,
-    type: 'enum'
+    type: 'string'
   }
 } as const
 const removeArgs = {

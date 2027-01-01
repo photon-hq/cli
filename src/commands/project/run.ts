@@ -3,7 +3,6 @@ import type { GetProjectOutput } from '#sdk-operations'
 import { detail, inert, presentList, table } from '../../core/presenter.ts'
 import { CLI_NAME } from '../../meta.ts'
 import { resolveOrganizationId } from '../../organization/command-helpers.ts'
-import { validateProjectSlug } from '../../project/api-contract.ts'
 import { readRemovalFees } from '../../project/command-helpers.ts'
 import type { SavedProjectContext } from '../../project/context-service.ts'
 import { projectDeleteRemovalFeeConsequence } from '../../project/removal-fee.ts'
@@ -12,7 +11,8 @@ import {
   validatePagination,
   validateProjectChanges,
   validateProjectFilters,
-  validateProjectName
+  validateProjectName,
+  validateProjectSlug
 } from '../../project/validation.ts'
 import { warnIgnoredIdempotencyKey } from '../args.ts'
 import { cancelled, confirmRiskyAction } from '../helpers.ts'

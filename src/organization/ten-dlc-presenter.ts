@@ -12,8 +12,17 @@ import { tenDlcStatus as displayStatus } from './ten-dlc-otp-presenter.ts'
 type RpcBrand = NonNullable<GetTenDlcBrandOutput>
 type RpcBrandSummary = NonNullable<ListTenDlcBrandsOutput>['items'][number]
 
-const selectAddress = (address: RpcBrand['profile']['address']) => ({
+/**
+ * A brand's address, with the country that the API sends even where the SDK
+ * this build pins has no type for it. A brand without one is in the US.
+ */
+export type TenDlcBrandAddress = RpcBrand['profile']['address'] & {
+  country?: string
+}
+
+const selectAddress = (address: TenDlcBrandAddress) => ({
   city: address.city,
+  country: address.country ?? 'US',
   postalCode: address.postalCode,
   state: address.state,
   street: address.street
@@ -133,7 +142,7 @@ const profileEntries = (brand: TenDlcBrandView) => {
     { label: 'Vertical', value: displayStatus(profile.vertical) },
     {
       label: 'Address',
-      value: `${profile.address.street}, ${profile.address.city}, ${profile.address.state} ${profile.address.postalCode}`
+      value: `${profile.address.street}, ${profile.address.city}, ${profile.address.state} ${profile.address.postalCode}, ${profile.address.country}`
     }
   )
   return entries

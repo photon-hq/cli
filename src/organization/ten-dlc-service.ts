@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type {
+  CreateTenDlcBrandInput,
   CreateTenDlcBrandOutput,
   CreateTenDlcCampaignInput,
   CreateTenDlcCampaignOutput,
@@ -12,6 +13,7 @@ import type {
   PhotonNamespaces,
   ResubmitTenDlcCampaignInput,
   ResubmitTenDlcCampaignOutput,
+  UpdateTenDlcBrandInput,
   UpdateTenDlcBrandOutput,
   UpdateTenDlcCampaignInput,
   UpdateTenDlcCampaignOutput
@@ -22,13 +24,12 @@ import { CliError } from '../core/errors.ts'
 import { pollUntilSettled } from '../core/poll.ts'
 import { responseBody } from '../core/sdk-error.ts'
 import {
-  type TenDlcCampaignInput,
+  type TenDlcCampaignChange,
   type TenDlcCampaignListOptions,
-  type TenDlcCampaignResubmitInput,
-  type TenDlcCampaignUpdateInput,
   validateTenDlcCampaignEtag
 } from './ten-dlc-campaign-validation.ts'
-import type { TenDlcBrandUpdate, TenDlcProfile } from './ten-dlc-validation.ts'
+import type { JsonFields } from './ten-dlc-input.ts'
+import type { TenDlcBrandUpdate } from './ten-dlc-validation.ts'
 
 export type TenDlcScope = Partial<
   Pick<
@@ -92,9 +93,8 @@ const tenDlcProtocolError = (): CliError =>
     }
   )
 
-// 10DLC registrations belong to an organization. The campaign methods pass
-// parsed JSON input as SDK request bodies: parsed JSON has no undefined
-// members, so the Zod output satisfies the SDK bodies' exact optional members.
+// 10DLC registrations belong to an organization. The brand and campaign writes
+// pass the caller's JSON as SDK request bodies, and the API judges it.
 export class TenDlcService {
   readonly #account: AccountService
   readonly #clock: PollClock
@@ -134,14 +134,14 @@ export class TenDlcService {
             },
             requestOptions
           ),
-        { sensitive: true }
+        { sensitive: 'response' }
       )
     )
   }
 
   async createTenDlcBrand(
     organizationId: string,
-    profile: TenDlcProfile,
+    profile: JsonFields,
     idempotencyKey: string = randomUUID()
   ): Promise<CreateTenDlcBrandOutput> {
     const create = this.#scope.createTenDlcBrand
@@ -152,13 +152,13 @@ export class TenDlcService {
       (options) =>
         create(
           {
-            body: { profile },
+            body: { profile } as unknown as CreateTenDlcBrandInput['body'],
             headers: { idempotencyKey },
             path: { organizationId }
           },
           options
         ),
-      { idempotencyKey, sensitive: true }
+      { idempotencyKey, sensitive: 'response' }
     )
   }
 
@@ -194,7 +194,7 @@ export class TenDlcService {
             },
             requestOptions
           ),
-        { sensitive: true }
+        { sensitive: 'response' }
       )
     )
   }
@@ -216,7 +216,7 @@ export class TenDlcService {
             },
             options
           ),
-        { sensitive: true }
+        { sensitive: 'response' }
       )
     )
   }
@@ -224,7 +224,7 @@ export class TenDlcService {
   async createTenDlcCampaign(
     organizationId: string,
     brandId: string,
-    campaign: TenDlcCampaignInput,
+    campaign: JsonFields,
     idempotencyKey: string = randomUUID()
   ): Promise<
     Exclude<CreateTenDlcCampaignOutput, PendingTenDlcCampaignMutation>
@@ -238,13 +238,13 @@ export class TenDlcService {
         (options) =>
           create(
             {
-              body: campaign as CreateTenDlcCampaignInput['body'],
+              body: campaign as unknown as CreateTenDlcCampaignInput['body'],
               headers: { idempotencyKey },
               path: { brandId, organizationId }
             },
             options
           ),
-        { idempotencyKey, sensitive: true }
+        { idempotencyKey, sensitive: 'response' }
       )
     return await pollUntilSettled({
       clock: this.#clock,
@@ -262,7 +262,7 @@ export class TenDlcService {
   async resubmitTenDlcCampaign(
     organizationId: string,
     campaignId: string,
-    resubmission: TenDlcCampaignResubmitInput,
+    resubmission: TenDlcCampaignChange,
     idempotencyKey: string = randomUUID()
   ): Promise<
     Exclude<ResubmitTenDlcCampaignOutput, PendingTenDlcCampaignMutation>
@@ -283,7 +283,7 @@ export class TenDlcService {
             },
             options
           ),
-        { idempotencyKey, sensitive: true }
+        { idempotencyKey, sensitive: 'response' }
       )
     return await pollUntilSettled({
       clock: this.#clock,
@@ -301,7 +301,7 @@ export class TenDlcService {
   async updateTenDlcCampaign(
     organizationId: string,
     campaignId: string,
-    update: TenDlcCampaignUpdateInput,
+    update: TenDlcCampaignChange,
     idempotencyKey: string = randomUUID()
   ): Promise<UpdateTenDlcCampaignOutput> {
     const edit = this.#scope.updateTenDlcCampaign
@@ -319,7 +319,7 @@ export class TenDlcService {
           },
           options
         ),
-      { idempotencyKey, sensitive: true }
+      { idempotencyKey, sensitive: 'response' }
     )
   }
 
@@ -333,7 +333,7 @@ export class TenDlcService {
     return responseBody(
       await this.#account.run(
         (options) => list({ path: { organizationId } }, options),
-        { sensitive: true }
+        { sensitive: 'response' }
       )
     )
   }
@@ -349,7 +349,7 @@ export class TenDlcService {
     return responseBody(
       await this.#account.run(
         (options) => get({ path: { brandId, organizationId } }, options),
-        { sensitive: true }
+        { sensitive: 'response' }
       )
     )
   }
@@ -364,7 +364,7 @@ export class TenDlcService {
     return responseBody(
       await this.#account.run(
         (options) => get({ path: { organizationId } }, options),
-        { sensitive: true }
+        { sensitive: 'response' }
       )
     )
   }
@@ -383,13 +383,13 @@ export class TenDlcService {
       (options) =>
         edit(
           {
-            body: update,
+            body: update as unknown as UpdateTenDlcBrandInput['body'],
             headers: { idempotencyKey },
             path: { brandId, organizationId }
           },
           options
         ),
-      { idempotencyKey, sensitive: true }
+      { idempotencyKey, sensitive: 'response' }
     )
   }
 }

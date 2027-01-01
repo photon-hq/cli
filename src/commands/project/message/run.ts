@@ -4,9 +4,10 @@ import type { ApiService } from '../../../api/service.ts'
 import type { PhotonCommandServices } from '../../../app/services.ts'
 import { detail } from '../../../core/presenter.ts'
 import { invalidInput } from '../../../core/validation.ts'
+import { CLI_NAME } from '../../../meta.ts'
 import type { MessageSendIntent } from '../../../operation/types.ts'
 import { resolveProjectId } from '../../../project/command-helpers.ts'
-import { CHANNELS, PLATFORM_COSTS } from '../../../project/message.ts'
+import { sendOn } from '../../../project/message.ts'
 import { createOrGetSpace } from '../../generated/create-or-get-space.gen.ts'
 import { createOrGetUser } from '../../generated/create-or-get-user.gen.ts'
 import { sendMessage } from '../../generated/send-message.gen.ts'
@@ -155,6 +156,12 @@ export const runSend: CommandRunner<MessageSendParams> = async (context) => {
     to,
     wait
   } = context.values
+  // Photon refuses this only as an unavailable operation, without the way out.
+  if (platform === 'telegram') {
+    throw invalidInput(
+      `--platform can't be telegram: Photon can't start a Telegram conversation. Reply in the user's space with ${CLI_NAME} project message create.`
+    )
+  }
   const sources: Sources = {}
   const message = await contentOf(photon, text, content, sources)
   const emailOptions =
@@ -174,8 +181,7 @@ export const runSend: CommandRunner<MessageSendParams> = async (context) => {
       ? undefined
       : await jsonObject(photon, '--imessage', imessage, sources)
   const projectId = await resolveProjectId(photon)
-  const channel = CHANNELS[platform]
-  const cost = PLATFORM_COSTS[platform]
+  const { channel, cost } = sendOn(platform)
   if (
     !(await confirmRiskyAction(context, {
       action: `send ${channel} to ${to} in project ${projectId}`,

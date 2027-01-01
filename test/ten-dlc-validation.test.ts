@@ -117,38 +117,42 @@ describe('10DLC validation', () => {
     ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
   })
 
-  test('rejects empty patches, unknown fields, unsafe URLs, and control characters', () => {
-    const invalidProfiles = [
-      { type: 'organization' },
-      { displayName: 'Photon', futureField: true, type: 'organization' },
-      { ...organizationProfile, website: 'javascript:alert(1)' },
-      { ...organizationProfile, displayName: 'Photon\u0000Messages' }
-    ]
-
+  test('rejects control characters and anything but a JSON object', () => {
     expect(() =>
-      parseTenDlcBrandUpdate(JSON.stringify(invalidProfiles[0]), false)
-    ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
-    expect(() =>
-      parseTenDlcBrandUpdate(JSON.stringify(invalidProfiles[1]), false)
-    ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
-    for (const profile of invalidProfiles.slice(2)) {
-      expect(() => parseTenDlcProfile(JSON.stringify(profile))).toThrow(
-        expect.objectContaining({ code: 'ARGUMENT_VALIDATION' })
+      parseTenDlcProfile(
+        JSON.stringify({
+          ...organizationProfile,
+          displayName: 'Photon\u0000Messages'
+        })
+      )
+    ).toThrow(
+      expect.objectContaining({
+        code: 'ARGUMENT_VALIDATION',
+        issues: [expect.objectContaining({ path: ['displayName'] })]
+      })
+    )
+    for (const input of ['[]', 'null', '"profile"']) {
+      expect(() => parseTenDlcProfile(input)).toThrow(
+        expect.objectContaining({
+          detail: 'Profile input must be a JSON object.'
+        })
       )
     }
   })
 
-  test('rejects non-US sole-proprietor phones and unsupported entity types', () => {
-    expect(() =>
-      parseTenDlcProfile(
-        JSON.stringify({ ...soleProprietorProfile, phone: '+442071838750' })
-      )
-    ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
-    expect(() =>
-      parseTenDlcProfile(
-        JSON.stringify({ ...organizationProfile, entityType: 'public_profit' })
-      )
-    ).toThrow(expect.objectContaining({ code: 'ARGUMENT_VALIDATION' }))
+  test('leaves unknown fields and values to the API', () => {
+    const profile = {
+      ...soleProprietorProfile,
+      address: { ...soleProprietorProfile.address, county: 'Alameda' },
+      entityType: 'cooperative',
+      futureField: [1, null],
+      phone: '+442071838750',
+      website: 'not a url'
+    }
+    expect(parseTenDlcProfile(JSON.stringify(profile))).toEqual({
+      ...profile,
+      address: { ...profile.address, state: 'CA' }
+    })
   })
 
   test('validates brand IDs, pagination, and opaque statuses', () => {
@@ -168,14 +172,12 @@ describe('10DLC validation', () => {
     expect(() =>
       validateTenDlcBrandId('pho_brd_81I455vb4pex5vsknk084sn02q')
     ).toThrow()
-    expect(() => validateTenDlcPagination(101, undefined, undefined)).toThrow()
+    expect(() => validateTenDlcPagination(0, undefined, undefined)).toThrow()
   })
 
-  test('accepts only bounded alphanumeric OTP codes', () => {
+  test('trims an OTP code and refuses an empty one', () => {
     expect(validateTenDlcOtpCode(' A1b2C3\n')).toBe('A1b2C3')
-    expect(() => validateTenDlcOtpCode('123')).toThrow()
-    expect(() => validateTenDlcOtpCode('1234-5')).toThrow()
-    expect(() => validateTenDlcOtpCode('12345678901')).toThrow()
+    expect(() => validateTenDlcOtpCode(' ')).toThrow()
   })
 
   test('does not copy malformed profile contents into errors', () => {
@@ -188,27 +190,6 @@ describe('10DLC validation', () => {
       expect(error).toMatchObject({
         code: 'ARGUMENT_VALIDATION',
         detail: 'Profile input must contain valid JSON.'
-      })
-    }
-
-    const unknownField = 'SENTINEL-PRIVATE-UNKNOWN-FIELD'
-    try {
-      parseTenDlcProfile(
-        JSON.stringify({
-          ...organizationProfile,
-          [unknownField]: 'SENTINEL-PRIVATE-UNKNOWN-VALUE'
-        })
-      )
-      throw new Error('Expected unknown profile fields to fail.')
-    } catch (error) {
-      expect(JSON.stringify(error)).not.toContain('SENTINEL-PRIVATE')
-      expect(error).toMatchObject({
-        issues: [
-          expect.objectContaining({
-            code: 'unrecognized_keys',
-            message: 'Unknown fields are not allowed.'
-          })
-        ]
       })
     }
   })

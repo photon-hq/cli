@@ -44,8 +44,11 @@ import {
   paginateEnvelope
 } from '../core/pagination.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../core/request.ts'
-import { normalizeSdkError, responseBody } from '../core/sdk-error.ts'
-import type { KnownEnumValue } from '../core/validation.ts'
+import {
+  normalizeSdkError,
+  responseBody,
+  type Sensitivity
+} from '../core/sdk-error.ts'
 import { CLI_NAME } from '../meta.ts'
 
 export type OrganizationScope = PhotonNamespaces['organizations']
@@ -56,12 +59,10 @@ export type OrganizationMember =
   NonNullable<ListOrganizationMembersOutput>['members'][number]
 type OrganizationInvitation =
   NonNullable<ListOrganizationInvitationsOutput>['invitations'][number]
-export type OrganizationInvitationRole = KnownEnumValue<
+export type OrganizationInvitationRole =
   CreateOrganizationInvitationInput['body']['role']
->
-export type AssignableOrganizationRole = KnownEnumValue<
+export type AssignableOrganizationRole =
   UpdateOrganizationMemberRoleInput['body']['role']
->
 
 type RpcPaymentMethod = NonNullable<
   NonNullable<GetOrganizationPaymentMethodOutput>['paymentMethod']
@@ -454,14 +455,13 @@ export class OrganizationService {
             },
             options
           ),
-        true
+        'response'
       )
     )
   }
 
   // The 201 holds the M2M client's secret, and the request's key, a UUID,
-  // lets a retry answer 200 without it. Errors leave the API's wording out of
-  // diagnostics.
+  // lets a retry answer 200 without it. A refusal keeps the API's reason.
   async createServiceIdentityM2MClient(
     organizationId: string,
     serviceIdentityId: string,
@@ -479,7 +479,7 @@ export class OrganizationService {
             },
             options
           ),
-        true
+        'response'
       )
     )
   }
@@ -505,7 +505,7 @@ export class OrganizationService {
             },
             options
           ),
-        true
+        'response'
       )
     )
   }
@@ -607,8 +607,8 @@ export class OrganizationService {
     )
   }
 
-  // The code is a secret, so an error leaves the API's wording out of
-  // diagnostics.
+  // The code is a secret, so an error that repeats it leaves the API's wording
+  // out.
   async verifyTenDlcBrandOtp(
     organizationId: string,
     brandId: string,
@@ -625,7 +625,7 @@ export class OrganizationService {
           },
           options
         ),
-      true
+      { secret: otpPin }
     )
   }
 
@@ -712,7 +712,7 @@ export class OrganizationService {
     return await this.#execute(
       (options) =>
         this.#scope.previewOrganizationInvitation({ body: { token } }, options),
-      true
+      { secret: token }
     )
   }
 
@@ -726,7 +726,7 @@ export class OrganizationService {
           { body: { token }, headers: { idempotencyKey } },
           options
         ),
-      true
+      { secret: token }
     )
   }
 
@@ -794,7 +794,7 @@ export class OrganizationService {
 
   async #execute<Result>(
     request: OrganizationRequest<Result>,
-    sensitive = false
+    sensitive: Sensitivity = false
   ): Promise<Result> {
     try {
       return await this.#request.run(request)

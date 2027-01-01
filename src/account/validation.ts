@@ -1,4 +1,4 @@
-import { invalidInput, validatePersonName } from '../core/validation.ts'
+import { invalidInput, requiredText } from '../core/validation.ts'
 import type { AccountChanges } from './service.ts'
 
 export const validateAccountChanges = (input: {
@@ -22,12 +22,12 @@ export const validateAccountChanges = (input: {
   }
   const changes: AccountChanges = {}
   if (input.firstName !== undefined) {
-    changes.firstName = validatePersonName(input.firstName, 'First name')
+    changes.firstName = requiredText(input.firstName, 'First name')
   }
   if (input.clearLastName) {
     changes.lastName = null
   } else if (input.lastName !== undefined) {
-    changes.lastName = validatePersonName(
+    changes.lastName = requiredText(
       input.lastName,
       'Last name',
       'To remove it, pass --clear-last-name.'

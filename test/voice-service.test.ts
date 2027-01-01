@@ -748,7 +748,7 @@ describe('Voice service', () => {
     ['VOICE_OUTBOUND_CONFIGURED', 'Outbound calling is already configured.'],
     ['VOICE_OUTBOUND_NOT_CONFIGURED', 'Outbound calling is not configured.']
   ])(
-    'keeps the code of %s, adds no fix, and hides the credential request detail',
+    'keeps the code and the reason of %s and adds no fix',
     async (code, detail) => {
       const configureVoiceProfileOutbound = vi.fn<
         VoiceScope['configureVoiceProfileOutbound']
@@ -777,7 +777,7 @@ describe('Voice service', () => {
         )
       ).rejects.toMatchObject({
         code,
-        message: "Photon's API answered HTTP 409.",
+        message: detail,
         next: []
       })
     }

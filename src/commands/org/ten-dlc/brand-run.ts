@@ -8,6 +8,7 @@ import { resolveOrganizationId } from '../../../organization/command-helpers.ts'
 import {
   selectTenDlcBrand,
   selectTenDlcBrandSummary,
+  type TenDlcBrandAddress,
   tenDlcBrandDetails,
   tenDlcBrandTable
 } from '../../../organization/ten-dlc-presenter.ts'
@@ -74,24 +75,59 @@ const promptAndAssign = async (
   }
 }
 
+const SOLE_PROPRIETOR_PHONE_LABEL =
+  'SMS-capable US phone or Canadian phone (+1 and 10 digits)'
+const DEFAULT_COUNTRY = 'US'
+
+const regionPromptLabels = (
+  country: string
+): { postalCode: string; state: string } =>
+  country.toUpperCase() === 'CA'
+    ? {
+        postalCode: 'Postal code (such as M5V 2T6)',
+        state: 'Province or territory (2-letter code)'
+      }
+    : { postalCode: 'ZIP code (5 digits)', state: 'State (2-letter code)' }
+
+// Only a personal brand can be outside the US, so only its prompts ask for
+// the country. An edit sends the country only when it's entered, since the
+// API keeps the current one otherwise, and a new country needs a new state
+// and postal code with it.
 const promptAddressPatch = async (
   context: BrandEditContext,
-  currentAddress: RpcBrandProfile['address']
+  profile: RpcBrandProfile
 ): Promise<Record<string, string> | undefined> => {
   const { input } = context.extensions.photon
+  const { address: currentAddress }: { address: TenDlcBrandAddress } = profile
+  const currentCountry = currentAddress.country ?? DEFAULT_COUNTRY
+  const country =
+    profile.type === 'sole_proprietor'
+      ? await input.promptOptional(
+          editPromptLabel('Country (US or CA)', currentCountry)
+        )
+      : undefined
+  const moves =
+    country !== undefined &&
+    country.toUpperCase() !== currentCountry.toUpperCase()
+  const labels = regionPromptLabels(country ?? currentCountry)
   const street = await input.promptOptional(
     editPromptLabel('Street address', currentAddress.street)
   )
   const city = await input.promptOptional(
     editPromptLabel('City', currentAddress.city)
   )
-  const state = await input.promptOptional(
-    editPromptLabel('State (2-letter code)', currentAddress.state)
-  )
-  const postalCode = await input.promptOptional(
-    editPromptLabel('ZIP code (5 digits)', currentAddress.postalCode)
-  )
+  const state = moves
+    ? await input.prompt(labels.state)
+    : await input.promptOptional(
+        editPromptLabel(labels.state, currentAddress.state)
+      )
+  const postalCode = moves
+    ? await input.prompt(labels.postalCode)
+    : await input.promptOptional(
+        editPromptLabel(labels.postalCode, currentAddress.postalCode)
+      )
   if (
+    !moves &&
     street === undefined &&
     city === undefined &&
     state === undefined &&
@@ -101,6 +137,7 @@ const promptAddressPatch = async (
   }
   return {
     city: city ?? currentAddress.city,
+    ...(country === undefined ? {} : { country }),
     postalCode: postalCode ?? currentAddress.postalCode,
     state: state ?? currentAddress.state,
     street: street ?? currentAddress.street
@@ -148,12 +185,12 @@ const readInteractiveProfilePatch = async (
     'phone',
     `ending in ${profile.phoneLast4}`,
     profile.type === 'sole_proprietor'
-      ? 'SMS-capable US phone (+1 and 10 digits)'
+      ? SOLE_PROPRIETOR_PHONE_LABEL
       : FIELD_PROMPT_LABELS.phone
   )
   output.progress(`Supported verticals: ${TEN_DLC_VERTICALS.join(', ')}`)
   await promptAndAssign(context, patch, 'vertical', profile.vertical)
-  const address = await promptAddressPatch(context, profile.address)
+  const address = await promptAddressPatch(context, profile)
   if (address !== undefined) {
     patch.address = address
   }
@@ -191,17 +228,28 @@ const readInteractiveCreateProfile = async (
   const supportEmail = await input.prompt('Customer support email')
   const phone = await input.prompt(
     type === 'sole_proprietor'
-      ? 'SMS-capable US phone (+1 and 10 digits)'
+      ? SOLE_PROPRIETOR_PHONE_LABEL
       : 'Contact phone (E.164 format)'
   )
   output.progress(`Supported verticals: ${TEN_DLC_VERTICALS.join(', ')}`)
   const vertical = await input.prompt('Business vertical')
+  const country =
+    type === 'sole_proprietor'
+      ? await input.promptOptional(`Country (US or CA) [${DEFAULT_COUNTRY}]`)
+      : undefined
+  const labels = regionPromptLabels(country ?? DEFAULT_COUNTRY)
   const street = await input.prompt('Street address')
   const city = await input.prompt('City')
-  const state = await input.prompt('State (2-letter code)')
-  const postalCode = await input.prompt('ZIP code (5 digits)')
+  const state = await input.prompt(labels.state)
+  const postalCode = await input.prompt(labels.postalCode)
   return JSON.stringify({
-    address: { city, postalCode, state, street },
+    address: {
+      city,
+      ...(country === undefined ? {} : { country }),
+      postalCode,
+      state,
+      street
+    },
     displayName,
     email,
     firstName,

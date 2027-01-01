@@ -54,6 +54,7 @@ import { OperationRepository } from '../src/operation/repository.ts'
 import {
   type OperationIntent,
   type OperationRecord,
+  operationDefinition,
   requestFingerprint
 } from '../src/operation/types.ts'
 import type { Declared } from './golden/support.ts'
@@ -899,10 +900,9 @@ describe('recoverable operation CLI', () => {
       })
       for (const [code, detail] of [
         ['', '--promotion-code cannot be empty.'],
-        ['x'.repeat(256), '--promotion-code cannot exceed 255 characters.'],
         [
           'SPRING\u001b[2J',
-          '--promotion-code cannot contain control or format characters.'
+          '--promotion-code cannot contain control characters.'
         ]
       ] as const) {
         // biome-ignore lint/performance/noAwaitInLoops: each value is a separate run.
@@ -3901,6 +3901,87 @@ describe('recoverable operation CLI', () => {
       expect(error).not.toHaveProperty('replayable')
       expect(JSON.parse((await invoke(['operation', 'list'])).stdout)).toEqual({
         operations: []
+      })
+      await authenticated.remove()
+    }
+  )
+
+  test.each([
+    {
+      args: (operationId: string) => ['operation', 'replay', operationId],
+      name: 'operation replay'
+    },
+    {
+      args: () => [
+        'project',
+        'platform',
+        'imessage',
+        'assignment',
+        'create',
+        '--project',
+        'pho_prj_00000000000000000000000001',
+        '--phone-number',
+        '+14155550123',
+        '--first-name',
+        'Ada',
+        '--idempotency-key',
+        'older-build-key'
+      ],
+      name: 'the same command with its key'
+    }
+  ])(
+    '$name continues an iMessage assignment that an earlier version recorded with a phone number',
+    async ({ args }) => {
+      const authenticated = await createAuthenticatedConfig()
+      const create = vi.fn().mockResolvedValue({
+        assignedPhoneNumber: '+14155550124',
+        createdAt: timestamp,
+        handle: '+14155550123',
+        id: 'pho_asg_00000000000000000000000001',
+        optIn: { state: 'pending' },
+        platform: 'imessage',
+        projectId: 'pho_prj_00000000000000000000000001',
+        updatedAt: timestamp
+      } satisfies Declared<CreateSharedLineAssignmentOutput>)
+      const repository = new OperationRepository({
+        apiOrigin: API_ORIGIN,
+        authRepository: new AuthRepository({
+          configDirectory: authenticated.configDirectory,
+          platform: 'linux'
+        }),
+        now: () => TEST_NOW
+      })
+      const intent: OperationIntent = {
+        input: { firstName: 'Ada', phoneNumber: '+14155550123' },
+        kind: 'assignment.create',
+        projectId: 'pho_prj_00000000000000000000000001'
+      }
+      const recordedAt = new Date(TEST_NOW).toISOString()
+      const operationId = `op_${randomUUID()}`
+      await repository.create({
+        ...(await repository.identity()),
+        attemptCount: 1,
+        createdAt: recordedAt,
+        expiresAt: new Date(TEST_NOW + 86_400_000).toISOString(),
+        idempotencyKey: 'older-build-key',
+        intent,
+        operationId,
+        replayable: true,
+        replayPolicy: operationDefinition(intent).replayPolicy,
+        requestFingerprint: requestFingerprint(intent),
+        status: 'outcome-unknown',
+        updatedAt: recordedAt
+      })
+
+      const replayed = await cliInvoker(
+        authenticated.configDirectory,
+        asProjectScope({ platforms: { imessage: { assignments: { create } } } })
+      )([...args(operationId), '--yes'])
+
+      expect(replayed.exitCodes, replayed.stdout).toEqual([])
+      expect(create.mock.calls[0]?.[0]).toMatchObject({
+        body: { firstName: 'Ada', handle: '+14155550123' },
+        headers: { idempotencyKey: 'older-build-key' }
       })
       await authenticated.remove()
     }

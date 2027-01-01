@@ -10,9 +10,9 @@ import {
 import {
   normalizeSdkError,
   responseBody,
-  type SdkErrorOptions
+  type SdkErrorOptions,
+  type Sensitivity
 } from '../core/sdk-error.ts'
-import type { KnownEnumValue } from '../core/validation.ts'
 import {
   isVoiceProfileOutboundDigestAlgorithm,
   type VoiceProfileOutboundDigestAlgorithm
@@ -104,9 +104,8 @@ export type VoiceProfileInboundReplaceInput =
 type RotateVoiceProfileOutboundBody = Parameters<
   VoiceScope['rotateVoiceProfileOutboundCredential']
 >[0]['body']
-export type VoiceProfileOutboundRotationMode = KnownEnumValue<
+export type VoiceProfileOutboundRotationMode =
   RotateVoiceProfileOutboundBody['mode']
->
 
 export type VoiceLineProfileAssignmentUpdate = Parameters<
   VoiceScope['batchUpdateVoiceLineProfileAssignments']
@@ -357,7 +356,7 @@ export class VoiceService {
         await this.#execute(
           (scope, options) =>
             scope.getDefaultVoiceProfile({ path: { projectId } }, options),
-          true
+          'response'
         )
       )
     )
@@ -372,7 +371,7 @@ export class VoiceService {
         await this.#execute(
           (scope, options) =>
             scope.getVoiceProfile({ path: { profileId, projectId } }, options),
-          true
+          'response'
         )
       )
     )
@@ -405,7 +404,7 @@ export class VoiceService {
                   },
                   options
                 ),
-              true
+              'response'
             )
           )
           for (const profile of lastPage.profiles) {
@@ -503,13 +502,16 @@ export class VoiceService {
           },
           options
         ),
-      changes.credentials !== undefined
+      // A refusal says which field is wrong, unless it repeats the password.
+      changes.credentials === undefined || changes.credentials === null
+        ? false
+        : { secret: changes.credentials.password }
     )
   }
 
   async #execute<Result>(
     run: (scope: VoiceScope, options?: RequestOptions) => Promise<Result>,
-    sensitive = false
+    sensitive: Sensitivity = false
   ): Promise<Result> {
     try {
       return await this.#request.run((options) => run(this.#scope, options))
@@ -526,17 +528,17 @@ export class VoiceService {
     } catch (error) {
       this.#signal?.throwIfAborted()
       if (!(error instanceof TransportError)) {
-        throw normalizeSdkError(error, this.#errorOptions(true))
+        throw normalizeSdkError(error, this.#errorOptions('response'))
       }
     }
     try {
       return await this.#request.run((options) => run(this.#scope, options))
     } catch (error) {
-      throw normalizeSdkError(error, this.#errorOptions(true))
+      throw normalizeSdkError(error, this.#errorOptions('response'))
     }
   }
 
-  #errorOptions(sensitive: boolean): SdkErrorOptions {
+  #errorOptions(sensitive: Sensitivity): SdkErrorOptions {
     return {
       sensitive,
       ...(this.#signal === undefined ? {} : { signal: this.#signal })

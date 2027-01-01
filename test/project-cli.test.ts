@@ -2342,20 +2342,6 @@ describe('project CLI command tree', () => {
     }
 
     await expect(
-      invoke([
-        'project',
-        'platform',
-        'imessage',
-        'assignment',
-        'create',
-        '--phone-number',
-        '4155550123'
-      ])
-    ).resolves.toMatchObject({
-      error: { error: { code: 'ARGUMENT_VALIDATION' } },
-      exitCodes: [2]
-    })
-    await expect(
       invoke(['project', 'list', '--limit', '0'])
     ).resolves.toMatchObject({
       error: { error: { code: 'ARGUMENT_VALIDATION' } },
@@ -2374,7 +2360,7 @@ describe('project CLI command tree', () => {
       exitCodes: [2]
     })
     await expect(
-      invoke(['project', 'platform', 'email', 'connect', 'https://example.com'])
+      invoke(['project', 'platform', 'email', 'connect', ' '])
     ).resolves.toMatchObject({
       error: { error: { code: 'ARGUMENT_VALIDATION' } },
       exitCodes: [2]

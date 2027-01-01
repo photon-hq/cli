@@ -468,7 +468,7 @@ describe('project webhook CLI', () => {
     expect(stored).not.toContain(unsafeSecret)
   })
 
-  test('validates webhook URLs, event selections, edits, and overlap bounds before mutation', async () => {
+  test('validates event selections, edits, and overlap before mutation', async () => {
     const authenticated = await createAuthenticatedConfig()
     const { scope, spies } = webhookScope()
     const invoke = cliInvoker(authenticated.configDirectory, scope)
@@ -487,18 +487,17 @@ describe('project webhook CLI', () => {
       '--yes'
     ]
 
-    const invalidUrls = await Promise.all(
+    const withPasswords = await Promise.all(
       [
-        'http://hooks.example.test/deliver',
         'https://user:password@hooks.example.test/deliver',
-        'https://hooks.example.test/deliver#private'
+        'https://user:password@'
       ].map(async (url) => await invoke([...createPrefix, '--url', url]))
     )
-    for (const invalid of invalidUrls) {
-      expect(JSON.parse(invalid.stdout)).toMatchObject({
+    for (const refused of withPasswords) {
+      expect(JSON.parse(refused.stdout)).toMatchObject({
         error: { code: 'ARGUMENT_VALIDATION' }
       })
-      expect(invalid.exitCodes).toEqual([2])
+      expect(refused.stdout).not.toContain('user:password')
     }
 
     const invalidDate = await invoke([
@@ -509,17 +508,6 @@ describe('project webhook CLI', () => {
       'https://hooks.example.test/deliver'
     ])
     expect(JSON.parse(invalidDate.stdout)).toMatchObject({
-      error: { code: 'ARGUMENT_VALIDATION' }
-    })
-
-    const duplicateEvents = await invoke([
-      ...createPrefix,
-      '--event',
-      'message.created',
-      '--url',
-      'https://hooks.example.test/deliver'
-    ])
-    expect(JSON.parse(duplicateEvents.stdout)).toMatchObject({
       error: { code: 'ARGUMENT_VALIDATION' }
     })
 
@@ -583,8 +571,7 @@ describe('project webhook CLI', () => {
       destinationId,
       '--project',
       'pho_prj_00000000000000000000000001',
-      '--overlap-seconds',
-      '604801',
+      '--overlap-seconds=-1',
       '--yes'
     ])
     expect(JSON.parse(invalidOverlap.stdout)).toMatchObject({
@@ -629,50 +616,44 @@ describe('project webhook CLI', () => {
     )
   })
 
-  test('gives an event type that exists in the hint for an invalid --event', async () => {
+  test('sends an event type the CLI does not know for Photon to judge', async () => {
     const authenticated = await createAuthenticatedConfig()
     const { scope, spies } = webhookScope()
     const invoke = cliInvoker(authenticated.configDirectory, scope)
 
-    const invalid = await Promise.all([
-      invoke([
-        'project',
-        'webhook',
+    for (const args of [
+      [
         'create',
-        '--project',
-        'pho_prj_00000000000000000000000001',
         '--name',
-        'Invalid event',
+        'Unknown event',
         '--url',
         'https://hooks.example.test/deliver',
         '--api-version',
         '2026-07-01',
-        '--event',
-        'MessageReceived'
-      ]),
-      invoke([
+        '--yes'
+      ],
+      ['edit', destinationId, '--yes']
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each case is an independent invocation.
+      const result = await invoke([
         'project',
         'webhook',
-        'edit',
-        destinationId,
+        ...args,
         '--project',
         'pho_prj_00000000000000000000000001',
         '--event',
         'MessageReceived'
       ])
-    ])
-    for (const result of invalid) {
-      expect(result.exitCodes).toEqual([2])
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        error: {
-          code: 'ARGUMENT_VALIDATION',
-          detail:
-            'Webhook event "MessageReceived" must use a dotted event type such as message.received.'
-        }
+      expect(result.exitCodes, result.stdout).toEqual([])
+    }
+    for (const spy of [
+      spies.createWebhookDestination,
+      spies.updateWebhookDestination
+    ]) {
+      expect(spy.mock.calls[0]?.[0]).toMatchObject({
+        body: { enabledEvents: ['MessageReceived'] }
       })
     }
-    expect(spies.createWebhookDestination).not.toHaveBeenCalled()
-    expect(spies.updateWebhookDestination).not.toHaveBeenCalled()
     await authenticated.remove()
   })
 

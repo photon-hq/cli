@@ -14,7 +14,7 @@ const profileId = 'pho_vpf_01h455vb4pex5vsknk084sn02q'
 const resourceId = 'pho_res_01h455vb4pex5vsknk084sn02q'
 
 describe('Voice CLI validation', () => {
-  test('defaults outbound digest authentication safely and rejects internal values', () => {
+  test('defaults outbound digest authentication to sha-256', () => {
     expect(validateVoiceProfileOutboundDigestAlgorithm(undefined)).toBe(
       'sha-256'
     )
@@ -22,15 +22,6 @@ describe('Voice CLI validation', () => {
       'sha-256'
     )
     expect(validateVoiceProfileOutboundDigestAlgorithm('md5')).toBe('md5')
-    expect(() =>
-      validateVoiceProfileOutboundDigestAlgorithm('unspecified')
-    ).toThrow(
-      expect.objectContaining({
-        detail: expect.stringContaining(
-          '--digest-algorithm must be sha-256 or md5'
-        )
-      })
-    )
   })
 
   test('creates the default without client-owned metadata', () => {
@@ -158,7 +149,7 @@ describe('Voice CLI validation', () => {
     )
   })
 
-  test('validates canonical IDs, uniqueness, and the 100-line batch limit', () => {
+  test('validates canonical IDs and uniqueness', () => {
     expect(validateVoiceProfileId(profileId)).toBe(profileId)
     expect(validateVoiceProfileReference('default')).toBe('default')
     expect(validateVoiceProfileReference(profileId)).toBe(profileId)
@@ -168,19 +159,6 @@ describe('Voice CLI validation', () => {
     ).toThrow(
       expect.objectContaining({
         detail: expect.stringContaining('cannot be repeated')
-      })
-    )
-    expect(() =>
-      validateVoiceAssignmentResources(
-        Array.from(
-          { length: 101 },
-          (_, index) =>
-            `pho_res_01h455vb4pex5vsknk084${index.toString().padStart(5, '0')}`
-        )
-      )
-    ).toThrow(
-      expect.objectContaining({
-        detail: expect.stringContaining('At most 100')
       })
     )
   })

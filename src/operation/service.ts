@@ -51,6 +51,7 @@ import {
 import {
   ACCOUNT_SERVICE_KEY_REPLAY_WINDOW_MS,
   type ApiIntent,
+  assignmentHandle,
   effectiveIdempotencyKey,
   type GeneratedIntent,
   logicalRequestFingerprint,
@@ -2219,7 +2220,7 @@ export class OperationService {
         return await this.#projects.createSharedLineAssignment(
           intent.projectId,
           {
-            phoneNumber: intent.input.phoneNumber,
+            handle: assignmentHandle(intent.input),
             ...(intent.input.email === undefined
               ? {}
               : { email: intent.input.email }),

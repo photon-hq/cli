@@ -26,6 +26,7 @@ import {
   TEST_NOW,
   unusedDeviceScope
 } from './project-test-support.ts'
+import { US_COUNTRY } from './ten-dlc-test-support.ts'
 
 interface CapturedRequest {
   body: unknown
@@ -73,6 +74,7 @@ const redactedBrand = () =>
     profile: {
       address: {
         city: 'San Francisco',
+        ...US_COUNTRY,
         postalCode: '94105',
         state: 'CA',
         street: '1 Market Street'

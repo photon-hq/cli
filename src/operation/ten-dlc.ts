@@ -3,16 +3,7 @@ import { CliError } from '../core/errors.ts'
 import { ID_FORMATS } from '../core/photon-id.ts'
 import type { OrganizationService } from '../organization/service.ts'
 import { selectTenDlcCampaign } from '../organization/ten-dlc-campaign-presenter.ts'
-import {
-  fieldMaskTenDlcCampaignUpdateInputSchema,
-  legacyTenDlcCampaignCorrectionInputSchema,
-  legacyTenDlcCampaignInputSchema,
-  legacyTenDlcCampaignUpdateInputSchema,
-  tenDlcCampaignInputDigest,
-  tenDlcCampaignInputSchema,
-  tenDlcCampaignResubmitInputSchema,
-  tenDlcCampaignUpdateInputSchema
-} from '../organization/ten-dlc-campaign-validation.ts'
+import { tenDlcCampaignInputDigest } from '../organization/ten-dlc-campaign-validation.ts'
 import { selectTenDlcOtp } from '../organization/ten-dlc-presenter.ts'
 import type { TenDlcService } from '../organization/ten-dlc-service.ts'
 import { legacyOrganizationId, SHA256_PATTERN } from './intent-fields.ts'
@@ -30,6 +21,13 @@ import type { OperationDefinition, OperationRecord } from './types.ts'
 const TEN_DLC_BRAND_ID_PATTERN = ID_FORMATS.tenDlcBrand.pattern
 const TEN_DLC_CAMPAIGN_ID_PATTERN = ID_FORMATS.tenDlcCampaign.pattern
 
+// A campaign's JSON as it was sent. What may be in it was for the API to say,
+// so a record is read whatever its input holds. The digest shows it is whole.
+const campaignInputSchema = z.record(z.string(), z.json())
+const campaignChangeSchema = z
+  .object({ etag: z.string().exactOptional() })
+  .catchall(z.json())
+
 const tenDlcBrandOtpSendIntentSchema = z.strictObject({
   brandId: z.string().regex(TEN_DLC_BRAND_ID_PATTERN),
   kind: z.literal('ten-dlc-brand-otp.send'),
@@ -39,7 +37,7 @@ const tenDlcBrandOtpSendIntentSchema = z.strictObject({
 const tenDlcCampaignCreateIntentSchema = z
   .strictObject({
     brandId: z.string().regex(TEN_DLC_BRAND_ID_PATTERN),
-    input: tenDlcCampaignInputSchema.or(legacyTenDlcCampaignInputSchema),
+    input: campaignInputSchema,
     inputDigest: z.string().regex(SHA256_PATTERN),
     kind: z.literal('ten-dlc-campaign.create'),
     organizationId: legacyOrganizationId
@@ -55,7 +53,7 @@ const tenDlcCampaignCreateIntentSchema = z
 const tenDlcCampaignCorrectIntentSchema = z
   .strictObject({
     campaignId: z.string().regex(TEN_DLC_CAMPAIGN_ID_PATTERN),
-    input: legacyTenDlcCampaignCorrectionInputSchema,
+    input: campaignInputSchema,
     inputDigest: z.string().regex(SHA256_PATTERN),
     kind: z.literal('ten-dlc-campaign.correct'),
     organizationId: legacyOrganizationId
@@ -72,7 +70,7 @@ const tenDlcCampaignCorrectIntentSchema = z
 const tenDlcCampaignResubmitIntentSchema = z
   .strictObject({
     campaignId: z.string().regex(TEN_DLC_CAMPAIGN_ID_PATTERN),
-    input: tenDlcCampaignResubmitInputSchema,
+    input: campaignChangeSchema.required({ etag: true }),
     inputDigest: z.string().regex(SHA256_PATTERN),
     kind: z.literal('ten-dlc-campaign.resubmit'),
     organizationId: legacyOrganizationId
@@ -89,9 +87,7 @@ const tenDlcCampaignResubmitIntentSchema = z
 const tenDlcCampaignUpdateIntentSchema = z
   .strictObject({
     campaignId: z.string().regex(TEN_DLC_CAMPAIGN_ID_PATTERN),
-    input: tenDlcCampaignUpdateInputSchema
-      .or(fieldMaskTenDlcCampaignUpdateInputSchema)
-      .or(legacyTenDlcCampaignUpdateInputSchema),
+    input: campaignChangeSchema,
     inputDigest: z.string().regex(SHA256_PATTERN),
     kind: z.literal('ten-dlc-campaign.update'),
     organizationId: legacyOrganizationId
@@ -214,11 +210,6 @@ export const assertCurrentTenDlcContract = (
       }
       return
     case 'ten-dlc-campaign.create':
-      if (!('privacyPolicyUrl' in intent.input)) {
-        throw legacyContractError(
-          'Campaign creation now requires compliance URLs. Inspect existing campaigns before creating another.'
-        )
-      }
       if (intent.organizationId === undefined) {
         throw legacyTenDlcError()
       }
@@ -265,11 +256,6 @@ export const dispatchTenDlcOperation = async (
         )
       }
     case 'ten-dlc-campaign.create': {
-      if (!('privacyPolicyUrl' in intent.input)) {
-        throw legacyContractError(
-          'Campaign creation now requires compliance URLs. Check the existing campaign before creating another.'
-        )
-      }
       const result = await services.tenDlc.createTenDlcCampaign(
         requiredOrganizationId(intent.organizationId),
         intent.brandId,
@@ -292,7 +278,8 @@ export const dispatchTenDlcOperation = async (
       return { campaign: selectTenDlcCampaign(result) }
     }
     case 'ten-dlc-campaign.update': {
-      if (!('etag' in intent.input)) {
+      const { etag } = intent.input
+      if (etag === undefined) {
         throw legacyContractError(
           'Campaign edits now require an etag. Inspect the campaign and use its current etag in a new edit.'
         )
@@ -303,7 +290,7 @@ export const dispatchTenDlcOperation = async (
       const result = await services.tenDlc.updateTenDlcCampaign(
         requiredOrganizationId(intent.organizationId),
         intent.campaignId,
-        intent.input,
+        { ...intent.input, etag },
         requiredIdempotencyKey(record)
       )
       return { campaign: selectTenDlcCampaign(result) }

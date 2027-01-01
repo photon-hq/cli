@@ -886,7 +886,7 @@ describe('organization members and invitations', () => {
     await authenticated.remove()
   })
 
-  test('invites with an organization role and rejects roles invitations cannot grant', async () => {
+  test('invites with an organization role', async () => {
     const { authenticated, invoke, mocks } = await createInvoke()
 
     const invited = await invoke([
@@ -909,21 +909,6 @@ describe('organization members and invitations', () => {
       undefined
     )
 
-    const rejected = await invoke([
-      'org',
-      'member',
-      'invite',
-      '--email',
-      'invitee@example.test',
-      '--role',
-      'admin',
-      '--yes'
-    ])
-    expect(jsonError(rejected.stdout)).toMatchObject({
-      error: { code: 'ARGUMENT_VALIDATION' }
-    })
-    expect(rejected.exitCodes).toEqual([2])
-    expect(mocks.createOrganizationInvitation).toHaveBeenCalledOnce()
     await authenticated.remove()
   })
 

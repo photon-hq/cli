@@ -4,7 +4,7 @@ import {
   previousSecretConsequence,
   previousSecretSeconds
 } from '../../../core/previous-secret.ts'
-import { boundedText } from '../../../core/validation.ts'
+import { requiredText } from '../../../core/validation.ts'
 import { resolveOrganizationId } from '../../../organization/command-helpers.ts'
 import {
   m2mClientJournalIds,
@@ -23,8 +23,6 @@ import type {
   ServiceIdentityM2MClientCreateParams,
   ServiceIdentitySecretRotateParams
 } from './definition.ts'
-
-const MAXIMUM_LABEL_LENGTH = 256
 
 // A retry with the same --idempotency-key sends the identity version the
 // first run read, so Photon answers it as the same request.
@@ -66,7 +64,7 @@ export const runApiKeyCreate: CommandRunner<
   ServiceIdentityApiKeyCreateParams
 > = async (context) => {
   const { photon } = context.extensions
-  const label = boundedText(context.values.label, 'Label', MAXIMUM_LABEL_LENGTH)
+  const label = requiredText(context.values.label, 'Label')
   const serviceIdentityId = context.values['service-identity-id']
   const organizationId = await resolveOrganizationId(photon)
   const intent = await apiKeyCreateIntent(
@@ -142,7 +140,7 @@ export const runM2MClientCreate: CommandRunner<
   ServiceIdentityM2MClientCreateParams
 > = async (context) => {
   const { photon } = context.extensions
-  const label = boundedText(context.values.label, 'Label', MAXIMUM_LABEL_LENGTH)
+  const label = requiredText(context.values.label, 'Label')
   const serviceIdentityId = context.values['service-identity-id']
   const organizationId = await resolveOrganizationId(photon)
   const intent = await m2mClientCreateIntent(
